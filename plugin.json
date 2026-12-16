@@ -20,8 +20,8 @@
     "zh-CN": "UML 类图"
   },
   "description": {
-    "default": "Model UML class diagrams in SiYuan the Astah way: packages (nested), classes, interfaces, attributes and methods as free-text lines with light parsing, and six class-diagram relations (inheritance, realization, association, aggregation, composition, dependency) with label and source/target multiplicity. Live preview shares the exact layout with a one-way, single-page .drawio export using native editable class boxes and draw.io UML 2.5 line styles.",
-    "zh-CN": "在思源里按 Astah 类图的方式建模：包（可嵌套）、类、接口，属性/方法一行一条自由文本（轻解析、原样显示），以及继承 / 实现 / 关联 / 聚合 / 组合 / 依赖 6 种类图关系（可填标签与起点/终点多重度，下拉选择或手填）。实时预览与导出共用同一套布局，一键单向导出单页 .drawio（原生可编辑类框、包框与 draw.io UML 2.5 线型箭头）。"
+    "default": "Model UML class diagrams in SiYuan the Astah way: packages (nested; drag to move, 8-handle resize, reset layout), classes, interfaces, attributes and methods as free-text lines with light parsing, and six class-diagram relations with labels and endpoint multiplicities. Drag a node into or out of a package, drag the ＋ handle on its right edge to link, and zoom the canvas from 25% to 400%. Live preview shares the exact layout with a one-way, single-page .drawio export using native editable class boxes and draw.io UML 2.5 line styles.",
+    "zh-CN": "在思源里按 Astah 类图的方式建模：包（可嵌套；可拖动、8 手柄改大小、重置布局）、类、接口，属性/方法一行一条自由文本（轻解析、原样显示），以及继承 / 实现 / 关联 / 聚合 / 组合 / 依赖 6 种类图关系（可填标签与起点/终点多重度）。拖节点可移入/移出包，拖右缘 ＋ 把手可连线；画布支持 25%–400% 缩放。实时预览与导出共用同一套布局，一键单向导出单页 .drawio（原生可编辑类框、包框与 draw.io UML 2.5 线型箭头）。"
   },
   "readme": {
     "default": "README.md",
@@ -31,11 +31,13 @@
   "preview": "preview.png",
   "keywords": [
     "uml",
+    "uml class diagram",
     "class diagram",
     "drawio",
     "diagram",
     "astah",
     "package",
-    "interface"
+    "interface",
+    "zoom"
   ]
 }
