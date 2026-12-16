@@ -1,0 +1,18 @@
+{
+  "topBarTitle": "DDD Modeling",
+  "openPanel": "Open DDD Modeling panel",
+  "panelTitle": "DDD Modeling",
+  "scaffoldHint": "Scaffold (M1): this page only verifies the autosaving data layer.",
+  "modelName": "Model name",
+  "modelNamePlaceholder": "e.g. E-commerce Order System",
+  "description": "Model description",
+  "descriptionPlaceholder": "Optional, one sentence about this model…",
+  "saveNow": "Save now",
+  "saving": "Saving…",
+  "savedAt": "Saved {time}",
+  "notSavedYet": "Not saved yet",
+  "unsaved": "Unsaved",
+  "saveFailed": "Save failed: {message}",
+  "loadFailed": "Failed to load model: {message}",
+  "saved": "Saved"
+}

@@ -1,0 +1,87 @@
+/* DDD → Draw.io */
+:root {
+    --ddd-accent: #409eba;
+}
+
+.ddd-scaffold {
+    box-sizing: border-box;
+    height: 100%;
+    overflow-y: auto;
+    padding: 16px 20px;
+    color: var(--b3-theme-on-background, #1f2328);
+}
+
+.ddd-scaffold-title {
+    margin: 0 0 4px;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.ddd-scaffold-hint {
+    margin: 0 0 16px;
+    color: var(--b3-theme-on-surface-light, #6b7280);
+    font-size: 12px;
+}
+
+.ddd-scaffold-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+    font-size: 12px;
+}
+
+.ddd-scaffold-input {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 560px;
+    padding: 6px 8px;
+    border: 1px solid var(--b3-border-color, #d0d0d0);
+    border-radius: 4px;
+    background: var(--b3-theme-background, #fff);
+    color: inherit;
+    font-size: 13px;
+}
+
+.ddd-scaffold-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+}
+
+.ddd-scaffold-button {
+    padding: 4px 10px;
+    border: 1px solid var(--b3-border-color, #d0d0d0);
+    border-radius: 4px;
+    background: var(--b3-theme-surface, #f5f5f5);
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.ddd-scaffold-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.ddd-scaffold-status {
+    color: var(--b3-theme-on-surface-light, #6b7280);
+}
+
+.ddd-scaffold-message {
+    margin-top: 10px;
+    max-width: 560px;
+    font-size: 12px;
+    color: #c94b4b;
+    overflow-wrap: anywhere;
+}
+
+.ddd-scaffold-warning {
+    margin-top: 10px;
+    max-width: 560px;
+    font-size: 12px;
+    color: var(--b3-theme-warning, #b45309);
+    overflow-wrap: anywhere;
+}

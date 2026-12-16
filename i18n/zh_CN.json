@@ -1,0 +1,18 @@
+{
+  "topBarTitle": "DDD 建模",
+  "openPanel": "打开 DDD 建模面板",
+  "panelTitle": "DDD 建模",
+  "scaffoldHint": "工程骨架（M1）：当前页面仅用于验证数据层自动保存。",
+  "modelName": "模型名称",
+  "modelNamePlaceholder": "例如：电商订单系统",
+  "description": "模型描述",
+  "descriptionPlaceholder": "可选，一句话说明这个模型……",
+  "saveNow": "立即保存",
+  "saving": "保存中…",
+  "savedAt": "已保存 {time}",
+  "notSavedYet": "尚未保存",
+  "unsaved": "未保存",
+  "saveFailed": "保存失败：{message}",
+  "loadFailed": "读取模型失败：{message}",
+  "saved": "已保存"
+}

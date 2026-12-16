@@ -1,0 +1,39 @@
+{
+  "name": "ddd-drawio",
+  "author": "walkongrass",
+  "url": "https://github.com/walkongrass/ddd-drawio",
+  "version": "0.1.0",
+  "minAppVersion": "3.8.3",
+  "backends": [
+    "windows",
+    "linux",
+    "darwin"
+  ],
+  "frontends": [
+    "desktop",
+    "desktop-window",
+    "browser-desktop"
+  ],
+  "disabledInPublish": true,
+  "displayName": {
+    "default": "DDD Drawio",
+    "zh-CN": "DDD 建模"
+  },
+  "description": {
+    "default": "Model bounded contexts and domain models inside SiYuan, then export them as a two-page Draw.io (.drawio) file you can keep editing in draw.io / diagrams.net. One-way export.",
+    "zh-CN": "在思源里定义限界上下文与领域模型（聚合、事件、服务、引用），一键导出为最多两页的 Draw.io（.drawio）文件，可在 draw.io / diagrams.net 继续编辑。单向导出。"
+  },
+  "readme": {
+    "default": "README.md",
+    "zh-CN": "README.zh-CN.md"
+  },
+  "icon": "icon.png",
+  "preview": "preview.png",
+  "keywords": [
+    "ddd",
+    "drawio",
+    "domain model",
+    "bounded context",
+    "diagram"
+  ]
+}

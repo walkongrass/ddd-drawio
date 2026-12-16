@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dev/
+package.zip
+.DS_Store
+*.log
+*.swp
+.claude/settings.local.json
+.superpowers/
