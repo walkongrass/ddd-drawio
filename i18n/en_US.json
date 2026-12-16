@@ -14,7 +14,6 @@
   "viewsAria": "View",
   "exportButton": "Export .drawio",
   "exportDisabledNoContext": "Add at least 1 bounded context first",
-  "exportNotReady": "Export arrives in the next milestone",
   "saveFailedShort": "Save failed",
   "formAria": "Properties",
   "saving": "Saving…",
@@ -24,7 +23,6 @@
   "saved": "Saved",
   "saveFailed": "Save failed: {message}",
   "loadFailed": "Failed to load model: {message}",
-
   "treeAria": "Model tree",
   "sectionContexts": "Bounded contexts",
   "sectionRelationships": "Relationships",
@@ -61,7 +59,6 @@
   "addReference": "＋ New reference",
   "addReferenceDisabledHint": "At least 2 aggregates are needed",
   "addService": "＋ New domain service",
-
   "newContextName": "New context",
   "newAggregateName": "New aggregate",
   "newEntityName": "New entity",
@@ -72,7 +69,6 @@
   "newRelationshipName": "New relationship",
   "copySuffix": " Copy",
   "codeCopySuffix": "Copy",
-
   "formEmptySelect": "Select an item on the left to edit its properties",
   "formEmptyNoContexts": "Start with “New context” on the left, or load the sample model.",
   "modelInfoTitle": "Model info",
@@ -82,7 +78,6 @@
   "nameTooLong": "Name cannot exceed {max} characters",
   "fieldDescription": "Description",
   "optionalPlaceholder": "Optional",
-
   "kindContext": "Bounded context",
   "kindRelationship": "Relationship",
   "kindAggregate": "Aggregate (aggregate root)",
@@ -92,7 +87,6 @@
   "kindRepositoryOf": "Repository · used by “{agg}”",
   "kindService": "Domain service",
   "kindReference": "Aggregate reference",
-
   "contextNameLabel": "Display name",
   "contextNamePlaceholder": "e.g. Orders",
   "contextCodeLabel": "English code",
@@ -105,7 +99,6 @@
   "contextTeamPlaceholder": "Optional, e.g. Trading team",
   "contextStats": "{aggregates} aggregates · {services} domain services · {relationships} relationships",
   "deleteContext": "Delete context",
-
   "relationPatternLabel": "Pattern",
   "relationFromDir": "Downstream (consumer / dependent)",
   "relationToDir": "Upstream (supplier / depended on)",
@@ -119,7 +112,6 @@
   "relationLabelPlaceholder": "Second line on the edge, e.g. Queries products and prices",
   "relationNoteLabel": "Note (recorded only, not drawn)",
   "deleteRelationship": "Delete relationship",
-
   "aggregateNameLabel": "Aggregate name",
   "aggregateNamePlaceholder": "Aggregates are named after their root, e.g. Order",
   "aggregateDescriptionPlaceholder": "Optional: what is this aggregate responsible for?",
@@ -133,7 +125,6 @@
   "invariantsHint": "Shown at the bottom of the aggregate card; hidden when empty",
   "aggregateMembersHint": "Entities, value objects, domain events and the repository are managed in the aggregate tree on the left",
   "deleteAggregate": "Delete aggregate",
-
   "entityAttributes": "Attributes",
   "entityAttributesExample": "e.g. quantity: int",
   "valueObjectAttributesExample": "e.g. amount",
@@ -142,23 +133,19 @@
   "valueObjectMethodsExample": "e.g. add(other): Money",
   "deleteEntity": "Delete entity",
   "deleteValueObject": "Delete value object",
-
   "eventNamePlaceholder": "e.g. OrderPlaced",
   "eventDescriptionLabel": "When it fires",
   "eventDescriptionPlaceholder": "When is it emitted? What does it carry?",
   "deleteEvent": "Delete domain event",
-
   "repoNameLabel": "Repository class",
   "repoNamePlaceholder": "e.g. OrderRepository",
   "repoDescriptionPlaceholder": "Optional: query / save conventions",
   "removeRepository": "Remove repository",
-
   "serviceNamePlaceholder": "e.g. PricingService",
   "serviceUsesLabel": "Used aggregates",
   "serviceUsesHint": "Each checked aggregate gets a dashed “uses” arrow",
   "serviceUsesEmpty": "This context has no aggregates yet",
   "deleteService": "Delete domain service",
-
   "referenceFromLabel": "Referencing aggregate",
   "referenceToLabel": "Referenced aggregate",
   "referenceTitle": "References another aggregate by id",
@@ -167,7 +154,6 @@
   "referenceLabelLabel": "Reference field / note (optional)",
   "referenceLabelPlaceholder": "e.g. customerId (shown as “references · customerId”)",
   "deleteReference": "Delete reference",
-
   "quickAddPlaceholder": "Quick add: {example} · Enter",
   "quickAddAria": "Quick add {label}",
   "addEntryTitle": "Add (Enter)",
@@ -178,7 +164,6 @@
   "entryTooLongHint": "Some entries exceed 80 characters (advisory only; not truncated, never drawn)",
   "toastEntryAdded": "Added",
   "toastEntriesAdded": "Added {n} items",
-
   "previewCaptionMap": "Live preview · Context map (identical to export page 1)",
   "previewCaptionDomain": "Live preview · Domain model — {name} (export page 2 includes every context with content)",
   "emptyPreviewTitle": "No model content yet",
@@ -187,7 +172,6 @@
   "loadSample": "Load sample model",
   "emptyDomainHint": "No aggregates yet — add one under “Aggregates” on the left",
   "toastSampleLoaded": "Sample model loaded",
-
   "toastAllConnected": "Only one relationship is allowed per context pair — all pairs are already connected",
   "toastAllReferencePairs": "Existing references already cover every aggregate pair",
   "toastLinkRelationship": "Relationship created: {from} → {to}",
@@ -196,7 +180,6 @@
   "toastLinkUseNonAnchor": "Added to “used aggregates”; the “uses” arrow is only drawn to the first valid aggregate “{anchor}”",
   "toastLinkUndone": "Link undone",
   "toastLinkDropBlank": "Drop on another node to create a link",
-
   "linkError.node.missing": "Node not found",
   "linkError.self": "Cannot link a node to itself",
   "linkError.context.crossKind": "Contexts can only be linked to other contexts",
@@ -207,7 +190,6 @@
   "linkError.use.crossContext": "Only aggregates in the same context can be linked",
   "linkError.use.duplicate": "This domain service already uses this aggregate",
   "linkError.unsupported": "Linking these two nodes is not supported",
-
   "confirmTitle": "Confirm delete",
   "confirmCancel": "Cancel",
   "confirmDelete": "Delete",
@@ -224,7 +206,6 @@
   "deleteServiceQ": "Delete domain service “{name}”?",
   "deleteReferenceQ": "Delete this aggregate reference?",
   "deleteReferenceDetail": "“{from} → {to}”",
-
   "lpAria": "Quick link settings",
   "lpTitleRelationship": "New relationship",
   "lpTitleReference": "New aggregate reference",
@@ -244,5 +225,24 @@
   "lpUndo": "Undo this link",
   "lpDone": "Done",
   "lpServiceFallback": "Domain service",
-  "lpAggregateFallback": "Aggregate"
+  "lpAggregateFallback": "Aggregate",
+  "exportDrawio": "Export Draw.io (.drawio)",
+  "exportDialogTitle": "Export .drawio",
+  "exportPagesCount": "Pages to export · {n} in total",
+  "exportPageMapDesc": "{contexts} contexts · {relationships} relationships",
+  "exportPageDomainDesc": "{contexts} contexts · {aggregates} aggregates · {services} domain services · {references} references",
+  "exportLegendHint": "(appended to both pages)",
+  "exportFileName": "File name",
+  "exportSaveMethod": "Save via",
+  "exportSaveMethodValue": "System “Save As” dialog",
+  "exportSaveMethodHint": "(file name prefilled, you choose the folder)",
+  "exportPersistentHint": "Every export regenerates the whole file from the current model; manual edits made in draw.io are never written back; the “Save As” dialog asks before overwriting.",
+  "exportFailedTitle": "Export failed: ",
+  "exportCopyXml": "Copy XML",
+  "exportRetry": "Retry",
+  "exportRun": "Export",
+  "exporting": "Exporting…",
+  "exportCopiedXml": "XML copied — paste it into a .drawio file",
+  "exportCopyFailed": "Copy failed — please copy manually",
+  "exportBlockedErrors": "Cannot export: {message}"
 }

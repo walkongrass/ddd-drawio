@@ -1173,3 +1173,140 @@
     gap: 8px;
     padding: 12px 16px 14px;
 }
+
+/* ---------- Export dialog ---------- */
+
+.ddd-export-modal {
+    width: 520px;
+}
+
+.ddd-export-modal:focus {
+    outline: none;
+}
+
+.ddd-export-summary {
+    background: var(--ddd-surface);
+    border: 1px solid var(--ddd-border-soft);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+
+.ddd-export-summary-title {
+    font-size: 11px;
+    color: var(--ddd-text-3);
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.ddd-export-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 4px 0;
+}
+
+.ddd-export-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--ddd-primary);
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-top: 1px;
+}
+
+.ddd-export-rowtext {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.ddd-export-rowtext b {
+    font-size: 12.8px;
+}
+
+.ddd-export-rowtext span {
+    font-size: 11.3px;
+    color: var(--ddd-text-2);
+    overflow-wrap: anywhere;
+}
+
+.ddd-export-note {
+    font-size: 11.3px;
+    color: var(--ddd-warning);
+    background: color-mix(in srgb, var(--ddd-warning) 10%, var(--ddd-bg));
+    border: 1px solid color-mix(in srgb, var(--ddd-warning) 35%, var(--ddd-border));
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin-top: 6px;
+}
+
+.ddd-export-legend {
+    margin: 0 0 10px;
+    font-weight: 600;
+}
+
+.ddd-inline-hint {
+    display: inline;
+    margin: 0;
+}
+
+.ddd-export-info {
+    border: 1px solid var(--ddd-border-soft);
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.ddd-export-info > div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ddd-export-info span:first-child {
+    font-size: 11px;
+    color: var(--ddd-text-3);
+    width: 56px;
+    flex: none;
+}
+
+.ddd-export-info b {
+    font-size: 12.3px;
+    overflow-wrap: anywhere;
+}
+
+.ddd-export-hint {
+    font-size: 11.5px;
+    color: var(--ddd-text-2);
+    background: color-mix(in srgb, var(--ddd-warning) 8%, var(--ddd-bg));
+    border: 1px solid color-mix(in srgb, var(--ddd-warning) 28%, var(--ddd-border));
+    border-radius: 6px;
+    padding: 6px 9px;
+    line-height: 1.6;
+    margin-bottom: 8px;
+}
+
+.ddd-export-error {
+    background: var(--ddd-danger-soft);
+    color: var(--ddd-danger);
+    border: 1px solid color-mix(in srgb, var(--ddd-danger) 35%, var(--ddd-border));
+    border-radius: 6px;
+    padding: 6px 9px;
+    font-size: 11.8px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.ddd-export-error b {
+    font-weight: 700;
+}

@@ -2,6 +2,7 @@ import { mount, unmount } from "svelte";
 import { Plugin, openTab, type Custom } from "siyuan";
 import "./index.scss";
 import { setMessages, t } from "@/i18n";
+import { requestExport } from "@/stores/exportBus";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
 
@@ -15,7 +16,7 @@ const ICON_SVG = `<symbol id="iconDdd" viewBox="0 0 32 32">
  *
  * Loads model.json through the shared model store and mounts the modelling
  * panel (tree · live preview · property form) inside a single siyuan tab.
- * Export arrives in M4.
+ * Entries: top bar icon + command palette ("open panel" / "export .drawio").
  */
 export default class DddDrawioPlugin extends Plugin {
     private store!: ModelStore;
@@ -48,6 +49,13 @@ export default class DddDrawioPlugin extends Plugin {
             callback: () => this.openPanel()
         });
         this.addCommand({ langKey: "openPanel", callback: () => this.openPanel() });
+        this.addCommand({
+            langKey: "exportDrawio",
+            callback: () => {
+                this.openPanel();
+                requestExport();
+            }
+        });
 
         window.addEventListener("blur", this.onWindowBlur);
         document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -69,7 +77,12 @@ export default class DddDrawioPlugin extends Plugin {
             custom: {
                 id: this.name + TAB_TYPE,
                 icon: "iconDdd",
-                title: t("panelTitle", "DDD 建模")
+                title: t("panelTitle", "DDD 建模"),
+                // SiYuan matches an existing custom tab by deep-equality of
+                // custom.data (a restored tab's data is `{}`), so passing an
+                // empty object keeps panel opens single-instance; omitting
+                // data (undefined) never matches and spawns duplicate tabs.
+                data: {}
             }
         }).catch((error) => {
             console.error("[ddd-drawio] failed to open panel tab", error);

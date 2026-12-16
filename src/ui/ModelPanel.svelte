@@ -24,15 +24,26 @@
     } from "@/model/ddd/operations";
     import { createSampleModel } from "@/model/ddd/sample";
     import { LIMITS, type Model, type RelationPattern } from "@/model/ddd/types";
+    import type { ValidationIssue } from "@/model/ddd/validate";
     import { getLabels } from "@/model/drawio/labels";
     import { previewSelectionKey } from "@/model/drawio/preview";
     import { patternStyle } from "@/model/drawio/styles";
+    import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
     import ConfirmDialog from "@/ui/ConfirmDialog.svelte";
+    import ExportDialog from "@/ui/ExportDialog.svelte";
+    import {
+        buildExportDocument,
+        contextIdForSelection,
+        firstBlockingIssue,
+        selectionForIssue,
+        viewForSelection
+    } from "@/ui/exportFlow";
     import LinkPopover from "@/ui/LinkPopover.svelte";
     import ModelTree from "@/ui/ModelTree.svelte";
     import PreviewSvg from "@/ui/PreviewSvg.svelte";
     import PropertyForm from "@/ui/PropertyForm.svelte";
+    import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
     import {
         DEFAULT_LINK_PATTERN,
         canLink,
@@ -53,13 +64,16 @@
     let {
         store,
         lang,
-        onExport
+        saveDeps,
+        now
     }: {
         store: ModelStore;
         /** SiYuan UI locale (e.g. "zh_CN" / "en_US"); defaults to the i18n locale. */
         lang?: string;
-        /** Provided in M4; while absent the export button stays disabled with a hint. */
-        onExport?: () => void;
+        /** Test seams for the save channel (Electron anchor download / browser picker). */
+        saveDeps?: SaveDeps;
+        /** Injectable clock for the mxfile@modified timestamp (tests). */
+        now?: () => Date;
     } = $props();
 
     let storeState = $derived($store);
@@ -75,6 +89,14 @@
     let popover = $state<LinkPopoverState | null>(null);
     let confirm = $state<{ target: Selection; lines: string[] } | null>(null);
     let toast = $state<{ id: number; message: string } | null>(null);
+
+    // ---- Export dialog state ----
+    let exportOpen = $state(false);
+    let exportLegend = $state(true);
+    let exportBusy = $state(false);
+    let exportError = $state("");
+    /** XML of the last successful generation; kept for the "copy XML" fallback after a save failure. */
+    let exportXml = $state<string | null>(null);
 
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
     let toastSeq = 0;
@@ -156,7 +178,7 @@
 
     // ---- Toast ----
 
-    function showToast(message: string): void {
+    function showToast(message: string, duration = 2600): void {
         toastSeq += 1;
         const id = toastSeq;
         toast = { id, message };
@@ -168,7 +190,7 @@
                 toast = null;
             }
             toastTimer = null;
-        }, 2600);
+        }, duration);
     }
 
     // ---- Popover / confirm / selection helpers ----
@@ -589,10 +611,128 @@
         closePopover();
     }
 
+    // ---- Export flow (product plan v4 §4 / technical plan v1.5 §4.5) ----
+
+    /** Selects the model object behind a validation issue (switching view / context when needed). */
+    function locateIssue(issue: ValidationIssue): void {
+        const target = selectionForIssue(model, issue);
+        if (!target) {
+            return;
+        }
+        const nextView = viewForSelection(target);
+        view = nextView;
+        confirm = null;
+        popover = null;
+        if (nextView === "map") {
+            mapSel = target;
+            return;
+        }
+        const ctxId = contextIdForSelection(model, target);
+        if (ctxId !== null) {
+            domainCtxId = ctxId;
+        }
+        domainSel = target;
+    }
+
+    function openExportDialog(): void {
+        closePopover();
+        confirm = null;
+        if (model.contexts.length === 0) {
+            showToast(t("exportDisabledNoContext", "先添加至少 1 个限界上下文"));
+            return;
+        }
+        // Export gate: hard validation errors block the export and locate the first one.
+        const firstIssue = firstBlockingIssue(model);
+        if (firstIssue) {
+            locateIssue(firstIssue);
+            showToast(tf("exportBlockedErrors", { message: firstIssue.message }));
+            return;
+        }
+        exportError = "";
+        exportXml = null;
+        exportLegend = true; // legend is on by default each time the dialog opens
+        exportOpen = true;
+    }
+
+    function handleExportRequest(): void {
+        openExportDialog();
+    }
+
+    function handleExportClose(): void {
+        if (exportBusy) {
+            return;
+        }
+        exportOpen = false;
+        exportError = "";
+    }
+
+    async function handleRunExport(): Promise<void> {
+        if (exportBusy) {
+            return;
+        }
+        exportError = "";
+        exportBusy = true;
+        try {
+            const built = buildExportDocument(model, {
+                includeLegend: exportLegend,
+                lang: labels.lang,
+                now: now?.()
+            });
+            if (!built.ok) {
+                exportBusy = false;
+                if (built.code === "INVALID_MODEL" && built.firstIssue) {
+                    exportOpen = false;
+                    locateIssue(built.firstIssue);
+                    showToast(tf("exportBlockedErrors", { message: built.message }));
+                    return;
+                }
+                exportError = built.message;
+                return;
+            }
+            exportXml = built.xml;
+            const blob = new Blob([built.xml], { type: "application/xml;charset=utf-8" });
+            const result = await saveBlobFile(
+                built.fileName,
+                blob,
+                { mimeType: "application/xml;charset=utf-8", extension: ".drawio", description: "Draw.io" },
+                saveDeps
+            );
+            exportBusy = false;
+            if (result === "saved") {
+                exportOpen = false;
+                showToast(labels.toastExported(built.fileName, built.pageCount), 4000);
+            }
+            // "cancelled" (browser picker): treated as not exported — no error, model unchanged, dialog stays open.
+        } catch (error) {
+            exportBusy = false;
+            exportError = error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    async function handleCopyXml(): Promise<void> {
+        if (exportXml === null) {
+            return;
+        }
+        const copied = await copyTextToClipboard(exportXml);
+        showToast(
+            copied
+                ? t("exportCopiedXml", "已复制 XML，可粘贴保存为 .drawio")
+                : t("exportCopyFailed", "复制失败，请手动复制")
+        );
+    }
+
     // ---- Global keys / cleanup ----
 
     function onWindowKeydown(event: KeyboardEvent): void {
         if (event.key !== "Escape") {
+            return;
+        }
+        if (exportOpen) {
+            if (!exportBusy) {
+                event.preventDefault();
+                exportOpen = false;
+                exportError = "";
+            }
             return;
         }
         if (confirm) {
@@ -608,7 +748,17 @@
 
     onMount(() => {
         window.addEventListener("keydown", onWindowKeydown);
+        const unsubscribeExport = subscribeExportRequest(() => {
+            if (consumeExportRequest()) {
+                handleExportRequest();
+            }
+        });
+        // A request issued before the panel mounted (command → openTab) is picked up here.
+        if (consumeExportRequest()) {
+            handleExportRequest();
+        }
         return () => {
+            unsubscribeExport();
             window.removeEventListener("keydown", onWindowKeydown);
             if (toastTimer !== null) {
                 clearTimeout(toastTimer);
@@ -675,13 +825,9 @@
                 class="ddd-btn primary ddd-export-btn"
                 data-testid="export-button"
                 type="button"
-                disabled={!onExport || model.contexts.length === 0}
-                title={model.contexts.length === 0
-                    ? t("exportDisabledNoContext", "先添加至少 1 个限界上下文")
-                    : !onExport
-                      ? t("exportNotReady", "导出将在下一里程碑接入")
-                      : undefined}
-                onclick={() => onExport?.()}
+                disabled={model.contexts.length === 0}
+                title={model.contexts.length === 0 ? t("exportDisabledNoContext", "先添加至少 1 个限界上下文") : undefined}
+                onclick={openExportDialog}
             >{t("exportButton", "导出 .drawio")}</button>
         </div>
     </header>
@@ -806,6 +952,23 @@
             lines={confirm.lines}
             onConfirm={handleConfirmDelete}
             onCancel={handleConfirmCancel}
+        />
+    {/if}
+
+    {#if exportOpen}
+        <ExportDialog
+            {model}
+            {labels}
+            includeLegend={exportLegend}
+            busy={exportBusy}
+            error={exportError}
+            canCopyXml={exportXml !== null}
+            onToggleLegend={(checked) => {
+                exportLegend = checked;
+            }}
+            onExport={() => void handleRunExport()}
+            onCopyXml={() => void handleCopyXml()}
+            onClose={handleExportClose}
         />
     {/if}
 </div>

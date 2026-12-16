@@ -5,6 +5,7 @@ import type { Model } from "@/model/ddd/types";
 import type { PluginLike } from "@/model/storage";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
+import type { SaveDeps } from "@/ui/saveFile";
 
 export const zhMessages = JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")) as Record<string, string>;
 export const enMessages = JSON.parse(readFileSync("i18n/en_US.json", "utf8")) as Record<string, string>;
@@ -48,7 +49,7 @@ export interface MountPanelOptions {
     lang?: string;
     debounceMs?: number;
     now?: () => Date;
-    onExport?: () => void;
+    saveDeps?: SaveDeps;
 }
 
 export const FIXED_NOW = new Date("2026-12-16T05:30:00.000Z");
@@ -76,7 +77,8 @@ export async function mountPanel(options: MountPanelOptions = {}) {
         props: {
             store,
             lang: options.lang ?? "zh_CN",
-            onExport: options.onExport
+            saveDeps: options.saveDeps,
+            now: options.now
         }
     });
     return { store, plugin, rendered };
