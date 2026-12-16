@@ -1,85 +1,102 @@
-# DDD Drawio
+# UML Class Diagram (ddd-drawio)
 
 Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
-Model bounded contexts and domain models (aggregates, entities, value objects, domain events, domain services, repositories, aggregate references) inside SiYuan with a live preview, then export them in one click as a Draw.io (`.drawio`) file of up to two pages that you can keep editing in draw.io / diagrams.net.
+Model UML class diagrams in SiYuan the lightweight, Astah-like way: just **packages (nestable) / classes / interfaces**, **attributes / methods** as free-text lines with light parsing, and the **six most-used class-diagram relations**; edit on the right, see it in the preview, and export a single-page Draw.io (`.drawio`) class diagram in one click — one-way, ready to keep editing in draw.io / diagrams.net.
 
-> Install (before the plugin is listed in the SiYuan marketplace): get `package.zip` from the GitHub repository (download it from Releases, or clone the repo and run `pnpm install && pnpm build`), then choose one of:
-> - **Local package**: open **Settings → Marketplace → Downloaded** (on first use, click **Trust** to accept the third-party plugin notice), click **Install local package** in the toolbar and pick `package.zip` (or drop the `.zip` onto that area), then enable **DDD Drawio** when prompted. To update, use the same entry with the new `package.zip`.
-> - **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/ddd-drawio/` (the folder should contain `plugin.json`, `index.js`, `index.css`, `i18n/`), restart SiYuan, then enable (and trust) the plugin in **Settings → Marketplace → Downloaded**.
+> Install (before the plugin is listed on the SiYuan bazaar): get `package.zip` from the GitHub repository (from a release page, or clone the repo and run `pnpm install && pnpm build`), then choose one of:
+> - **Install local package**: open **Settings → Marketplace → Downloaded** (on first use of the marketplace, click "Trust" to accept the third-party plugin disclaimer), click **Install local package** in the toolbar and pick `package.zip` (or drag the `.zip` into that area), then enable "UML Class Diagram" when prompted. Update the same way by installing a newer `package.zip` over the old one.
+> - **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/ddd-drawio/` (the folder must contain `plugin.json`, `index.js`, `index.css`, `i18n/`), restart SiYuan, then enable (and trust) the plugin under **Settings → Marketplace → Downloaded**.
 >
-> Once listed in the SiYuan marketplace: **Settings → Marketplace → Plugins**, search for **DDD Drawio**, install and enable it.
+> Once listed in the SiYuan bazaar: **Settings → Marketplace → Plugins**, search for "UML Class Diagram" and install.
 >
-> **Open it**: after enabling, click the **DDD Modeling** icon at the right end of the top bar; or search **Open DDD Modeling panel** in the command palette (Alt+Shift+P; Option+Shift+P on macOS), or search **Export Draw.io (.drawio)** to open the panel and bring up the export dialog directly. The panel opens as its own tab; opening it again focuses the existing tab.
+> **Opening the panel**: after enabling the plugin, click the "UML Class Diagram" icon on the right of the top bar to open the modeling panel. You can also open the command palette (Alt+Shift+P, Option+Shift+P on macOS) and run "Open UML Class Diagram Panel" or "Export Draw.io (.drawio)" (which opens the panel and the export dialog directly). The panel opens as its own tab; opening it again focuses the existing tab.
 
 ## Core features
 
-- **Context map view**: maintain bounded contexts (display name, English code name, type: Core Domain / Supporting / Generic, responsibility notes, owning team) and relationships between them (8 patterns: Partnership, Shared Kernel (SK), Customer/Supplier (C/S), Conformist (CF), Anticorruption Layer (ACL), Open Host Service (OHS), Published Language (PL), Separate Ways; directional patterns distinguish downstream and upstream). Contexts and relationships can be added, edited, duplicated, reordered and deleted; every delete asks for confirmation first, and deleting a context or aggregate lists what will be removed along with it; relationships with the same context at both ends or duplicate relationships are blocked with a red bar and never drawn.
-- **Domain model view**: per current context, maintain aggregates (aggregate roots) with their entities, value objects, domain events, repository (0 or 1 per aggregate) and invariants; domain services can tick the aggregates they use; aggregate references live within one context and can carry a field label. Aggregates, members, events, repositories, services and references can all be added, edited, duplicated, reordered and deleted.
-- **Live preview**: the centre pane shares the exact layout and drawing with the export and updates as you type, add, remove, reorder or switch views; the context map and domain model in the preview are what you get in the exported file. Click a node to select the matching item in the tree and form.
-- **Quick entry for attributes / methods**: aggregates, entities and value objects come with two list editors, **Attributes** and **Methods**: press Enter in the quick-entry box to keep adding rows without losing focus, paste multiple lines to add them in one go, press Enter inside a row to insert one below, press Backspace on an empty row to remove it, reorder with ↑ ↓, delete with ✕, and edit any row in place; entries over 80 characters only get a soft hint and are never truncated. Attributes and methods are stored in the model only and are not drawn in the exported diagram.
-- **Drag to link**: hover a linkable node to reveal the ＋ handle; dragging shows a ghost dashed line (valid targets highlighted in blue, invalid ones in red). In the context map view, drag from A to B to create a relationship (drag out = downstream / consumer, drop in = upstream / supplier; the last pattern used is remembered, Customer/Supplier (C/S) first). In the domain model view, drag from aggregate to aggregate to create a reference, or between a service and an aggregate to add that aggregate to the service's uses (domain events do not take part in linking). On drop, a popover lets you pick any of the 8 patterns (applied immediately), swap the two ends with ⇄, type a relationship note or field label, undo this link, or close with Done; duplicate or invalid links are not created and explain why; dropping on blank space cancels with a hint.
-- **Validation and feedback**: names are required and length-limited (model name ≤ 60, other names ≤ 40, etc.). Hard errors (same context at both ends, duplicate relationship between a pair of contexts, references or service uses across contexts, an aggregate referencing itself, etc.) are marked with a red bar in the form and block the export, which then navigates to the first offending item. Soft issues (isolated contexts, aggregates without members, duplicate names, more than 30 contexts, etc.) only warn and never block. Actions report results with toasts.
-- **Autosave**: every change is saved to the SiYuan workspace automatically (600 ms debounce) and the top bar shows “Saving…” → “Saved HH:mm”; edits are also flushed when the window loses focus, the tab goes to the background or the window closes. There is no manual save button.
-- **Export .drawio**: the top bar **Export .drawio** button opens the export dialog with a page summary (Context Map + Domain Model and the element counts on each page), an **Include legend** checkbox (on by default), the final file name (auto-sanitised from the model name), the save method and a persistent one-way / overwrite note. Click **Export** to open the system **Save As** dialog with the file name prefilled; you choose the folder and confirm any overwrite. On success a toast names the exported file and page count; cancelling Save As is not an error, leaves the model untouched and you can export again. If generation or saving fails, the reason is shown and you can **Retry** or **Copy XML** and paste it into a `.drawio` file yourself. With no contexts the export button is disabled with a tooltip; with contexts but an empty domain model page only one page is exported and the dialog says so.
-- **Bilingual and theming**: UI text and exported diagram text (page names, pattern labels, types, member tags, legend, edge labels) follow the SiYuan interface language (Chinese / English), while user input is emitted verbatim; the panel and preview use SiYuan theme variables and stay readable in light and dark themes; dialogs close with Esc and buttons are keyboard focusable and operable.
+- **Three-pane modeling panel**: **Model structure** tree on the left (packages / classes / interfaces with counts and legend), **Live preview** in the middle (shares the exact layout and drawing with the export), property forms on the right. The top bar holds the brand, diagram-type switch, model name (also the export file name), save status, "About & conventions", "Load sample" and "Export .drawio".
+- **Packages, classes, interfaces**: packages nest (`+ Package`, or `+ Subpackage` in the package form) and are moved with the "Parent package / Package" dropdown; classes have an "Abstract class (italic name)" checkbox; interfaces always show the `«interface»` two-line header. Names are required and length-limited (model name ≤ 60, package / class / interface names ≤ 40); clearing one shows a red bar in the form. Duplicate creates a "… copy"; deleting asks for confirmation and lists the subpackages / classes / interfaces / relations that will be removed with it.
+- **Attributes / methods (one free-text line each, light parsing)**: classes and interfaces both have Attributes and Methods list editors — a quick-add input where Enter keeps focus for the next line (`+` does the same), multi-line paste adds in bulk (merging the existing prefix into the first line, ignoring blank lines), every row edits in place, Enter inside a row inserts a blank line below, Backspace on an empty row deletes it, ↑ ↓ reorder and ✕ deletes. Parsing rules: a leading `+ - # ~` sets visibility; `{static}` underlines the row, `{abstract}` italicizes it (case-insensitive, anywhere in the line; when both appear, italic wins) and the markers are not shown; `name: Type = default` and `method(params): ReturnType` display as typed — no strict syntax. The original text is stored and shown; wide content widens the class box (152–340), preview truncates with "…", export clips without wrapping.
+- **Six class-diagram relations**: Inheritance (solid + hollow triangle), Realization (dashed + hollow triangle), Association (solid), Aggregation (solid + hollow diamond), Composition (solid + filled diamond), Dependency (dashed + open arrow). Direction convention: inheritance / realization point at the parent class / interface; aggregation / composition go from whole to part; dependency points at the depended-on element. Endpoint rules: inheritance only class→class; realization only class→interface; aggregation / composition only class→class; association / dependency between any classes or interfaces. Duplicate (same kind, same direction), self-links and invalid endpoint types are rejected with a reason; changing an endpoint so the current kind is no longer allowed switches it to Association with a notice. The relation form edits kind (only kinds allowed for the current endpoints are listed), source, target, label (≤ 40, blank label not shown) and source / target multiplicity.
+- **Drag to link**: press and drag on any node past 5px to start; a dashed ghost line runs from the node center to the pointer (primary color when valid, red when not), and a valid drop target gets a blue `lnk-ok` halo, an invalid one a red `lnk-bad` halo. Releasing on a valid target creates a default Association (dragged node → drop target) and selects the new relation; dropping on empty space, an invalid or duplicate target shows a toast. Canvas drag is disabled while a dialog is open.
+- **Multiplicity (dropdown + free text)**: source and target multiplicity are comboboxes — click the input or the ▾ button to open the presets `(none)`, `1`, `0..1`, `0..*`, `1..*`, `*` with short explanations; picking one writes it and fills the input. You can also type any value (e.g. `2..5`, `n`); when the typed value is not a preset, a "Current custom value ✓" row appears at the end of the list. Supports ↑ ↓ / Enter / Esc / Tab, closes on outside click, only one list open at a time, `maxlength=10`, and ARIA combobox / listbox semantics.
+- **Live preview and automatic layout**: deterministic auto layout (class box 152–340 wide, class header 30 / interface header 44, row height 18, empty-compartment band 14; packages are sized bottom-up, subpackages centered in rows, direct classes in a single column; top level laid out in rows with a 28px page margin). Relations are straight lines by default and switch to orthogonal obstacle-avoiding polylines when another box is in the way. Clicking a node, relation line or package frame in the preview selects it in the tree and opens its form; clicking empty canvas returns to the model info.
+- **Validation and feedback**: hard errors (empty model / package / class / interface name, empty model, invalid or self relation endpoint, disallowed endpoint type, duplicate relation, over-long label / multiplicity) block the export and jump to the offending object; other results appear as toasts.
+- **Auto-save**: every change is saved to the SiYuan workspace automatically (~0.6 s debounce); the top bar shows "Saving… / Saved HH:mm". It also flushes on window blur, backgrounding and before closing. A failed save keeps the unsaved state and offers Retry.
+- **Export .drawio**: the "Export .drawio" top-bar button runs the validation gate first, then opens the export dialog — single-page summary "Class Diagram" with counts (packages / classes / interfaces / attributes / methods / relations), final file name (sanitized from the model name and length-limited), page size, save method and the always-visible one-way notice. "Export" opens the system Save As dialog prefilled with the `.drawio` file name; you choose the folder and whether to overwrite. Cancelling Save As is not an error, leaves the model untouched and lets you export again; on failure the dialog stays open with Retry and Copy XML so you can paste and save the `.drawio` yourself.
+- **Diagram-type switch and roadmap**: top-bar segmented control `Class diagram (current) | Activity · coming soon | Sequence · coming soon`. Activity and Sequence open a placeholder page (purpose, sketch, planned capabilities, "Back to class diagram"); placeholders cannot be modeled or exported, and switching back to the class diagram preserves the model, selection and preview. **This release implements the class diagram only**; the other two entries are reserved for later versions.
+- **Bilingual and theme-aware**: UI text and exported diagram text (page name, `«interface»`, unnamed placeholders) follow the SiYuan UI language (Chinese / English); user input is emitted as typed. The panel uses SiYuan theme variables and is readable in light and dark themes; the preview canvas keeps a fixed light "paper" matching the export. Dialogs close on Esc; controls are keyboard-focusable and operable.
 
 ## One-way export (important)
 
-Every export **regenerates the whole `.drawio` file from the current model**: layout and coordinates are computed deterministically, so exporting the same model twice yields identical content apart from the `modified` timestamp. Manual edits you make to an exported file in draw.io / diagrams.net are **not written back** to the SiYuan model; exporting again lays the diagram out afresh, and the system **Save As** dialog asks you before overwriting. To keep manual edits, save under a different file name.
+Every export **regenerates the whole `.drawio` file from the current model**: layout and coordinates are computed deterministically, so exporting the same model twice yields byte-identical files except for the `modified` timestamp. Manual edits you make in draw.io / diagrams.net are **never written back** to the SiYuan model; exporting again re-runs the layout and asks you in the system Save As dialog whether to overwrite. To keep manual edits, save under a different file name.
 
-Stored in the model but **not drawn** in the exported diagram: attributes and methods of aggregates / entities / value objects, aggregate descriptions, and notes on contexts and relationships. What does appear: context names / code names / types, aggregate and member names and kinds, invariants, repositories, domain events, domain services, aggregate references, relationship patterns and notes, and reference field labels.
+The export contains: package names; class / interface names; the abstract-class marker; every attribute / method line (with visibility symbol and static / abstract styling); relation line styles; relation labels; source / target multiplicities. The raw member text in the model (including `{static}` / `{abstract}` markers) is kept as typed — the markers are only hidden in the drawing.
 
 ## About the exported file
 
-- Uncompressed XML with at most 2 `<diagram>` elements inside `<mxfile>`: **Context Map** (page 1) and **Domain Model** (page 2; contexts with aggregates / domain services / references appear there, and when nothing qualifies only page 1 is exported).
-- Page 1: context cards with type colours and type capsules; the 8 patterns each have their own line style, colour and arrow (direction arrows point from downstream to upstream); edge labels are “pattern label + optional second line note”; an 8-item legend and a direction footnote sit at the bottom (can be turned off with **Include legend**).
-- Page 2: each context with content gets one container (type-coloured border + name + code name + type capsule); aggregate cards show entity / value object member rows, invariants and a repository row; domain events are hexagons with dashed “emits” edges, domain services have a dashed “uses” edge, and aggregate references are dashed edges labelled “Reference · field”; a legend strip sits at the bottom (can be turned off with **Include legend**).
-- Opens and stays editable in draw.io desktop, diagrams.net in the browser, or the VS Code Draw.io extension: both pages switch correctly, nodes can be dragged and text edited.
+- Uncompressed XML with a single page `<diagram id="class-diagram">` (named "类图" in the Chinese UI / "Class Diagram" in the English UI); `agent="siyuan-uml-class-diagram"`, text-diff friendly.
+- **Packages**: transparent dashed container with a `«package» name` tab at the top-left; nestable (child packages / class boxes have `parent` pointing at their package and relative coordinates).
+- **Classes / interfaces**: native draw.io `swimlane` boxes with three compartments (name / attributes / methods); interfaces get the two-line `«interface»` header, abstract class names are italic; `{static}` members are underlined and `{abstract}` members italic; an empty compartment keeps a thin band; every member row is its own child cell, so it can be edited in place in draw.io and moves with its box.
+- **Six relations**: draw.io's official UML 2.5 line styles, arrowheads and diamonds (inheritance `endArrow=block;endFill=0`; realization adds `dashed=1`; aggregation `startArrow=diamondThin;startFill=0`; composition `startFill=1`; dependency `endArrow=open;dashed=1`; association has no arrowheads). Unobstructed relations are straight lines; obstructed ones are `orthogonalEdgeStyle` polylines (2 intermediate waypoints + pinned ports). Edges live at the root level and may cross packages.
+- **Multiplicity**: each non-empty value is its own text vertex (`rel-mf-*` / `rel-mt-*`) placed as in the preview.
+- Opens and keeps editing in draw.io desktop, diagrams.net web or the VS Code Draw.io extension.
 
 ## Data and privacy
 
-- The model is stored at `data/storage/petal/ddd-drawio/model.json` inside your SiYuan workspace and travels with workspace sync and backups; the plugin makes no network requests and uploads nothing.
-- Exported files are written to the local folder you pick in the system **Save As** dialog, and contain only model data and fixed captions.
+- The model is stored in the current SiYuan workspace at `data/storage/petal/ddd-drawio/model.json` (`schemaVersion: 2`) and travels with workspace sync and backups. The plugin makes no network requests and uploads nothing.
+- Exported files are written through the system Save As dialog to the folder you pick; the export contains only the model data and fixed wording.
+- **Legacy DDD data**: if the workspace still holds a model from the old DDD version (`schemaVersion: 1`, or containing `contexts / aggregates / relationships / domainServices` keys), loading neither crashes nor auto-converts — an empty legacy model is silently reset to an empty UML model; a non-empty one is first backed up to `model.v1.backup.json` in the same folder, then the plugin starts with an empty UML model and shows a notice at the top of the panel.
 
 ## Screenshots
 
-Context map view: model tree on the left, live preview in the middle (identical to the export), property form on the right.
+The modeling panel (sample model "E-Commerce Order System"): model tree on the left, live preview in the middle (same layout as the export), property form on the right.
 
-![Context map view](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-context-map.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-class-diagram.png)
 
-Domain model view: browse aggregates, members, events, services and references per context; quick entry for attributes and methods on the right.
+Class form: name, package, abstract checkbox, attributes / methods list editors (Enter to add continuously, in-place edit, ↑ ↓ / ✕) and relation chips.
 
-![Domain model view](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-domain-model.png)
+![Class form](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-class-form.png)
 
-Export dialog: page summary, include legend, final file name and save method.
+Relation form: kind, source / target, label, and source / target multiplicity with presets dropdown and free-text input.
+
+![Relation form and multiplicity](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-relation-multiplicity.png)
+
+Export dialog: single-page summary, file name, page size, save method and the one-way notice.
 
 ![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/export-dialog.png)
 
-Export result (the sample model opened in diagrams.net): page 1 Context Map, page 2 Domain Model.
+Reserved entries: the Activity / Sequence placeholder page (coming soon; cannot be modeled or exported).
 
-![Exported page 1: Context Map](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/drawio-page-1.png)
+![Activity placeholder page](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/panel-activity-placeholder.png)
 
-![Exported page 2: Domain Model](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/drawio-page-2.png)
+Exported result (opened in diagrams.net): the sample model on the left; on the right, a layout sample with 3-level nested packages, an empty package, top-level classes and all six relation kinds.
 
-## Known limitations
+![Exported class diagram](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/drawio-class-diagram.png)
 
-- Supports SiYuan desktop (Windows / Linux / macOS) and browser desktop; the mobile app is not supported.
-- One-way export: model → `.drawio`; importing a `.drawio` back into the model is not supported.
-- Fixed maximum of 2 pages: all contexts with content are drawn on the single page-2 diagram (wrapping rows when wider than 1300), not split into one page per context.
-- Attributes, methods and notes are not drawn; styles come from built-in rules and the 8 relationship patterns, with no custom colours or spacing.
+![Nesting and six relations](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@main/images/drawio-nested.png)
+
+## Known limitations (not in this release)
+
+- No write-back / two-way sync and no import of existing `.drawio` files; no free-form canvas positions or remembered coordinates (auto layout; fine-tune in draw.io after exporting).
+- Class diagram only: Activity and Sequence are reserved entries with a placeholder page; no modeling, layout or export for them.
+- One model per workspace, export is always one page; no undo / redo stack, collaboration, version history, comments or template library.
+- No structured member-field editing (separate visibility / name / type / default inputs), no parameter-level editing, no generics syntax checks — one free-text line per member, stored and shown as typed.
+- Interface-extends-interface is not supported in this release (inheritance is class→class only); aggregation / composition / realization involve classes only; packages are grouping containers and do not take part in relations; inheritance / realization cycles are not checked.
+- No drag-to-move or sibling reordering in the tree (use the dropdown); no legend, header/footer, title or watermark; no zoom / pan buttons on the canvas (scroll instead).
+- No PNG / SVG / PDF image export (only `.drawio`; use draw.io to export images); no mobile app in the first release.
 
 ## Development
 
 ```bash
 pnpm install
-pnpm test
-pnpm check
-pnpm build
+pnpm test     # unit tests (incl. 5 goldens: sample-zh / sample-en / special-chars / nested / boundary-empty)
+pnpm check    # type check + svelte-check
+pnpm build    # produces dist/ and package.zip
 ```
 
-Build output goes to `dist/`, and an installable `package.zip` is produced as well.
+Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts`. `.gitattributes` marks `*.drawio` as `-text` so line-ending conversion cannot break byte-for-byte comparisons.
 
 ## License
 
-Released under **GPL-3.0-only**; see [LICENSE](LICENSE). Free to use, modify and distribute; derivative works must also be licensed under GPL-3.0.
+GPL-3.0-only
