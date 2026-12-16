@@ -4,7 +4,11 @@ Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 Model bounded contexts and domain models (aggregates, entities, value objects, domain events, domain services, repositories, aggregate references) inside SiYuan with a live preview, then export them in one click as a Draw.io (`.drawio`) file of up to two pages that you can keep editing in draw.io / diagrams.net.
 
-> Install: **Settings → Marketplace → Plugins**, search for **DDD Drawio**, install and enable it.
+> Install (before the plugin is listed in the SiYuan marketplace): get `package.zip` from the GitHub repository (download it from Releases, or clone the repo and run `pnpm install && pnpm build`), then choose one of:
+> - **Local package**: open **Settings → Marketplace → Downloaded** (on first use, click **Trust** to accept the third-party plugin notice), click **Install local package** in the toolbar and pick `package.zip` (or drop the `.zip` onto that area), then enable **DDD Drawio** when prompted. To update, use the same entry with the new `package.zip`.
+> - **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/ddd-drawio/` (the folder should contain `plugin.json`, `index.js`, `index.css`, `i18n/`), restart SiYuan, then enable (and trust) the plugin in **Settings → Marketplace → Downloaded**.
+>
+> Once listed in the SiYuan marketplace: **Settings → Marketplace → Plugins**, search for **DDD Drawio**, install and enable it.
 >
 > **Open it**: after enabling, click the **DDD Modeling** icon at the right end of the top bar; or search **Open DDD Modeling panel** in the command palette (Alt+Shift+P; Option+Shift+P on macOS), or search **Export Draw.io (.drawio)** to open the panel and bring up the export dialog directly. The panel opens as its own tab; opening it again focuses the existing tab.
 

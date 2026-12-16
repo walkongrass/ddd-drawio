@@ -1,6 +1,6 @@
 import { fireEvent, within } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSampleModel } from "@/model/ddd/sample";
 import { createEmptyModel, type Model } from "@/model/ddd/types";
 import ModelPanel from "@/ui/ModelPanel.svelte";
@@ -166,10 +166,16 @@ describe("ModelPanel · autosave status and model info", () => {
         expect(statusEl(container).textContent).toBe("保存中…");
         expect(statusEl(container).dataset.state).toBe("saving");
 
-        await new Promise((resolve) => setTimeout(resolve, 140));
+        // Poll instead of sleeping a fixed time: under load the debounce timer
+        // may fire late and a fixed setTimeout would make this test flaky.
+        await vi.waitFor(
+            () => {
+                expect(statusEl(container).dataset.state).toBe("saved");
+                expect(statusEl(container).textContent).toMatch(/^已保存 \d{2}:\d{2}$/);
+            },
+            { timeout: 3000, interval: 20 }
+        );
         await flush();
-        expect(statusEl(container).dataset.state).toBe("saved");
-        expect(statusEl(container).textContent).toMatch(/^已保存 \d{2}:\d{2}$/);
         const saved = plugin.files["model.json"] as { rev: number; model: Model; updatedAt: string };
         expect(saved.model.contexts[0].name).toBe("订单 <核心>");
         expect(saved.rev).toBe(1);
@@ -227,9 +233,13 @@ describe("ModelPanel · autosave status and model info", () => {
         await flush();
         expect(container.querySelector('[data-testid="model-name-error"]')?.textContent).toBe("模型名称不能为空");
 
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await vi.waitFor(
+            () => {
+                expect((plugin.files["model.json"] as { model: Model } | undefined)?.model.name).toBe("   ");
+            },
+            { timeout: 3000, interval: 20 }
+        );
         await flush();
-        expect((plugin.files["model.json"] as { model: Model }).model.name).toBe("   ");
     });
 });
 
