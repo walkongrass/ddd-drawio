@@ -122,25 +122,31 @@
         <mxCell id="node-n-alipay-m-m-alipay-m1" value="+ pay(orderId: UUID, amount: Money): PaymentResult" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-alipay">
           <mxGeometry x="0" y="48" width="340" height="18" as="geometry" />
         </mxCell>
-        <mxCell id="rel-e-order-items" value="订单项" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-order-item">
+        <mxCell id="rel-e-order-items" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-order-item">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
+        <mxCell id="rel-label-e-order-items" value="订单项" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="107.2" y="174.2" width="45" height="18" as="geometry" />
+        </mxCell>
         <mxCell id="rel-mt-e-order-items" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
-          <mxGeometry x="147.7" y="172.7" width="34" height="16" as="geometry" />
+          <mxGeometry x="157.7" y="168.5" width="34" height="16" as="geometry" />
         </mxCell>
         <mxCell id="rel-e-item-product" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=none;" edge="1" parent="1" source="node-n-order-item" target="node-n-product">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="rel-mt-e-item-product" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
-          <mxGeometry x="370" y="117" width="16" height="16" as="geometry" />
+          <mxGeometry x="382" y="93" width="16" height="16" as="geometry" />
         </mxCell>
-        <mxCell id="rel-e-order-pay" value="发起支付" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-order" target="node-n-channel">
+        <mxCell id="rel-e-order-pay" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-order" target="node-n-channel">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="609" y="272" />
               <mxPoint x="609" y="109" />
             </Array>
           </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-label-e-order-pay" value="发起支付" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="448.5" y="253" width="56" height="18" as="geometry" />
         </mxCell>
         <mxCell id="rel-e-card-channel" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=block;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-card" target="node-n-channel">
           <mxGeometry relative="1" as="geometry" />

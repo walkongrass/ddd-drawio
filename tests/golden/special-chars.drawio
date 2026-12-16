@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
   <diagram id="class-diagram" name="类图">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="380" pageHeight="482" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="498" pageHeight="482" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -62,16 +62,19 @@
         <mxCell id="node-sp-iface-m-m-sp-iface-m2" value="+ open(): Closeable" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=4;" vertex="1" parent="node-sp-iface">
           <mxGeometry x="0" y="76" width="230" height="18" as="geometry" />
         </mxCell>
-        <mxCell id="rel-sp-inherit" value="继承 &amp;amp; &amp;lt;泛化&amp;gt; &amp;quot;x&amp;quot;" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=block;endFill=0;endSize=10;" edge="1" parent="1" source="node-sp-child" target="node-sp-parent">
+        <mxCell id="rel-sp-inherit" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=block;endFill=0;endSize=10;" edge="1" parent="1" source="node-sp-child" target="node-sp-parent">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
+        <mxCell id="rel-label-sp-inherit" value="继承 &amp;amp; &amp;lt;泛化&amp;gt; &amp;quot;x&amp;quot;" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="204.1" y="225" width="114" height="18" as="geometry" />
+        </mxCell>
         <mxCell id="rel-mf-sp-inherit" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
-          <mxGeometry x="109.5" y="226.8" width="34" height="16" as="geometry" />
+          <mxGeometry x="107.5" y="221.1" width="34" height="16" as="geometry" />
         </mxCell>
         <mxCell id="rel-mt-sp-inherit" value="a&amp;amp;b&amp;lt;c&amp;gt;" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
-          <mxGeometry x="93.9" y="223.2" width="45" height="16" as="geometry" />
+          <mxGeometry x="154.7" y="229.4" width="45" height="16" as="geometry" />
         </mxCell>
-        <mxCell id="rel-sp-depend" value="使用 &amp;#39;I/O&amp;#39; &amp;amp; &amp;lt;流&amp;gt;（依赖）" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-sp-child" target="node-sp-iface">
+        <mxCell id="rel-sp-depend" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-sp-child" target="node-sp-iface">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="300" y="140" />
@@ -79,8 +82,11 @@
             </Array>
           </mxGeometry>
         </mxCell>
+        <mxCell id="rel-label-sp-depend" value="使用 &amp;#39;I/O&amp;#39; &amp;amp; &amp;lt;流&amp;gt;（依赖）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="309" y="256.5" width="161" height="18" as="geometry" />
+        </mxCell>
         <mxCell id="rel-mt-sp-depend" value="n" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
-          <mxGeometry x="290" y="371" width="16" height="16" as="geometry" />
+          <mxGeometry x="278" y="399" width="16" height="16" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

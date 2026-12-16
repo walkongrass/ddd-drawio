@@ -21,11 +21,9 @@ describe("ModelPanel — empty state and sample model", () => {
         const err = byTestId(container, "model-name-error");
         expect(err.hidden).toBe(false);
         expect(err.textContent).toBe("模型名称不能为空");
-        // Default tab = class diagram.
-        const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
-        expect(tabs.map((tab) => tab.id)).toEqual(["uml-tab-class", "uml-tab-activity", "uml-tab-sequence"]);
-        expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-        expect(tabs[1].getAttribute("aria-selected")).toBe("false");
+        // No diagram-type tabs: the panel is the class modeling workspace directly (AC-34).
+        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
+        expect(container.querySelector('[role="tablist"]')).toBeNull();
     });
 
     it("loads the sample model from the empty state (AC-01)", async () => {

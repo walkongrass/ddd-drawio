@@ -34,10 +34,7 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             expect(typeof zh[key], `zh ${key}`).toBe("string");
             expect(typeof en[key], `en ${key}`).toBe("string");
             expect(zh[key].trim(), `zh ${key}`).not.toBe("");
-            // futureEn.* is intentionally empty in en_US (English UI shows futureSub.* only).
-            if (!(key.startsWith("futureEn.") && en[key] === "")) {
-                expect(en[key].trim(), `en ${key}`).not.toBe("");
-            }
+            expect(en[key].trim(), `en ${key}`).not.toBe("");
             expect(placeholders(en[key]), `placeholders of ${key}`).toEqual(placeholders(zh[key]));
         }
     });
@@ -57,7 +54,7 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
         expect(used.size).toBeGreaterThan(80);
     });
 
-    it("covers dynamic relation / multiplicity / future keys", () => {
+    it("covers dynamic relation / multiplicity keys", () => {
         for (const kind of ["INHERITANCE", "REALIZATION", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]) {
             for (const prefix of ["relLabel.", "relShort.", "relDesc."]) {
                 expect(zh[prefix + kind], prefix + kind).toBeTruthy();
@@ -71,24 +68,48 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             "multDesc0Star",
             "multDesc1Star",
             "multDescStar",
-            "multCustom",
-            "futureTitle.activity",
-            "futureTitle.sequence",
-            "futureSub.activity",
-            "futureSub.sequence",
-            "futureEn.activity",
-            "futureEn.sequence",
-            "futurePlan.activity.1",
-            "futurePlan.activity.2",
-            "futurePlan.activity.3",
-            "futurePlan.sequence.1",
-            "futurePlan.sequence.2",
-            "futurePlan.sequence.3",
-            "futureSketchAria.activity",
-            "futureSketchAria.sequence"
+            "multCustom"
         ]) {
             expect(key in zh, `zh ${key}`).toBe(true);
             expect(key in en, `en ${key}`).toBe(true);
+        }
+    });
+
+    it("has no diagram-type tab / placeholder keys or copy (AC-34)", () => {
+        const removed = [
+            "diagramTabsAria",
+            "tabClass",
+            "tabClassTitle",
+            "tabActivity",
+            "tabActivityTitle",
+            "tabSequence",
+            "tabSequenceTitle",
+            "tabSoon",
+            "futureDisabledSampleTitle",
+            "futureDisabledExportTitle",
+            "futureBadge",
+            "futureBack",
+            "futureNote",
+            "helpH5Future",
+            "helpFuture1",
+            "helpFuture2"
+        ];
+        for (const key of removed) {
+            expect(key in zh, `zh should not have ${key}`).toBe(false);
+            expect(key in en, `en should not have ${key}`).toBe(false);
+        }
+        for (const key of [...Object.keys(zh), ...Object.keys(en)]) {
+            expect(/^(future|tab)/.test(key), `placeholder key left: ${key}`).toBe(false);
+        }
+        for (const [lang, dict] of [
+            ["zh", zh],
+            ["en", en]
+        ] as const) {
+            for (const [key, value] of Object.entries(dict)) {
+                for (const forbidden of ["活动图", "时序图", "即将支持", "后续版本规划", "Activity Diagram", "Sequence Diagram", "Coming soon", "Roadmap", "coming soon"]) {
+                    expect(value, `${lang} ${key} still mentions ${forbidden}`).not.toContain(forbidden);
+                }
+            }
         }
     });
 

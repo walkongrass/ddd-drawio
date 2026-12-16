@@ -354,15 +354,6 @@ describe("Export command bus", () => {
         expect(queryByTestId(container, "export-dialog")).toBeNull();
     });
 
-    it("switches back to the class diagram when the export command fires on a placeholder page", async () => {
-        const { container } = await mountPanel({ model: sample() });
-        await fireEvent.click(container.querySelector("#uml-tab-activity") as HTMLElement);
-        expect(container.querySelector("#uml-future-view")).not.toBeNull();
-        requestExport();
-        await waitFor(() => expect(queryByTestId(container, "export-dialog")).not.toBeNull());
-        expect(container.querySelector("#uml-future-view")).toBeNull();
-        expect(container.querySelector("#uml-tab-class")?.getAttribute("aria-selected")).toBe("true");
-    });
 });
 
 describe("Export dialog — preview interaction lock", () => {

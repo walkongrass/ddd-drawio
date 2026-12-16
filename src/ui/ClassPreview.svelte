@@ -5,10 +5,8 @@
         CLASS_GEOM,
         UML_COLORS,
         computeClassLayout,
-        edgeLabelPosition,
         fitText,
         isDashedRelation,
-        multCenter,
         type EdgeGeometry,
         type NodeMetrics
     } from "@/model/drawio/classLayout";
@@ -248,10 +246,6 @@
         return kind === "interface" ? 32.5 : metrics.headerH / 2 + 1;
     }
 
-    function edgeLabel(geo: EdgeGeometry, label: string): ReturnType<typeof edgeLabelPosition> {
-        return edgeLabelPosition(geo, label);
-    }
-
     function ghostStroke(): string {
         if (drag && drag.hoverId && drag.hoverId !== drag.sourceId && !drag.hoverOk) {
             return UML_COLORS.danger;
@@ -326,9 +320,10 @@
     {#each model.relations as relation (relation.id)}
         {@const geo = layout.edges[relation.id]}
         {#if geo}
-            {@const labelPos = edgeLabel(geo, relation.label)}
+            {@const labelBox = layout.labelBoxes[relation.id] ?? null}
             {@const fromMult = (relation.fromMultiplicity ?? "").trim()}
             {@const toMult = (relation.toMultiplicity ?? "").trim()}
+            {@const mult = layout.multBoxes[relation.id] ?? {}}
             <g class="uml-edge-group" class:is-selected={isSelectedEdge(relation.id)} data-edge={relation.id} data-kind={relation.kind}>
                 <path class="uml-edge-halo" d={pathD(geo, relation.kind)} fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" />
                 <path
@@ -354,22 +349,20 @@
                         stroke-linejoin="round"
                     />
                 {/if}
-                {#if labelPos && relation.label.trim() !== ""}
+                {#if labelBox && relation.label.trim() !== ""}
                     <text
                         class="uml-edge-label"
-                        x={f1(labelPos.x)}
-                        y={f1(labelPos.y)}
-                        text-anchor={labelPos.anchor}
+                        x={f1(labelBox.x + labelBox.w / 2)}
+                        y={f1(labelBox.y + labelBox.h / 2)}
+                        text-anchor="middle"
                         dominant-baseline="central"
                     >{relation.label.trim()}</text>
                 {/if}
-                {#if fromMult !== ""}
-                    {@const c = multCenter("from", fromMult, geo)}
-                    <text class="uml-edge-mult" x={f1(c.x)} y={f1(c.y)} text-anchor="middle" dominant-baseline="central">{fromMult}</text>
+                {#if fromMult !== "" && mult.from}
+                    <text class="uml-edge-mult" x={f1(mult.from.x + mult.from.w / 2)} y={f1(mult.from.y + mult.from.h / 2)} text-anchor="middle" dominant-baseline="central">{fromMult}</text>
                 {/if}
-                {#if toMult !== ""}
-                    {@const c = multCenter("to", toMult, geo)}
-                    <text class="uml-edge-mult" x={f1(c.x)} y={f1(c.y)} text-anchor="middle" dominant-baseline="central">{toMult}</text>
+                {#if toMult !== "" && mult.to}
+                    <text class="uml-edge-mult" x={f1(mult.to.x + mult.to.w / 2)} y={f1(mult.to.y + mult.to.h / 2)} text-anchor="middle" dominant-baseline="central">{toMult}</text>
                 {/if}
             </g>
         {/if}

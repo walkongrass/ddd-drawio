@@ -7,6 +7,7 @@ import {
     EDGE_PORT_RIGHT,
     EDGE_STRAIGHT_PREFIX,
     MULTIPLICITY_STYLE,
+    RELATION_LABEL_STYLE,
     UML_MXFILE_AGENT,
     UML_MXFILE_VERSION,
     buildClassDiagramXml,
@@ -17,7 +18,7 @@ import {
     packageBoxStyle,
     packageTabStyle
 } from "@/model/drawio/classDiagram";
-import { computeClassLayout, multCenter } from "@/model/drawio/classLayout";
+import { computeClassLayout } from "@/model/drawio/classLayout";
 import { estTextWidth } from "@/model/drawio/textMetrics";
 import type { Model } from "@/model/uml/types";
 import {
@@ -114,14 +115,16 @@ describe("XML skeleton and ordering", () => {
             "node-n-order-item-div",
             "node-n-order-item-m-m-order-item-m1"
         ]);
-        // Relations: e-order-items (has to-mult), e-item-product (to-mult), e-order-pay, e-card-channel, e-alipay-channel.
+        // Relations: each edge is followed by rel-label-{id} (when labelled) → rel-mf → rel-mt.
         const relStart = ids.indexOf("rel-e-order-items");
-        expect(ids.slice(relStart).filter((id) => id!.startsWith("rel-") || id!.startsWith("rel-mf-") || id!.startsWith("rel-mt-"))).toEqual([
+        expect(ids.slice(relStart)).toEqual([
             "rel-e-order-items",
+            "rel-label-e-order-items",
             "rel-mt-e-order-items",
             "rel-e-item-product",
             "rel-mt-e-item-product",
             "rel-e-order-pay",
+            "rel-label-e-order-pay",
             "rel-e-card-channel",
             "rel-e-alipay-channel"
         ]);
@@ -373,7 +376,8 @@ describe("relations and multiplicities", () => {
         expect(composition.getAttribute("parent")).toBe("1");
         expect(composition.getAttribute("source")).toBe("node-n-order");
         expect(composition.getAttribute("target")).toBe("node-n-order-item");
-        expect(composition.getAttribute("value")).toBe("订单项");
+        // v1.2: the edge cell value is always empty; the label is a separate rel-label vertex.
+        expect(composition.getAttribute("value")).toBe("");
         expect(composition.getAttribute("style")).toBe(EDGE_STRAIGHT_PREFIX + EDGE_BASE_STYLE + EDGE_KIND_STYLE.COMPOSITION);
         expect(composition.getAttribute("style")).toContain("startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;");
 
@@ -386,7 +390,7 @@ describe("relations and multiplicities", () => {
 
         // Dependency is blocked → orthogonal + between ports + 2 waypoints.
         const dependency = cell(doc, "rel-e-order-pay");
-        expect(dependency.getAttribute("value")).toBe("发起支付");
+        expect(dependency.getAttribute("value")).toBe("");
         expect(dependency.getAttribute("style")).toBe(
             EDGE_ORTHO_PREFIX + EDGE_BASE_STYLE + EDGE_PORT_BETWEEN + "startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;"
         );
@@ -431,9 +435,43 @@ describe("relations and multiplicities", () => {
         expect(points).toHaveLength(2);
     });
 
-    it("emits multiplicity vertices only when trimmed text is non-empty, with frozen style and geometry", () => {
+    it("emits relation-label text vertices with frozen style and the shared labelBox geometry", () => {
         const layout = computeClassLayout(sampleZhModel(), "zh");
-        const geo = layout.edges["e-order-items"];
+        expect(RELATION_LABEL_STYLE).toBe(
+            "text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;"
+        );
+        const round1 = (n: number): string => {
+            const r = Math.round(n * 10) / 10;
+            return Number.isInteger(r) ? String(r) : r.toFixed(1);
+        };
+        const label = cell(doc, "rel-label-e-order-items");
+        expect(label.getAttribute("parent")).toBe("1");
+        expect(label.getAttribute("vertex")).toBe("1");
+        expect(label.getAttribute("value")).toBe("订单项");
+        expect(label.getAttribute("style")).toBe(RELATION_LABEL_STYLE);
+        const g = geometry(label);
+        const lb = layout.labelBoxes["e-order-items"]!;
+        expect(g.getAttribute("width")).toBe(String(Math.round(estTextWidth("订单项", 11.5)) + 10));
+        expect(g.getAttribute("height")).toBe("18");
+        expect(g.getAttribute("x")).toBe(round1(lb.x));
+        expect(g.getAttribute("y")).toBe(round1(lb.y));
+        expect(lb.w).toBe(Math.round(estTextWidth("订单项", 11.5)) + 10);
+
+        // Polyline edge e-order-pay also gets its label as a vertex.
+        const payLabel = cell(doc, "rel-label-e-order-pay");
+        expect(payLabel.getAttribute("value")).toBe("发起支付");
+        expect(payLabel.getAttribute("style")).toBe(RELATION_LABEL_STYLE);
+        const plb = layout.labelBoxes["e-order-pay"]!;
+        expect(geometry(payLabel).getAttribute("x")).toBe(round1(plb.x));
+        expect(geometry(payLabel).getAttribute("y")).toBe(round1(plb.y));
+
+        // Unlabelled relations have no rel-label vertex.
+        expect(cells(doc).some((c) => c.getAttribute("id") === "rel-label-e-item-product")).toBe(false);
+        expect(cells(doc).some((c) => c.getAttribute("id") === "rel-label-e-card-channel")).toBe(false);
+    });
+
+    it("emits multiplicity vertices only when trimmed text is non-empty, with frozen style and geometry from multBoxes", () => {
+        const layout = computeClassLayout(sampleZhModel(), "zh");
         const mt = cell(doc, "rel-mt-e-order-items");
         expect(mt.getAttribute("parent")).toBe("1");
         expect(mt.getAttribute("value")).toBe("0..*");
@@ -443,14 +481,15 @@ describe("relations and multiplicities", () => {
         const g = geometry(mt);
         expect(g.getAttribute("width")).toBe(String(w));
         expect(g.getAttribute("height")).toBe("16");
-        // x, y are rounded to 1 decimal by num(); position comes from the shared multCenter().
+        // x, y are rounded to 1 decimal by num(); position is the shared multBox rectangle.
         const round1 = (n: number): string => {
             const r = Math.round(n * 10) / 10;
             return Number.isInteger(r) ? String(r) : r.toFixed(1);
         };
-        const center = multCenter("to", "0..*", geo);
-        expect(g.getAttribute("x")).toBe(round1(center.x - w / 2));
-        expect(g.getAttribute("y")).toBe(round1(center.y - 8));
+        const box = layout.multBoxes["e-order-items"].to!;
+        expect(box.w).toBe(w);
+        expect(g.getAttribute("x")).toBe(round1(box.x));
+        expect(g.getAttribute("y")).toBe(round1(box.y));
 
         // No multiplicity vertices for relations without multiplicities.
         expect(cells(doc).some((c) => c.getAttribute("id") === "rel-mf-e-order-items")).toBe(false);
@@ -458,14 +497,19 @@ describe("relations and multiplicities", () => {
         expect(cells(doc).some((c) => c.getAttribute("id") === "rel-mf-e-order-pay")).toBe(false);
         expect(cells(doc).some((c) => c.getAttribute("id") === "rel-mt-e-order-pay")).toBe(false);
 
-        // from + to both present (nested r-compose has "1" and "0..*").
+        // from + to both present (nested r-compose has label "包含" plus "1" and "0..*").
         const nested = parse(buildClassDiagramXml(nestedModel(), { lang: "zh", modified: NOW }).xml);
         expect(cell(nested, "rel-mf-r-compose").getAttribute("value")).toBe("1");
         expect(cell(nested, "rel-mt-r-compose").getAttribute("value")).toBe("0..*");
-        // Order: rel → rel-mf → rel-mt.
+        const nestedLayout = computeClassLayout(nestedModel(), "zh");
+        const nestedFrom = nestedLayout.multBoxes["r-compose"].from!;
+        const nestedTo = nestedLayout.multBoxes["r-compose"].to!;
+        expect(geometry(cell(nested, "rel-mf-r-compose")).getAttribute("x")).toBe(round1(nestedFrom.x));
+        expect(geometry(cell(nested, "rel-mt-r-compose")).getAttribute("y")).toBe(round1(nestedTo.y));
+        // Order: rel → rel-label → rel-mf → rel-mt.
         const ids = cells(nested).map((c) => c.getAttribute("id"));
-        expect(ids.indexOf("rel-mf-r-compose")).toBe(ids.indexOf("rel-r-compose") + 1);
-        expect(ids.indexOf("rel-mt-r-compose")).toBe(ids.indexOf("rel-r-compose") + 2);
+        const at = ids.indexOf("rel-r-compose");
+        expect(ids.slice(at, at + 4)).toEqual(["rel-r-compose", "rel-label-r-compose", "rel-mf-r-compose", "rel-mt-r-compose"]);
     });
 
     it("trims label and multiplicity for output but leaves user text otherwise untouched", () => {
@@ -481,9 +525,12 @@ describe("relations and multiplicities", () => {
             ]
         };
         const trimmed = parse(buildClassDiagramXml(model, { lang: "zh", modified: NOW }).xml);
-        expect(cell(trimmed, "rel-e1").getAttribute("value")).toBe("关联");
+        expect(cell(trimmed, "rel-e1").getAttribute("value")).toBe("");
+        expect(cell(trimmed, "rel-label-e1").getAttribute("value")).toBe("关联");
         expect(cell(trimmed, "rel-mf-e1").getAttribute("value")).toBe("1");
         expect(cell(trimmed, "rel-mt-e1").getAttribute("value")).toBe("0..*");
+        const ids = cells(trimmed).map((c) => c.getAttribute("id"));
+        expect(ids.slice(ids.indexOf("rel-e1"), ids.indexOf("rel-e1") + 4)).toEqual(["rel-e1", "rel-label-e1", "rel-mf-e1", "rel-mt-e1"]);
     });
 
     it("exports handwritten multiplicity values identically to presets", () => {
@@ -513,11 +560,13 @@ describe("escaping and special characters", () => {
         expect(cell(doc, "node-sp-child-a-m-sp-child-a1").getAttribute("value")).toBe("- items: List&lt;Map&lt;String, Int&gt;&gt;");
         expect(cell(doc, "node-sp-child-a-m-sp-child-a2").getAttribute("value")).toBe("- formula: a &lt; b &amp;&amp; c &gt; d");
         expect(cell(doc, "node-sp-child-m-m-sp-child-m3").getAttribute("value")).toBe("+ &quot;quoted&quot;(): &#39;single&#39; &amp; &lt;ok&gt;");
-        expect(cell(doc, "rel-sp-inherit").getAttribute("value")).toBe("继承 &amp; &lt;泛化&gt; &quot;x&quot;");
+        expect(cell(doc, "rel-sp-inherit").getAttribute("value")).toBe("");
         expect(cell(doc, "rel-sp-inherit").getAttribute("source")).toBe("node-sp-child");
         expect(cell(doc, "rel-sp-inherit").getAttribute("target")).toBe("node-sp-parent");
+        expect(cell(doc, "rel-label-sp-inherit").getAttribute("value")).toBe("继承 &amp; &lt;泛化&gt; &quot;x&quot;");
         expect(cell(doc, "rel-mt-sp-inherit").getAttribute("value")).toBe("a&amp;b&lt;c&gt;");
-        expect(cell(doc, "rel-sp-depend").getAttribute("value")).toBe("使用 &#39;I/O&#39; &amp; &lt;流&gt;（依赖）");
+        expect(cell(doc, "rel-sp-depend").getAttribute("value")).toBe("");
+        expect(cell(doc, "rel-label-sp-depend").getAttribute("value")).toBe("使用 &#39;I/O&#39; &amp; &lt;流&gt;（依赖）");
     });
 
     it("keeps the XML well-formed and the raw attribute double-escaped", () => {

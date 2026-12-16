@@ -3,24 +3,26 @@ import {
     CLASS_GEOM,
     UML_COLORS,
     computeClassLayout,
-    edgeLabelPosition,
     fitText,
-    multCenter,
+    multBox,
     nodeMetrics,
     packRows,
     rectEdge,
-    segHitsRect
+    segHitsRect,
+    type Box
 } from "@/model/drawio/classLayout";
 import { estTextWidth } from "@/model/drawio/textMetrics";
 import { umlLabels } from "@/model/drawio/umlLabels";
 import { parseMember } from "@/model/uml/parseMember";
+import type { Model, RelationKind } from "@/model/uml/types";
 import {
     betweenLaneModel,
     boundaryEmptyModel,
     minPageModel,
     nestedModel,
     rightLaneModel,
-    sampleZhModel
+    sampleZhModel,
+    specialModel
 } from "./umlFixtures";
 
 const labelsZh = umlLabels("zh");
@@ -311,86 +313,277 @@ describe("geometry helpers", () => {
         expect(fitText("abc", 11.5, 1)).toBe("…");
     });
 
-    it("multCenter follows the endpoint/normal rules for straight vertical and horizontal edges", () => {
+    it("multBox hugs the endpoint: 4px along the edge and 4px beside the line", () => {
         // Two equal-width classes stacked in one package → perfectly vertical edge.
-        const verticalModel = {
+        const verticalModel: Model = {
             name: "V",
             packages: [{ id: "p", parentId: null, name: "P" }],
             classifiers: [
-                { id: "a", kind: "class" as const, packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
-                { id: "b", kind: "class" as const, packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
+                { id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
+                { id: "b", kind: "class", packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
             ],
-            relations: [{ id: "e", kind: "ASSOCIATION" as const, fromId: "a", toId: "b", label: "", fromMultiplicity: "", toMultiplicity: "" }]
+            relations: [{ id: "e", kind: "ASSOCIATION", fromId: "a", toId: "b", label: "", fromMultiplicity: "", toMultiplicity: "" }]
         };
-        const geo = computeClassLayout(verticalModel, "zh").edges["e"];
+        const layout = computeClassLayout(verticalModel, "zh");
+        const geo = layout.edges["e"];
         expect(geo.route).toBe("straight");
         expect(Math.abs(geo.endU.x)).toBeLessThan(0.4);
         expect(geo.endU.y).toBe(1);
-        const to = "0..*";
-        const w = estTextWidth(to, 10.5);
-        expect(multCenter("to", to, geo)).toEqual({ x: geo.end.x - 10 - w / 2, y: geo.end.y - geo.endU.y * 17 });
-        expect(multCenter("from", "1", geo)).toEqual({ x: geo.start.x - 10 - estTextWidth("1", 10.5) / 2, y: geo.start.y + geo.startU.y * 17 });
 
-        // Between-lane polyline: last segment points right (+x) → horizontal rule with 24px/12px offsets.
-        const horizontal = computeClassLayout(betweenLaneModel(), "zh").edges["r-ac"];
-        const last = horizontal.endU;
-        expect(last.x).toBe(1);
-        expect(horizontal.normal).toEqual({ x: 0, y: 1 });
-        expect(multCenter("to", "1", horizontal)).toEqual({
-            x: horizontal.end.x - 24,
-            y: horizontal.end.y + 12
+        const toText = "0..*";
+        const wTo = Math.round(estTextWidth(toText, 10.5)) + 10;
+        // to end: U = -endU = (0,-1), S = (1,0), gap 4, sideGap 4 (association has no marker).
+        expect(multBox("to", toText, geo, "ASSOCIATION", layout)).toEqual({
+            x: geo.end.x + 4,
+            y: geo.end.y - 20,
+            w: wTo,
+            h: 16
         });
-        expect(multCenter("from", "1", horizontal)).toEqual({
-            x: horizontal.start.x + 24,
-            y: horizontal.start.y + 12
+        const fromText = "1";
+        const wFrom = Math.round(estTextWidth(fromText, 10.5)) + 10;
+        // from end: U = startU = (0,1), S = (-1,0) → the other side of the line.
+        expect(multBox("from", fromText, geo, "ASSOCIATION", layout)).toEqual({
+            x: geo.start.x - 4 - wFrom,
+            y: geo.start.y + 4,
+            w: wFrom,
+            h: 16
         });
     });
 
-    it("edgeLabelPosition places labels beside the midpoint or longest segment", () => {
-        expect(edgeLabelPosition(computeClassLayout(betweenLaneModel(), "zh").edges["r-ac"], "  ")).toBeNull();
-        // Vertical straight edge → anchor start, 10px right of the midpoint, 1px below.
-        const verticalModel = {
+    it("multBox uses an 8px side gap at marker ends and follows polyline end directions", () => {
+        const verticalWith = (kind: RelationKind): Model => ({
             name: "V",
             packages: [{ id: "p", parentId: null, name: "P" }],
             classifiers: [
-                { id: "a", kind: "class" as const, packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
-                { id: "b", kind: "class" as const, packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
+                { id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
+                { id: "b", kind: "class", packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
             ],
-            relations: [{ id: "e", kind: "ASSOCIATION" as const, fromId: "a", toId: "b", label: "", fromMultiplicity: "", toMultiplicity: "" }]
+            relations: [{ id: "e", kind, fromId: "a", toId: "b", label: "", fromMultiplicity: "", toMultiplicity: "" }]
+        });
+        const baseLayout = computeClassLayout(verticalWith("ASSOCIATION"), "zh");
+        const baseGeo = baseLayout.edges["e"];
+        // from-end markers: aggregation / composition diamonds (sideGap 8).
+        for (const kind of ["AGGREGATION", "COMPOSITION"] as const) {
+            const layout = computeClassLayout(verticalWith(kind), "zh");
+            const box = multBox("from", "1", layout.edges["e"], kind, layout);
+            expect(box.x + box.w).toBe(baseGeo.start.x - 8);
+            expect(box.y).toBe(baseGeo.start.y + 4);
+        }
+        // to-end markers: inheritance / realization triangles and the dependency arrow (sideGap 8).
+        for (const kind of ["INHERITANCE", "REALIZATION", "DEPENDENCY"] as const) {
+            const layout = computeClassLayout(verticalWith(kind), "zh");
+            const box = multBox("to", "0..*", layout.edges["e"], kind, layout);
+            expect(box.x).toBe(baseGeo.end.x + 8);
+            expect(box.y).toBe(baseGeo.end.y - 20);
+        }
+
+        // Between-lanes polyline: both straight runs are horizontal; from leaves to the right
+        // (S below the line), to's leaving direction points left (S above the line).
+        const polyLayout = computeClassLayout(betweenLaneModel(), "zh");
+        const poly = polyLayout.edges["r-ac"];
+        expect(poly.route).toBe("polyline");
+        expect(poly.startU).toEqual({ x: 1, y: 0 });
+        expect(poly.endU).toEqual({ x: 1, y: 0 });
+        const wFrom = Math.round(estTextWidth("1", 10.5)) + 10;
+        const wTo = Math.round(estTextWidth("0..*", 10.5)) + 10;
+        expect(multBox("from", "1", poly, "DEPENDENCY", polyLayout)).toEqual({
+            x: poly.start.x + 4,
+            y: poly.start.y + 4,
+            w: wFrom,
+            h: 16
+        });
+        // DEPENDENCY has an open arrow at the to end → sideGap 8.
+        expect(multBox("to", "0..*", poly, "DEPENDENCY", polyLayout)).toEqual({
+            x: poly.end.x - 4 - wTo,
+            y: poly.end.y - 8 - 16,
+            w: wTo,
+            h: 16
+        });
+    });
+
+    it("multBox falls back deterministically: flip side first, then widen the gap", () => {
+        const verticalModel: Model = {
+            name: "V",
+            packages: [{ id: "p", parentId: null, name: "P" }],
+            classifiers: [
+                { id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
+                { id: "b", kind: "class", packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
+            ],
+            relations: [{ id: "e", kind: "ASSOCIATION", fromId: "a", toId: "b", label: "", fromMultiplicity: "", toMultiplicity: "" }]
         };
-        const geo = computeClassLayout(verticalModel, "zh").edges["e"];
+        const layout = computeClassLayout(verticalModel, "zh");
+        const geo = layout.edges["e"];
+        const preferred = multBox("to", "0..*", geo, "ASSOCIATION", layout);
+        expect(preferred.x).toBe(geo.end.x + 4);
+        // Obstacle covering the preferred side → candidate ② flips to the other side.
+        const flipped = multBox("to", "0..*", geo, "ASSOCIATION", layout, [preferred]);
+        expect(flipped.x + flipped.w).toBe(geo.end.x - 4);
+        expect(flipped.y).toBe(geo.end.y - 20);
+        // Obstacles that block only the 4px-gap candidates on both sides → candidate ③ (preferred side, gap 10).
+        const blockPreferred4 = { x: geo.end.x + 6, y: geo.end.y - 8, w: 4, h: 6 };
+        const blockOther4 = { x: geo.end.x - 10, y: geo.end.y - 8, w: 4, h: 6 };
+        const wide = multBox("to", "0..*", geo, "ASSOCIATION", layout, [blockPreferred4, blockOther4]);
+        expect(wide.x).toBe(geo.end.x + 4);
+        expect(wide.y).toBe(geo.end.y - 26);
+    });
+
+    it("labelBoxes place centered label rectangles beside the midpoint or longest segment", () => {
+        const verticalModel: Model = {
+            name: "V",
+            packages: [{ id: "p", parentId: null, name: "P" }],
+            classifiers: [
+                { id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
+                { id: "b", kind: "class", packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
+            ],
+            relations: [{ id: "e", kind: "ASSOCIATION", fromId: "a", toId: "b", label: "调用", fromMultiplicity: "", toMultiplicity: "" }]
+        };
+        const layout = computeClassLayout(verticalModel, "zh");
+        const geo = layout.edges["e"];
         expect(Math.abs(geo.endU.x)).toBeLessThan(0.4);
-        const pos = edgeLabelPosition(geo, "实现");
-        expect(pos).toMatchObject({ anchor: "start", vertical: true });
-        expect(pos!.x).toBeCloseTo((geo.start.x + geo.end.x) / 2 + 10);
-        expect(pos!.y).toBeCloseTo((geo.start.y + geo.end.y) / 2 + 1);
+        const w = Math.round(estTextWidth("调用", 11.5)) + 10;
+        const mid = { x: (geo.start.x + geo.end.x) / 2, y: (geo.start.y + geo.end.y) / 2 };
+        // Vertical straight edge: the label rectangle starts 10px right of the midpoint, vertically centered at mid.y + 1.
+        expect(layout.labelBoxes["e"]).toEqual({ x: mid.x + 10, y: mid.y + 1 - 9, w, h: 18 });
 
-        // Non-vertical straight edge → midpoint offset 10px along the normal.
-        const between = computeClassLayout(betweenLaneModel(), "zh").edges["r-ac"];
-        const straightGeo = { ...between, route: "straight" as const };
-        const straightPos = edgeLabelPosition(straightGeo, "调用");
-        expect(straightPos).toMatchObject({ anchor: "middle", vertical: false });
-        expect(straightPos!.x).toBeCloseTo((between.start.x + between.end.x) / 2 - between.normal.x * 10);
+        // Polyline: label sits 10px above the longest horizontal run, centered horizontally.
+        const sampleLayout = computeClassLayout(sampleZhModel(), "zh");
+        const poly = sampleLayout.edges["e-order-pay"];
+        const labelBox = sampleLayout.labelBoxes["e-order-pay"]!;
+        const labelW = Math.round(estTextWidth("发起支付", 11.5)) + 10;
+        expect(labelBox.w).toBe(labelW);
+        expect(labelBox.h).toBe(18);
+        expect(labelBox.x + labelBox.w / 2).toBeCloseTo((poly.points[0].x + poly.points[1].x) / 2);
+        expect(labelBox.y + labelBox.h / 2).toBeCloseTo(poly.points[0].y - 10);
 
-        // Polyline: label goes to the longest segment. For e-order-pay the first horizontal
-        // run (344→609 = 265px) beats the vertical lane (163px) → 10px above, centered.
-        const poly = computeClassLayout(sampleZhModel(), "zh").edges["e-order-pay"];
-        const polyPos = edgeLabelPosition(poly, "发起支付");
-        expect(polyPos).toMatchObject({ anchor: "middle", vertical: false });
-        expect(polyPos!.x).toBeCloseTo((poly.points[0].x + poly.points[1].x) / 2);
-        expect(polyPos!.y).toBeCloseTo(poly.points[0].y - 10);
-        // A polyline whose longest segment is vertical → 9px right of that segment.
-        const verticalPoly = {
-            ...poly,
-            points: [
-                { x: 0, y: 0 },
-                { x: 20, y: 0 },
-                { x: 20, y: 200 },
-                { x: 40, y: 200 }
+        // Empty labels produce no box.
+        const unlabeled = computeClassLayout(betweenLaneModel(), "zh");
+        expect(unlabeled.labelBoxes["r-ac"]).toBeNull();
+    });
+
+    it("jointly places both multiplicities, label and boxes with zero overlap (AC-35–AC-37)", () => {
+        // Short vertical edge (30px gap) with both multiplicities and a label: the label must
+        // yield outward along the side normal until nothing overlaps.
+        const shortModel: Model = {
+            name: "S",
+            packages: [{ id: "p", parentId: null, name: "P" }],
+            classifiers: [
+                { id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] },
+                { id: "b", kind: "class", packageId: "p", name: "B", abstract: false, attributes: [], methods: [] }
+            ],
+            relations: [
+                { id: "e", kind: "ASSOCIATION", fromId: "a", toId: "b", label: "关联", fromMultiplicity: "1", toMultiplicity: "0..*" }
             ]
         };
-        const vPos = edgeLabelPosition(verticalPoly, "标签");
-        expect(vPos).toEqual({ x: 29, y: 100, anchor: "start", vertical: true });
+        const layout = computeClassLayout(shortModel, "zh");
+        const geo = layout.edges["e"];
+        const label = layout.labelBoxes["e"]!;
+        const from = layout.multBoxes["e"].from!;
+        const to = layout.multBoxes["e"].to!;
+        expect(from).toBeDefined();
+        expect(to).toBeDefined();
+        const mid = { x: (geo.start.x + geo.end.x) / 2, y: (geo.start.y + geo.end.y) / 2 };
+        // The to-multiplicity sits on the right of the line, so the label is pushed right
+        // until its box clears it (first zero-overlap candidate: +36px along the side normal).
+        expect(label.x).toBe(mid.x + 10 + 36);
+        expect(label.y).toBe(mid.y + 1 - 9);
+        // from stays on the left, to stays on the right (their default sides).
+        expect(from.x + from.w).toBe(geo.start.x - 4);
+        expect(to.x).toBe(geo.end.x + 4);
+
+        const overlap = (a: Box, b: Box, pad = 2): number => {
+            const x1 = Math.max(a.x, b.x - pad);
+            const y1 = Math.max(a.y, b.y - pad);
+            const x2 = Math.min(a.x + a.w, b.x + b.w + pad);
+            const y2 = Math.min(a.y + a.h, b.y + b.h + pad);
+            return x2 > x1 && y2 > y1 ? (x2 - x1) * (y2 - y1) : 0;
+        };
+        const classBoxes = Object.values(layout.boxes);
+        for (const ann of [label, from, to]) {
+            for (const cb of classBoxes) {
+                expect(overlap(ann, cb)).toBe(0);
+            }
+        }
+        expect(overlap(label, from)).toBe(0);
+        expect(overlap(label, to)).toBe(0);
+        expect(overlap(from, to)).toBe(0);
+    });
+
+    it("sample model annotations stay clear of class boxes and inside the page", () => {
+        const model = sampleZhModel();
+        const layout = computeClassLayout(model, "zh");
+        const overlap = (a: Box, b: Box, pad = 2): number => {
+            const x1 = Math.max(a.x, b.x - pad);
+            const y1 = Math.max(a.y, b.y - pad);
+            const x2 = Math.min(a.x + a.w, b.x + b.w + pad);
+            const y2 = Math.min(a.y + a.h, b.y + b.h + pad);
+            return x2 > x1 && y2 > y1 ? (x2 - x1) * (y2 - y1) : 0;
+        };
+        const classBoxes = Object.values(layout.boxes);
+        for (const relation of model.relations) {
+            const label = layout.labelBoxes[relation.id];
+            const mult = layout.multBoxes[relation.id] ?? {};
+            const annotations = [label, mult.from, mult.to].filter((box): box is Box => Boolean(box));
+            for (const box of annotations) {
+                expect(box.x).toBeGreaterThanOrEqual(0);
+                expect(box.y).toBeGreaterThanOrEqual(0);
+                expect(box.x + box.w).toBeLessThanOrEqual(layout.width);
+                expect(box.y + box.h).toBeLessThanOrEqual(layout.height);
+            }
+            // Multiplicity boxes keep their 2px obstacle clearance from every class box.
+            for (const mbox of [mult.from, mult.to].filter((box): box is Box => Boolean(box))) {
+                for (const cb of classBoxes) {
+                    expect(overlap(mbox, cb, 2), `multiplicity overlaps class box on ${relation.id}`).toBe(0);
+                }
+            }
+            // The unshifted label base keeps its 10px side offset and just clears the class boxes.
+            if (label) {
+                for (const cb of classBoxes) {
+                    expect(overlap(label, cb, 0), `label overlaps class box on ${relation.id}`).toBe(0);
+                }
+            }
+            if (mult.from && mult.to) {
+                expect(overlap(mult.from, mult.to, 2)).toBe(0);
+            }
+        }
+        // The sample's short composition edge: the 4px candidates for 0..* run into the
+        // adjacent class boxes, so the fixed sequence falls back to (-S, gap 10) — the
+        // nearest class-safe spot (4px beside the line); the label then yields 12px
+        // sideways (away from the line and clear of the order box below).
+        const to = layout.multBoxes["e-order-items"].to!;
+        const w = Math.round(estTextWidth("0..*", 10.5)) + 10;
+        expect(to).toEqual({ x: 157.70256852143285, y: 168.5297492641634, w, h: 16 });
+        const label = layout.labelBoxes["e-order-items"]!;
+        expect(label.w).toBe(Math.round(estTextWidth("订单项", 11.5)) + 10);
+        expect(label.h).toBe(18);
+        expect(label.x).toBeCloseTo(107.15078441684011, 5);
+        expect(label.y).toBeCloseTo(174.21948777941773, 5);
+        // Label box and multiplicity box clear each other with the 2px obstacle pad.
+        expect(overlap(label, to, 2)).toBe(0);
+        const glyph = (box: Box, text: string, fs: number): Box => ({
+            x: box.x + box.w / 2 - estTextWidth(text, fs) / 2,
+            y: box.y + box.h / 2 - fs * 0.7,
+            w: estTextWidth(text, fs),
+            h: fs * 1.4
+        });
+        expect(overlap(glyph(label, "订单项", 11.5), glyph(to, "0..*", 10.5), 0)).toBe(0);
+    });
+
+    it("keeps annotation boxes inside every fixture page (page size is computed after labels)", () => {
+        for (const model of [sampleZhModel(), nestedModel(), specialModel()]) {
+            const layout = computeClassLayout(model, "zh");
+            const boxes: Box[] = [
+                ...Object.values(layout.boxes),
+                ...Object.values(layout.pkgBoxes),
+                ...Object.values(layout.labelBoxes).filter((box): box is Box => box !== null),
+                ...Object.values(layout.multBoxes).flatMap((mult) => [mult.from, mult.to].filter((box): box is Box => Boolean(box)))
+            ];
+            for (const box of boxes) {
+                expect(box.x).toBeGreaterThanOrEqual(-0.05);
+                expect(box.y).toBeGreaterThanOrEqual(-0.05);
+                expect(box.x + box.w).toBeLessThanOrEqual(layout.width + 0.05);
+                expect(box.y + box.h).toBeLessThanOrEqual(layout.height + 0.05);
+            }
+        }
     });
 
     it("uses the documented color tokens", () => {

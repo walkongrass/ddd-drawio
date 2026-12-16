@@ -8,7 +8,9 @@
  * - relation edges: root-layer `parent="1"`; straight edges use
  *   `edgeStyle=none`, blocked (polyline) edges use `orthogonalEdgeStyle`
  *   with two intermediate waypoints and fixed exit/entry ports;
- * - multiplicities: independent text vertices `rel-mf-{id}` / `rel-mt-{id}`.
+ * - multiplicities: independent text vertices `rel-mf-{id}` / `rel-mt-{id}`;
+ * - relation labels: independent text vertices `rel-label-{id}` (edge value ""),
+ *   geometry shared with the preview through `layout.labelBoxes`.
  *
  * Two-layer escaping: user text is HTML-escaped into html=1 values, then the
  * whole attribute value is XML-escaped on serialization.
@@ -16,8 +18,7 @@
 
 import { memberFontStyleCode } from "@/model/uml/parseMember";
 import type { Classifier, ClassRelation, Model, RelationKind } from "@/model/uml/types";
-import { CLASS_GEOM, UML_COLORS, computeClassLayout, multCenter, type ClassLayout, type Point } from "./classLayout";
-import { estTextWidth } from "./textMetrics";
+import { CLASS_GEOM, UML_COLORS, computeClassLayout, type ClassLayout, type Point } from "./classLayout";
 import { umlLabels, type ExportLang } from "./umlLabels";
 import { escapeAttr, escapeHtml, num } from "./xml";
 
@@ -79,6 +80,9 @@ export const EDGE_PORT_BETWEEN = "exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;e
 export const EDGE_PORT_RIGHT = "exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;";
 
 export const MULTIPLICITY_STYLE = `text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=${UML_COLORS.edge};connectable=0;resizable=0;rotatable=0;`;
+
+/** Relation label text vertex style (v1.2, #25 rev v1.1: independent rel-label-{id} vertex). */
+export const RELATION_LABEL_STYLE = `text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=${UML_COLORS.edgeLabel};connectable=0;resizable=0;rotatable=0;`;
 
 export interface ClassDiagramOptions {
     lang?: ExportLang;
@@ -200,33 +204,29 @@ export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions 
         writeClassifierChildren(out, classifier, metrics, box.w);
     }
 
-    // 3) Relations in model order; each followed by rel-mf / rel-mt (when non-empty).
+    // 3) Relations in model order; each followed by rel-label (when labelled) → rel-mf → rel-mt.
     for (const relation of model.relations) {
         const geo = layout.edges[relation.id];
         if (!geo) {
             continue;
         }
-        const label = (relation.label ?? "").trim();
-        edgeCell(
-            out,
-            `rel-${relation.id}`,
-            label !== "" ? escapeHtml(label) : "",
-            relationEdgeStyle(relation, layout),
-            `node-${relation.fromId}`,
-            `node-${relation.toId}`,
-            geo.waypoints
-        );
+        // v1.2: the edge cell value is always empty; labels are independent text vertices.
+        edgeCell(out, `rel-${relation.id}`, "", relationEdgeStyle(relation, layout), `node-${relation.fromId}`, `node-${relation.toId}`, geo.waypoints);
+        const labelBox = layout.labelBoxes[relation.id];
+        if (labelBox) {
+            const label = (relation.label ?? "").trim();
+            vertexCell(out, `rel-label-${relation.id}`, "1", escapeHtml(label), RELATION_LABEL_STYLE, labelBox.x, labelBox.y, labelBox.w, labelBox.h);
+        }
+        const mult = layout.multBoxes[relation.id];
         const fromMult = (relation.fromMultiplicity ?? "").trim();
-        if (fromMult !== "") {
-            const center = multCenter("from", fromMult, geo);
-            const w = Math.round(estTextWidth(fromMult, 10.5)) + 10;
-            vertexCell(out, `rel-mf-${relation.id}`, "1", escapeHtml(fromMult), MULTIPLICITY_STYLE, center.x - w / 2, center.y - 8, w, 16);
+        if (fromMult !== "" && mult?.from) {
+            const box = mult.from;
+            vertexCell(out, `rel-mf-${relation.id}`, "1", escapeHtml(fromMult), MULTIPLICITY_STYLE, box.x, box.y, box.w, box.h);
         }
         const toMult = (relation.toMultiplicity ?? "").trim();
-        if (toMult !== "") {
-            const center = multCenter("to", toMult, geo);
-            const w = Math.round(estTextWidth(toMult, 10.5)) + 10;
-            vertexCell(out, `rel-mt-${relation.id}`, "1", escapeHtml(toMult), MULTIPLICITY_STYLE, center.x - w / 2, center.y - 8, w, 16);
+        if (toMult !== "" && mult?.to) {
+            const box = mult.to;
+            vertexCell(out, `rel-mt-${relation.id}`, "1", escapeHtml(toMult), MULTIPLICITY_STYLE, box.x, box.y, box.w, box.h);
         }
     }
 

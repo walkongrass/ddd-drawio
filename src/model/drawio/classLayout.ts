@@ -60,6 +60,11 @@ export interface EdgeGeometry {
     normal: Point;
 }
 
+export interface MultiplicityBoxes {
+    from?: Box;
+    to?: Box;
+}
+
 export interface ClassLayout {
     width: number;
     height: number;
@@ -69,6 +74,10 @@ export interface ClassLayout {
     pkgOrder: string[];
     metrics: Record<string, NodeMetrics>;
     edges: Record<string, EdgeGeometry>;
+    /** Relation label rectangles (centered text boxes); null when the trimmed label is empty. */
+    labelBoxes: Record<string, Box | null>;
+    /** Multiplicity rectangles, the single source shared by preview and export. */
+    multBoxes: Record<string, MultiplicityBoxes>;
 }
 
 // ---- Geometry / color tokens (spec §5.1–§5.5) ----
@@ -259,25 +268,65 @@ export function rectEdge(center: Point, w: number, h: number, ux: number, uy: nu
     return { x: center.x + ux * t, y: center.y + uy * t };
 }
 
+// ---- Label / multiplicity annotation boxes (spec v1.2 §5.4, #25 rev v1.1) ----
+
+export const ANNOTATION_GEOM = {
+    MULT_H: 16,
+    MULT_FS: 10.5,
+    LABEL_FS: 11.5,
+    LABEL_H: 18,
+    TEXT_PAD_X: 10,
+    LABEL_OFFSET: 10,
+    LABEL_VERTICAL_DY: 1,
+    POLY_VERTICAL_OFFSET: 9,
+    POLY_HORIZONTAL_OFFSET: 10,
+    MULT_GAP: 4,
+    MULT_WIDE_GAP: 10,
+    SIDE_GAP: 4,
+    MARKER_SIDE_GAP: 8,
+    LABEL_SHIFTS: [0, 12, 24, 36, 48] as const,
+    LABEL_HORIZONTAL_SHIFTS: [12, 24, 36, 48] as const,
+    OBSTACLE_PAD: 2
+} as const;
+
+export type RelationEnd = "from" | "to";
+
+interface LabelBase {
+    box: Box;
+    /** Unit direction pointing away from the line, used for the outward let-way shifts. */
+    side: Point;
+}
+
 /**
- * Anchor point of a relation's label in root coordinates (shared by preview;
- * draw.io positions the edge label itself). Mirrors the demo's placement:
- * - straight edges: near-vertical → 10px right of the midpoint; otherwise
- *   offset 10px along the normal;
- * - polyline edges: centre of the longest segment — vertical segment → 9px
- *   right, horizontal segment → 10px above the line.
+ * Base (unshifted) label rectangle: beside the midpoint of a straight edge or the
+ * longest segment of a polyline, converted to the centered text box shared by
+ * preview and export (spec v1.2 §5.4).
  */
-export function edgeLabelPosition(geo: EdgeGeometry, label: string): { x: number; y: number; anchor: "start" | "middle"; vertical: boolean } | null {
-    if (label.trim() === "") {
+function baseLabelBox(geo: EdgeGeometry, label: string): LabelBase | null {
+    const text = label.trim();
+    if (text === "") {
         return null;
     }
+    const w = Math.round(estTextWidth(text, ANNOTATION_GEOM.LABEL_FS)) + ANNOTATION_GEOM.TEXT_PAD_X;
+    const h = ANNOTATION_GEOM.LABEL_H;
     if (geo.route === "straight") {
         const vertical = Math.abs(geo.endU.x) < 0.4;
         const mid = { x: (geo.start.x + geo.end.x) / 2, y: (geo.start.y + geo.end.y) / 2 };
         if (vertical) {
-            return { x: mid.x + 10, y: mid.y + 1, anchor: "start", vertical: true };
+            return {
+                box: {
+                    x: noNegZero(mid.x + ANNOTATION_GEOM.LABEL_OFFSET),
+                    y: noNegZero(mid.y + ANNOTATION_GEOM.LABEL_VERTICAL_DY - h / 2),
+                    w,
+                    h
+                },
+                side: { x: 1, y: 0 }
+            };
         }
-        return { x: mid.x - geo.normal.x * 10, y: mid.y - geo.normal.y * 10, anchor: "middle", vertical: false };
+        const side = { x: noNegZero(-geo.normal.x), y: noNegZero(-geo.normal.y) };
+        const cx = noNegZero(mid.x + side.x * ANNOTATION_GEOM.LABEL_OFFSET);
+        const cy = noNegZero(mid.y + side.y * ANNOTATION_GEOM.LABEL_OFFSET);
+        return { box: { x: noNegZero(cx - w / 2), y: noNegZero(cy - h / 2), w, h }, side };
     }
     let best = 0;
     let bestLen = -1;
@@ -291,37 +340,203 @@ export function edgeLabelPosition(geo: EdgeGeometry, label: string): { x: number
     const a = geo.points[best];
     const b = geo.points[best + 1];
     const u = unitVec(a, b);
-    const p = { x: -u.y, y: u.x };
+    const p = { x: noNegZero(-u.y), y: noNegZero(u.x) };
     if (Math.abs(u.x) < 0.5) {
-        return { x: (a.x + b.x) / 2 + 9, y: (a.y + b.y) / 2, anchor: "start", vertical: true };
+        return {
+            box: {
+                x: noNegZero((a.x + b.x) / 2 + ANNOTATION_GEOM.POLY_VERTICAL_OFFSET),
+                y: noNegZero((a.y + b.y) / 2 - h / 2),
+                w,
+                h
+            },
+            side: { x: 1, y: 0 }
+        };
     }
-    return { x: (a.x + b.x) / 2 - p.x * 10, y: (a.y + b.y) / 2 - p.y * 10, anchor: "middle", vertical: false };
+    const side = { x: noNegZero(-p.x), y: noNegZero(-p.y) };
+    const cx = noNegZero((a.x + b.x) / 2 + side.x * ANNOTATION_GEOM.POLY_HORIZONTAL_OFFSET);
+    const cy = noNegZero((a.y + b.y) / 2 + side.y * ANNOTATION_GEOM.POLY_HORIZONTAL_OFFSET);
+    return { box: { x: noNegZero(cx - w / 2), y: noNegZero(cy - h / 2), w, h }, side };
+}
+
+const MULT_CANDIDATES: ReadonlyArray<{ side: 1 | -1; gap: number }> = [
+    { side: 1, gap: ANNOTATION_GEOM.MULT_GAP },
+    { side: -1, gap: ANNOTATION_GEOM.MULT_GAP },
+    { side: 1, gap: ANNOTATION_GEOM.MULT_WIDE_GAP },
+    { side: -1, gap: ANNOTATION_GEOM.MULT_WIDE_GAP }
+];
+
+/** Side gap of a multiplicity box: 8px at marker ends (diamond / triangle / open arrow), else 4px. */
+export function multMarkerGap(which: RelationEnd, kind: RelationKind): number {
+    const marker =
+        which === "from"
+            ? kind === "AGGREGATION" || kind === "COMPOSITION"
+            : kind === "INHERITANCE" || kind === "REALIZATION" || kind === "DEPENDENCY";
+    return marker ? ANNOTATION_GEOM.MARKER_SIDE_GAP : ANNOTATION_GEOM.SIDE_GAP;
+}
+
+/** One candidate multiplicity rectangle: P + U·(gap + hu) + ±S·(sideGap + hs). */
+function multCandidateBox(
+    which: RelationEnd,
+    text: string,
+    geo: EdgeGeometry,
+    kind: RelationKind,
+    side: 1 | -1,
+    gap: number
+): Box {
+    const P = which === "from" ? geo.start : geo.end;
+    const U =
+        which === "from" ? geo.startU : { x: noNegZero(-geo.endU.x), y: noNegZero(-geo.endU.y) };
+    const S = { x: noNegZero(-U.y), y: noNegZero(U.x) };
+    const dir = side === 1 ? S : { x: noNegZero(-S.x), y: noNegZero(-S.y) };
+    const w = Math.round(estTextWidth(text, ANNOTATION_GEOM.MULT_FS)) + ANNOTATION_GEOM.TEXT_PAD_X;
+    const h = ANNOTATION_GEOM.MULT_H;
+    const hu = Math.abs(U.x) * (w / 2) + Math.abs(U.y) * (h / 2);
+    const hs = Math.abs(S.x) * (w / 2) + Math.abs(S.y) * (h / 2);
+    const sideGap = multMarkerGap(which, kind);
+    const cx = noNegZero(P.x + U.x * (gap + hu) + dir.x * (sideGap + hs));
+    const cy = noNegZero(P.y + U.y * (gap + hu) + dir.y * (sideGap + hs));
+    return { x: noNegZero(cx - w / 2), y: noNegZero(cy - h / 2), w, h };
+}
+
+/** AABB intersection area with the obstacle expanded by 2px (spec §5.4). */
+function overlapArea(a: Box, b: Box, pad: number = ANNOTATION_GEOM.OBSTACLE_PAD): number {
+    const x1 = Math.max(a.x, b.x - pad);
+    const y1 = Math.max(a.y, b.y - pad);
+    const x2 = Math.min(a.x + a.w, b.x + b.w + pad);
+    const y2 = Math.min(a.y + a.h, b.y + b.h + pad);
+    return x2 > x1 && y2 > y1 ? (x2 - x1) * (y2 - y1) : 0;
+}
+
+function conflictArea(box: Box, obstacles: Box[], pad: number = ANNOTATION_GEOM.OBSTACLE_PAD): number {
+    let area = 0;
+    for (const obstacle of obstacles) {
+        area += overlapArea(box, obstacle, pad);
+    }
+    return area;
+}
+
+function chooseMultBox(
+    which: RelationEnd,
+    text: string,
+    geo: EdgeGeometry,
+    kind: RelationKind,
+    obstacles: Box[]
+): { box: Box; conflict: number } {
+    let best: { box: Box; conflict: number } | null = null;
+    for (const candidate of MULT_CANDIDATES) {
+        const box = multCandidateBox(which, text, geo, kind, candidate.side, candidate.gap);
+        const conflict = conflictArea(box, obstacles);
+        if (conflict === 0) {
+            return { box, conflict: 0 };
+        }
+        if (best === null || conflict < best.conflict) {
+            best = { box, conflict };
+        }
+    }
+    return best as { box: Box; conflict: number };
 }
 
 /**
- * Centre of a multiplicity text (shared by preview and export, #15 §3.2):
- * along the edge direction 17–24px from the endpoint and offset 10–12px to
- * one side of the line. `text` is the already-trimmed multiplicity string.
+ * Places one multiplicity text box beside its endpoint (spec v1.2 §5.4): 4px
+ * along the edge and 4px beside the line (8px at marker ends). When class boxes
+ * (or `extraObstacles`: the relation label / the other endpoint's multiplicity)
+ * collide, tries the fixed candidate sequence (S,4) → (−S,4) → (S,10) → (−S,10)
+ * and takes the first zero-overlap candidate, else the smallest overlap area.
  */
-export function multCenter(which: "from" | "to", text: string, geo: EdgeGeometry): Point {
-    const w = estTextWidth(text, 10.5);
-    const vertical = Math.abs(geo.endU.x) < 0.4;
-    if (which === "from") {
-        if (vertical) {
-            return { x: geo.start.x - 10 - w / 2, y: geo.start.y + geo.startU.y * 17 };
+export function multBox(
+    which: RelationEnd,
+    text: string,
+    geo: EdgeGeometry,
+    kind: RelationKind,
+    layout: Pick<ClassLayout, "boxes">,
+    extraObstacles: Box[] = []
+): Box {
+    const obstacles = [...Object.values(layout.boxes), ...extraObstacles];
+    return chooseMultBox(which, text, geo, kind, obstacles).box;
+}
+
+interface EdgeAnnotations {
+    label: Box | null;
+    from?: Box;
+    to?: Box;
+}
+
+/**
+ * Deterministic joint placement of the label and both multiplicities of one
+ * relation (spec v1.2 §5.4): label candidates are the base rectangle plus
+ * outward shifts of 12 / 24 / 36 / 48px; for each candidate the from then to
+ * multiplicity pick the first collision-free candidate. The first label
+ * candidate whose whole combination has zero overlap wins; otherwise the
+ * smallest total overlap area wins (ties keep the earlier candidate).
+ */
+function solveEdgeAnnotations(relation: ClassRelation, geo: EdgeGeometry, classBoxes: Box[]): EdgeAnnotations {
+    const labelText = (relation.label ?? "").trim();
+    const fromText = (relation.fromMultiplicity ?? "").trim();
+    const toText = (relation.toMultiplicity ?? "").trim();
+    const base = baseLabelBox(geo, labelText);
+    const labelCandidates: (Box | null)[] = [];
+    if (base) {
+        for (const shift of ANNOTATION_GEOM.LABEL_SHIFTS) {
+            labelCandidates.push({
+                x: noNegZero(base.box.x + base.side.x * shift),
+                y: noNegZero(base.box.y + base.side.y * shift),
+                w: base.box.w,
+                h: base.box.h
+            });
         }
-        return {
-            x: geo.start.x + geo.startU.x * 24 + geo.normal.x * 12,
-            y: geo.start.y + geo.startU.y * 24 + geo.normal.y * 12
-        };
+        // Fallback for diagonal edges whose normal shift runs into an adjacent class box:
+        // try moving the label straight out sideways (toward the side it already sits on).
+        if (base.side.x !== 0) {
+            const horizontal = base.side.x < 0 ? -1 : 1;
+            for (const shift of ANNOTATION_GEOM.LABEL_HORIZONTAL_SHIFTS) {
+                labelCandidates.push({
+                    x: noNegZero(base.box.x + horizontal * shift),
+                    y: base.box.y,
+                    w: base.box.w,
+                    h: base.box.h
+                });
+            }
+        }
+    } else {
+        labelCandidates.push(null);
     }
-    if (vertical) {
-        return { x: geo.end.x - 10 - w / 2, y: geo.end.y - geo.endU.y * 17 };
+    let best: { result: EdgeAnnotations; conflict: number } | null = null;
+    for (const labelBox of labelCandidates) {
+        // Label-vs-class-box overlap is checked without the obstacle padding: a label
+        // just clearing a class box counts as clear ("先剔除压到任何类框的候选").
+        const labelConflict = labelBox ? conflictArea(labelBox, classBoxes, 0) : 0;
+        const obstacles: Box[] = labelBox ? [...classBoxes, labelBox] : [...classBoxes];
+        let fromBox: Box | undefined;
+        let toBox: Box | undefined;
+        let fromConflict = 0;
+        let toConflict = 0;
+        if (fromText !== "") {
+            const placed = chooseMultBox("from", fromText, geo, relation.kind, obstacles);
+            fromBox = placed.box;
+            fromConflict = placed.conflict;
+            obstacles.push(fromBox);
+        }
+        if (toText !== "") {
+            const placed = chooseMultBox("to", toText, geo, relation.kind, obstacles);
+            toBox = placed.box;
+            toConflict = placed.conflict;
+        }
+        const total = labelConflict + fromConflict + toConflict;
+        const result: EdgeAnnotations = { label: labelBox };
+        if (fromBox) {
+            result.from = fromBox;
+        }
+        if (toBox) {
+            result.to = toBox;
+        }
+        if (total === 0) {
+            return result;
+        }
+        if (best === null || total < best.conflict) {
+            best = { result, conflict: total };
+        }
     }
-    return {
-        x: geo.end.x - geo.endU.x * 24 + geo.normal.x * 12,
-        y: geo.end.y - geo.endU.y * 24 + geo.normal.y * 12
-    };
+    return (best as { result: EdgeAnnotations; conflict: number }).result;
 }
 
 /** Truncates text to fit `maxW` at font size `fs`, ending with "…" (preview only; export clips via nowrap). */
@@ -437,8 +652,6 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
     const rootRows = packRows(blocks, CLASS_GEOM.ROOT_ROW_MAX, CLASS_GEOM.ROOT_GAP);
     const contentW = rootRows.width;
     const contentH = rootRows.height;
-    const width = Math.max(CLASS_GEOM.MIN_PAGE_W, Math.round(contentW + 2 * CLASS_GEOM.MARGIN));
-    const height = Math.max(CLASS_GEOM.MIN_PAGE_H, Math.round(contentH + 2 * CLASS_GEOM.MARGIN));
 
     let rowY = CLASS_GEOM.MARGIN;
     for (const row of rootRows.rows) {
@@ -488,7 +701,51 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
         }
     }
 
-    return { width, height, boxes, pkgBoxes, pkgOrder, metrics: Object.fromEntries(mmap), edges };
+    // Annotation boxes (labels + multiplicities) are solved after the edges and
+    // before the page size, so let-way labels can never fall outside the page.
+    const classBoxes = Object.values(boxes);
+    const labelBoxes: Record<string, Box | null> = {};
+    const multBoxes: Record<string, MultiplicityBoxes> = {};
+    for (const relation of model.relations) {
+        const geo = edges[relation.id];
+        if (!geo) {
+            labelBoxes[relation.id] = null;
+            multBoxes[relation.id] = {};
+            continue;
+        }
+        const solved = solveEdgeAnnotations(relation, geo, classBoxes);
+        labelBoxes[relation.id] = solved.label;
+        const mult: MultiplicityBoxes = {};
+        if (solved.from) {
+            mult.from = solved.from;
+        }
+        if (solved.to) {
+            mult.to = solved.to;
+        }
+        multBoxes[relation.id] = mult;
+    }
+
+    // Page size: bbox of every placed box plus all annotation boxes, +28 margin.
+    let maxRight = 0;
+    let maxBottom = 0;
+    const include = (box: Box | null | undefined): void => {
+        if (!box) {
+            return;
+        }
+        maxRight = Math.max(maxRight, box.x + box.w);
+        maxBottom = Math.max(maxBottom, box.y + box.h);
+    };
+    Object.values(boxes).forEach(include);
+    Object.values(pkgBoxes).forEach(include);
+    Object.values(labelBoxes).forEach(include);
+    Object.values(multBoxes).forEach((mult) => {
+        include(mult.from);
+        include(mult.to);
+    });
+    const width = Math.max(CLASS_GEOM.MIN_PAGE_W, Math.ceil(maxRight + CLASS_GEOM.MARGIN));
+    const height = Math.max(CLASS_GEOM.MIN_PAGE_H, Math.ceil(maxBottom + CLASS_GEOM.MARGIN));
+
+    return { width, height, boxes, pkgBoxes, pkgOrder, metrics: Object.fromEntries(mmap), edges, labelBoxes, multBoxes };
 }
 
 function computeEdgeGeometry(
