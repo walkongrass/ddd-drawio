@@ -6,6 +6,7 @@ import {
     LIMITS,
     type Classifier,
     type ClassifierKind,
+    type ClassifierLayoutOverride,
     type ClassRelation,
     type MemberLine,
     type Model,
@@ -227,11 +228,20 @@ export function movePackage(model: Model, id: string, newParentId: string | null
     return true;
 }
 
-// ---- Package layout overrides (schema v3, spec v1.2 §5.1) ----
+// ---- Layout overrides (schema v3, spec v1.2 §5.1 + v1.3 §5.7) ----
 
 function cleanupLayout(model: Model): void {
-    const packages = model.layout?.packages;
-    if (!packages || Object.keys(packages).length === 0) {
+    const layout = model.layout;
+    if (!layout) {
+        return;
+    }
+    if (layout.packages && Object.keys(layout.packages).length === 0) {
+        delete layout.packages;
+    }
+    if (layout.classifiers && Object.keys(layout.classifiers).length === 0) {
+        delete layout.classifiers;
+    }
+    if (!layout.packages && !layout.classifiers) {
         delete model.layout;
     }
 }
@@ -257,7 +267,7 @@ export function setPackageLayoutOverride(model: Model, id: string, patch: Packag
     if (!changed) {
         return false;
     }
-    model.layout = { packages: { ...(model.layout?.packages ?? {}), [id]: next } };
+    model.layout = { ...(model.layout ?? {}), packages: { ...(model.layout?.packages ?? {}), [id]: next } };
     return true;
 }
 
@@ -272,7 +282,36 @@ export function clearPackageOverride(model: Model, id: string): boolean {
     return true;
 }
 
-/** 「重置布局」: clears every manual package position / size override and returns to pure auto layout. */
+/** Sets a class / interface manual position override (spec v1.3 §2.9 / §5.7; x/y relative to its package frame, or world coordinates when unassigned). */
+export function setClassifierLayoutOverride(model: Model, id: string, override: ClassifierLayoutOverride): boolean {
+    if (!findClassifier(model, id)) {
+        return false;
+    }
+    const x = override.x;
+    const y = override.y;
+    if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+        return false;
+    }
+    const entry: ClassifierLayoutOverride = {
+        x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+        y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+    };
+    model.layout = { ...(model.layout ?? {}), classifiers: { ...(model.layout?.classifiers ?? {}), [id]: entry } };
+    return true;
+}
+
+/** Clears one class / interface manual position override. */
+export function clearClassifierOverride(model: Model, id: string): boolean {
+    const classifiers = model.layout?.classifiers;
+    if (!classifiers || !(id in classifiers)) {
+        return false;
+    }
+    delete classifiers[id];
+    cleanupLayout(model);
+    return true;
+}
+
+/** 「重置布局」: clears every manual package position / size and class / interface position override and returns to pure auto layout. */
 export function clearLayoutOverrides(model: Model): boolean {
     if (!model.layout) {
         return false;
@@ -314,6 +353,14 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
         for (const removedId of ids) {
             delete layoutPackages[removedId];
         }
+    }
+    const layoutClassifiers = model.layout?.classifiers;
+    if (layoutClassifiers) {
+        for (const removedId of removedClassifierIds) {
+            delete layoutClassifiers[removedId];
+        }
+    }
+    if (model.layout) {
         cleanupLayout(model);
     }
     return {
@@ -396,7 +443,12 @@ export function duplicateClassifier(
     return copy;
 }
 
-/** Moves a classifier into another package (null = root level). */
+/**
+ * Moves a classifier into another package (null = root level) and clears its
+ * manual position override (the old coordinate frame no longer applies; spec
+ * v1.3 §2.9 cleanup rules, symmetric with `movePackage`). Drag-drop commits
+ * write membership + override together via a separate path.
+ */
 export function moveClassifier(model: Model, id: string, packageId: string | null): boolean {
     const classifier = findClassifier(model, id);
     if (!classifier) {
@@ -406,10 +458,11 @@ export function moveClassifier(model: Model, id: string, packageId: string | nul
         return false;
     }
     classifier.packageId = packageId;
+    clearClassifierOverride(model, id);
     return true;
 }
 
-/** Deletes a classifier and every relation touching it; returns the removed relation count. */
+/** Deletes a classifier, every relation touching it and its manual position override; returns the removed relation count. */
 export function deleteClassifier(model: Model, id: string): number | null {
     const index = model.classifiers.findIndex((classifier) => classifier.id === id);
     if (index < 0) {
@@ -418,6 +471,7 @@ export function deleteClassifier(model: Model, id: string): number | null {
     const beforeRelations = model.relations.length;
     model.relations = model.relations.filter((relation) => relation.fromId !== id && relation.toId !== id);
     model.classifiers.splice(index, 1);
+    clearClassifierOverride(model, id);
     return beforeRelations - model.relations.length;
 }
 

@@ -59,6 +59,30 @@ export function overridesModel(): Model {
 }
 
 /**
+ * Seventh golden fixture (v1.3 schema v3 classifier overrides) on the sample model:
+ * ① in-package manual node — 订单行 OrderItem sits far right/bottom inside 订单包 (relative
+ *   coordinates exported via its package parent; the package natural size grows to enclose it);
+ * ② root-level manual node — 商品 Product moved out to the root level with world coordinates
+ *   x = −60 / y = −40 (left/top overflow → whole-diagram dx/dy normalization, root cell non-negative);
+ * ③ page size includes both manual nodes and `outOfPage` validation still passes.
+ */
+export function nodeOverridesModel(): Model {
+    const model = createSampleModel();
+    for (const classifier of model.classifiers) {
+        if (classifier.id === "n-product") {
+            classifier.packageId = null;
+        }
+    }
+    model.layout = {
+        classifiers: {
+            "n-order-item": { x: 420, y: 360 },
+            "n-product": { x: -60, y: -40 }
+        }
+    };
+    return model;
+}
+
+/**
  * Special characters in every user-controlled field: & < > " ' + Chinese
  * parentheses + generics List<...> + double quotes, «», mixed-case markers.
  */

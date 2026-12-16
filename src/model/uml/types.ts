@@ -27,9 +27,20 @@ export interface PackageLayoutOverride {
     h?: number;
 }
 
-/** Optional layout overrides persisted in schema v3. */
+/**
+ * Manual position override for one class / interface (spec v1.3 §2.9/§5.7).
+ * Coordinates are relative to the owning package's effective frame, or world
+ * coordinates (before page normalization, may be negative) when unassigned.
+ */
+export interface ClassifierLayoutOverride {
+    x: number;
+    y: number;
+}
+
+/** Optional layout overrides persisted in schema v3. Present only when at least one override exists. */
 export interface ModelLayout {
     packages?: Record<string, PackageLayoutOverride>;
+    classifiers?: Record<string, ClassifierLayoutOverride>;
 }
 
 export interface Model {
@@ -38,7 +49,7 @@ export interface Model {
     packages: PackageNode[];
     classifiers: Classifier[];
     relations: ClassRelation[];
-    /** Present only when at least one package geometry override exists (absent = pure auto layout, byte-identical to v2). */
+    /** Present only when at least one package or classifier override exists (absent = pure auto layout, byte-identical to v2). */
     layout?: ModelLayout;
 }
 

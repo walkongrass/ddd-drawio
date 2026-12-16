@@ -4,6 +4,7 @@ import {
     isRelationKind,
     type Classifier,
     type ClassifierKind,
+    type ClassifierLayoutOverride,
     type ClassRelation,
     type MemberLine,
     type Model,
@@ -175,40 +176,67 @@ export const LAYOUT_COORD_MAX = 100000;
 export const LAYOUT_SIZE_MIN = 1;
 export const LAYOUT_SIZE_MAX = 4000;
 
-function normalizeLayout(raw: unknown, packageIds: Set<string>): ModelLayout | undefined {
-    if (!isObject(raw) || !isObject(raw.packages)) {
+function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: Set<string>): ModelLayout | undefined {
+    if (!isObject(raw)) {
         return undefined;
     }
     const packages: Record<string, PackageLayoutOverride> = {};
-    for (const [id, value] of Object.entries(raw.packages)) {
-        if (!packageIds.has(id) || !isObject(value)) {
-            continue;
-        }
-        const num = (field: string): number | undefined => {
-            const fieldValue = value[field];
-            return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? Math.round(fieldValue) : undefined;
-        };
-        const x = num("x");
-        const y = num("y");
-        const w = num("w");
-        const h = num("h");
-        const entry: PackageLayoutOverride = {};
-        // A manual position requires both coordinates; a lone x or y is dropped.
-        if (x !== undefined && y !== undefined) {
-            entry.x = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, x));
-            entry.y = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, y));
-        }
-        if (w !== undefined) {
-            entry.w = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, w));
-        }
-        if (h !== undefined) {
-            entry.h = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, h));
-        }
-        if (Object.keys(entry).length > 0) {
-            packages[id] = entry;
+    if (isObject(raw.packages)) {
+        for (const [id, value] of Object.entries(raw.packages)) {
+            if (!packageIds.has(id) || !isObject(value)) {
+                continue;
+            }
+            const num = (field: string): number | undefined => {
+                const fieldValue = value[field];
+                return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? Math.round(fieldValue) : undefined;
+            };
+            const x = num("x");
+            const y = num("y");
+            const w = num("w");
+            const h = num("h");
+            const entry: PackageLayoutOverride = {};
+            // A manual position requires both coordinates; a lone x or y is dropped.
+            if (x !== undefined && y !== undefined) {
+                entry.x = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, x));
+                entry.y = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, y));
+            }
+            if (w !== undefined) {
+                entry.w = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, w));
+            }
+            if (h !== undefined) {
+                entry.h = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, h));
+            }
+            if (Object.keys(entry).length > 0) {
+                packages[id] = entry;
+            }
         }
     }
-    return Object.keys(packages).length > 0 ? { packages } : undefined;
+    const classifiers: Record<string, ClassifierLayoutOverride> = {};
+    if (isObject(raw.classifiers)) {
+        for (const [id, value] of Object.entries(raw.classifiers)) {
+            if (!classifierIds.has(id) || !isObject(value)) {
+                continue;
+            }
+            const x = value.x;
+            const y = value.y;
+            // A classifier manual position requires both finite coordinates; otherwise the whole entry is dropped.
+            if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+                continue;
+            }
+            classifiers[id] = {
+                x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+                y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+            };
+        }
+    }
+    const layout: ModelLayout = {};
+    if (Object.keys(packages).length > 0) {
+        layout.packages = packages;
+    }
+    if (Object.keys(classifiers).length > 0) {
+        layout.classifiers = classifiers;
+    }
+    return layout.packages !== undefined || layout.classifiers !== undefined ? layout : undefined;
 }
 
 /**
@@ -227,7 +255,7 @@ export function normalizeModel(raw: unknown): Model {
         }
     }
     const classifierIds = new Set(classifiers.map((classifier) => classifier.id));
-    const layout = normalizeLayout(source.layout, packageIds);
+    const layout = normalizeLayout(source.layout, packageIds, classifierIds);
     const result: Model = {
         name: asString(source.name),
         packages,

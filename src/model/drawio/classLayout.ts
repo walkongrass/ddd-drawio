@@ -6,6 +6,7 @@
  */
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
+import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
 import type { Classifier, ClassRelation, Model, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
 import { estTextWidth } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
@@ -89,8 +90,17 @@ export interface FrozenLayoutFrame {
 export interface ClassLayoutOptions {
     /** Transient overrides that win over model.layout.packages (drag preview). */
     overrides?: Record<string, PackageLayoutOverride>;
-    /** Frozen frame used while dragging a root package. */
+    /** Transient class / interface overrides (ownership + position) that win over model.layout.classifiers (drag preview, v1.3). */
+    nodeOverrides?: Record<string, NodeLayoutOverride>;
+    /** Frozen frame used while dragging a root package / a node. */
     frozen?: FrozenLayoutFrame;
+}
+
+/** Transient drag-preview override for one class / interface: effective package ownership + coordinates. */
+export interface NodeLayoutOverride {
+    packageId: string | null;
+    x: number;
+    y: number;
 }
 
 export interface ClassLayout {
@@ -242,6 +252,8 @@ interface MeasuredPackage {
     rows: PackedRows;
     autoKids: PackItem[];
     own: OwnNode[];
+    /** Own classes / interfaces with a manual position override (placed outside the auto column, v1.3). */
+    manualOwn: OwnNode[];
     colW: number;
     colH: number;
     rowsH: number;
@@ -608,10 +620,31 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     const pkgBoxes: Record<string, PackageBox> = {};
     const pkgById = (id: string): PackageNode | undefined => model.packages.find((pkg) => pkg.id === id);
     const childPkgs = (parentId: string | null): PackageNode[] => model.packages.filter((pkg) => pkg.parentId === parentId);
-    const classifiersOf = (packageId: string | null): Classifier[] => model.classifiers.filter((c) => c.packageId === packageId);
     const committed = model.layout?.packages ?? {};
     const transient = options.overrides ?? {};
+    const committedClassifiers = model.layout?.classifiers ?? {};
+    const transientNodes = options.nodeOverrides ?? {};
     const frozen = options.frozen;
+
+    /** Transient drag override for a node wins over its committed override (spec v1.3 §5.7). */
+    function classifierOverride(id: string): { x: number; y: number } | undefined {
+        const live = transientNodes[id];
+        if (live !== undefined) {
+            return { x: live.x, y: live.y };
+        }
+        return committedClassifiers[id];
+    }
+
+    /** Effective owning package of a classifier (transient drag ownership wins over the model field). */
+    function effectivePackageId(classifier: Classifier): string | null {
+        const live = transientNodes[classifier.id];
+        if (live !== undefined) {
+            return live.packageId !== null && pkgById(live.packageId) ? live.packageId : null;
+        }
+        return classifier.packageId;
+    }
+
+    const classifiersOf = (packageId: string | null): Classifier[] => model.classifiers.filter((c) => effectivePackageId(c) === packageId);
 
     /** Transient drag override wins, then the frozen root snapshot, then the committed model layout. */
     function effectiveOverride(pid: string): PackageLayoutOverride | undefined {
@@ -649,10 +682,20 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
             return cached;
         }
         const pkg = pkgById(pid);
-        const own: OwnNode[] = classifiersOf(pid).map((classifier) => {
-            const metrics = mmap.get(classifier.id) as NodeMetrics;
-            return { id: classifier.id, w: metrics.w, h: metrics.h };
-        });
+        const ownAll = classifiersOf(pid);
+        const own: OwnNode[] = ownAll
+            .filter((classifier) => classifierOverride(classifier.id) === undefined)
+            .map((classifier) => {
+                const metrics = mmap.get(classifier.id) as NodeMetrics;
+                return { id: classifier.id, w: metrics.w, h: metrics.h };
+            });
+        // Manual own nodes float out of the auto column; the package natural size still encloses them (v1.3 §5.7).
+        const manualOwn: OwnNode[] = ownAll
+            .filter((classifier) => classifierOverride(classifier.id) !== undefined)
+            .map((classifier) => {
+                const metrics = mmap.get(classifier.id) as NodeMetrics;
+                return { id: classifier.id, w: metrics.w, h: metrics.h };
+            });
         const colW = own.length > 0 ? Math.max(...own.map((item) => item.w)) : 0;
         const colH = own.reduce((sum, item) => sum + item.h, 0) + Math.max(0, own.length - 1) * CLASS_GEOM.NODE_GAP;
         const childAncestors = new Set(ancestors);
@@ -685,10 +728,18 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
             w = Math.max(w, Math.round(mx + measured.effW + CLASS_GEOM.PKG_PAD));
             h = Math.max(h, Math.round(my + measured.effH + CLASS_GEOM.PKG_PAD));
         }
+        // Manual own nodes expand the natural size the same way (never clipped by resize).
+        for (const node of manualOwn) {
+            const xy = classifierOverride(node.id) as { x: number; y: number };
+            const mx = Math.max(CLASS_GEOM.PKG_PAD, xy.x);
+            const my = Math.max(CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP, xy.y);
+            w = Math.max(w, Math.round(mx + node.w + CLASS_GEOM.PKG_PAD));
+            h = Math.max(h, Math.round(my + node.h + CLASS_GEOM.PKG_PAD));
+        }
         const ov = sizeOverride(pid);
         const effW = Math.max(w, ov.w);
         const effH = Math.max(h, ov.h);
-        const result: MeasuredPackage = { w, h, effW, effH, tabW, tabLabel, rows, autoKids, own, colW, colH, rowsH: rows.height };
+        const result: MeasuredPackage = { w, h, effW, effH, tabW, tabLabel, rows, autoKids, own, manualOwn, colW, colH, rowsH: rows.height };
         pkgCache.set(pid, result);
         return result;
     }
@@ -723,6 +774,18 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
             boxes[own.id] = { x: Math.round(nx), y: Math.round(ny), w: own.w, h: own.h };
             ny += own.h + CLASS_GEOM.NODE_GAP;
         }
+        // Manual own nodes: coordinates relative to this package's effective frame, clamped inside it (v1.3 §5.7).
+        const padTop = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
+        for (const node of measured.manualOwn) {
+            const xy = classifierOverride(node.id) as { x: number; y: number };
+            const minX = CLASS_GEOM.PKG_PAD;
+            const maxX = Math.max(minX, measured.effW - CLASS_GEOM.PKG_PAD - node.w);
+            const minY = padTop;
+            const maxY = Math.max(minY, measured.effH - CLASS_GEOM.PKG_PAD - node.h);
+            const relX = Math.max(minX, Math.min(maxX, xy.x));
+            const relY = Math.max(minY, Math.min(maxY, xy.y));
+            boxes[node.id] = { x: Math.round(x + relX), y: Math.round(y + relY), w: node.w, h: node.h };
+        }
         // Manual nested packages: coordinates relative to this package's effective frame, clamped inside it.
         for (const child of childPkgs(pid)) {
             if (childAncestors.has(child.id) || !isManual(child.id)) {
@@ -744,7 +807,10 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     const rootPkgs = childPkgs(null);
     const rootManual = rootPkgs.filter((pkg) => isManual(pkg.id));
     const rootAuto = rootPkgs.filter((pkg) => !isManual(pkg.id));
-    const unpackaged = classifiersOf(null);
+    const unpackagedAll = classifiersOf(null);
+    // Manual unassigned nodes leave the auto column and are placed at world coordinates (v1.3 §5.7).
+    const unpackaged = unpackagedAll.filter((c) => classifierOverride(c.id) === undefined);
+    const unpackagedManual = unpackagedAll.filter((c) => classifierOverride(c.id) !== undefined);
     const blocks: PackItem[] = [];
     const frozenBoxes = frozen?.boxes;
     if (unpackaged.length > 0 && frozenBoxes === undefined) {
@@ -791,6 +857,13 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     for (const pkg of rootManual) {
         const xy = manualXY(pkg.id);
         placePkg(pkg.id, xy.x, xy.y, new Set());
+    }
+    // Manual root-level (unassigned) nodes float at their world coordinates (may be negative; ±100000).
+    for (const classifier of unpackagedManual) {
+        const metrics = mmap.get(classifier.id) as NodeMetrics;
+        const xy = classifierOverride(classifier.id) as { x: number; y: number };
+        const cl = (v: number): number => Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(v)));
+        boxes[classifier.id] = { x: cl(xy.x), y: cl(xy.y), w: metrics.w, h: metrics.h };
     }
 
     // Package draw order: pre-order (parents before children).
