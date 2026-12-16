@@ -7,6 +7,8 @@ import {
     type ClassRelation,
     type MemberLine,
     type Model,
+    type ModelLayout,
+    type PackageLayoutOverride,
     type PackageNode
 } from "./types";
 
@@ -168,9 +170,51 @@ function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRela
     return relations;
 }
 
+export const LAYOUT_COORD_MIN = -100000;
+export const LAYOUT_COORD_MAX = 100000;
+export const LAYOUT_SIZE_MIN = 1;
+export const LAYOUT_SIZE_MAX = 4000;
+
+function normalizeLayout(raw: unknown, packageIds: Set<string>): ModelLayout | undefined {
+    if (!isObject(raw) || !isObject(raw.packages)) {
+        return undefined;
+    }
+    const packages: Record<string, PackageLayoutOverride> = {};
+    for (const [id, value] of Object.entries(raw.packages)) {
+        if (!packageIds.has(id) || !isObject(value)) {
+            continue;
+        }
+        const num = (field: string): number | undefined => {
+            const fieldValue = value[field];
+            return typeof fieldValue === "number" && Number.isFinite(fieldValue) ? Math.round(fieldValue) : undefined;
+        };
+        const x = num("x");
+        const y = num("y");
+        const w = num("w");
+        const h = num("h");
+        const entry: PackageLayoutOverride = {};
+        // A manual position requires both coordinates; a lone x or y is dropped.
+        if (x !== undefined && y !== undefined) {
+            entry.x = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, x));
+            entry.y = Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, y));
+        }
+        if (w !== undefined) {
+            entry.w = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, w));
+        }
+        if (h !== undefined) {
+            entry.h = Math.max(LAYOUT_SIZE_MIN, Math.min(LAYOUT_SIZE_MAX, h));
+        }
+        if (Object.keys(entry).length > 0) {
+            packages[id] = entry;
+        }
+    }
+    return Object.keys(packages).length > 0 ? { packages } : undefined;
+}
+
 /**
- * Normalizes an arbitrary parsed value into a complete schema v2 Model.
- * Always returns fresh objects with every field present; never throws.
+ * Normalizes an arbitrary parsed value into a complete schema v3 Model.
+ * Always returns fresh objects with every field present (the optional `layout`
+ * key is omitted when there are no valid overrides); never throws.
  */
 export function normalizeModel(raw: unknown): Model {
     const source: Record<string, unknown> = isObject(raw) ? raw : {};
@@ -183,10 +227,15 @@ export function normalizeModel(raw: unknown): Model {
         }
     }
     const classifierIds = new Set(classifiers.map((classifier) => classifier.id));
-    return {
+    const layout = normalizeLayout(source.layout, packageIds);
+    const result: Model = {
         name: asString(source.name),
         packages,
         classifiers,
         relations: normalizeRelations(source.relations, classifierIds)
     };
+    if (layout) {
+        result.layout = layout;
+    }
+    return result;
 }

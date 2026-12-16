@@ -1,4 +1,5 @@
 import { collectIds, collectMemberIds, createId } from "./ids";
+import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN, LAYOUT_SIZE_MAX, LAYOUT_SIZE_MIN } from "./normalize";
 import { singleLineText } from "./parseMember";
 import {
     DEFAULT_RELATION_KIND,
@@ -8,6 +9,7 @@ import {
     type ClassRelation,
     type MemberLine,
     type Model,
+    type PackageLayoutOverride,
     type PackageNode,
     type RelationKind
 } from "./types";
@@ -220,6 +222,62 @@ export function movePackage(model: Model, id: string, newParentId: string | null
         }
     }
     pkg.parentId = newParentId;
+    // A moved package's own override used the old parent's coordinate frame; descendants keep theirs.
+    clearPackageOverride(model, id);
+    return true;
+}
+
+// ---- Package layout overrides (schema v3, spec v1.2 §5.1) ----
+
+function cleanupLayout(model: Model): void {
+    const packages = model.layout?.packages;
+    if (!packages || Object.keys(packages).length === 0) {
+        delete model.layout;
+    }
+}
+
+/** Sets or merges a package geometry override. Moving passes { x, y } (keeps any stored w/h); resizing passes all four. */
+export function setPackageLayoutOverride(model: Model, id: string, patch: PackageLayoutOverride): boolean {
+    if (!findPackage(model, id)) {
+        return false;
+    }
+    const next: PackageLayoutOverride = { ...(model.layout?.packages?.[id] ?? {}) };
+    let changed = false;
+    const apply = (key: "x" | "y" | "w" | "h", min: number, max: number): void => {
+        const raw = patch[key];
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+            next[key] = Math.max(min, Math.min(max, Math.round(raw)));
+            changed = true;
+        }
+    };
+    apply("x", LAYOUT_COORD_MIN, LAYOUT_COORD_MAX);
+    apply("y", LAYOUT_COORD_MIN, LAYOUT_COORD_MAX);
+    apply("w", LAYOUT_SIZE_MIN, LAYOUT_SIZE_MAX);
+    apply("h", LAYOUT_SIZE_MIN, LAYOUT_SIZE_MAX);
+    if (!changed) {
+        return false;
+    }
+    model.layout = { packages: { ...(model.layout?.packages ?? {}), [id]: next } };
+    return true;
+}
+
+/** Clears one package's layout override. */
+export function clearPackageOverride(model: Model, id: string): boolean {
+    const packages = model.layout?.packages;
+    if (!packages || !(id in packages)) {
+        return false;
+    }
+    delete packages[id];
+    cleanupLayout(model);
+    return true;
+}
+
+/** 「重置布局」: clears every manual package position / size override and returns to pure auto layout. */
+export function clearLayoutOverrides(model: Model): boolean {
+    if (!model.layout) {
+        return false;
+    }
+    delete model.layout;
     return true;
 }
 
@@ -251,6 +309,13 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
     );
     model.classifiers = model.classifiers.filter((classifier) => !removedClassifierIds.has(classifier.id));
     model.packages = model.packages.filter((pkg) => !ids.has(pkg.id));
+    const layoutPackages = model.layout?.packages;
+    if (layoutPackages) {
+        for (const removedId of ids) {
+            delete layoutPackages[removedId];
+        }
+        cleanupLayout(model);
+    }
     return {
         packages: removedPackageCount,
         classifiers: removedClassifierIds.size,

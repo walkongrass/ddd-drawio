@@ -12,6 +12,7 @@
         addPackage,
         addRelation,
         classifierDeleteImpact,
+        clearLayoutOverrides,
         contextPackageId,
         deleteClassifier,
         deletePackage,
@@ -19,11 +20,12 @@
         duplicateClassifier,
         moveClassifier,
         packageStats,
+        setPackageLayoutOverride,
         type RelationResult,
         type Selection
     } from "@/model/uml/operations";
     import { createSampleModel } from "@/model/uml/sample";
-    import { createEmptyModel } from "@/model/uml/types";
+    import { createEmptyModel, type PackageLayoutOverride } from "@/model/uml/types";
     import type { ValidationIssue } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
@@ -59,7 +61,7 @@
     const english = isEnglish();
 
     let selection = $state<Selection | null>(null);
-    let confirmState = $state<{ title: string; lines: string[]; onConfirm: () => void } | null>(null);
+    let confirmState = $state<{ title: string; lines: string[]; confirmLabel?: string; onConfirm: () => void } | null>(null);
     let exportState = $state<ClassExportResult | null>(null);
     let exportError = $state("");
     let exportBusy = $state(false);
@@ -80,6 +82,7 @@
     );
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
+    const hasManualLayout = $derived(Object.keys(model.layout?.packages ?? {}).length > 0);
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
     const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
@@ -128,8 +131,8 @@
         }, ms);
     }
 
-    function askConfirm(title: string, lines: string[], onConfirm: () => void): void {
-        confirmState = { title, lines, onConfirm };
+    function askConfirm(title: string, lines: string[], onConfirm: () => void, confirmLabel?: string): void {
+        confirmState = { title, lines, confirmLabel, onConfirm };
     }
 
     function onConfirmOk(): void {
@@ -489,6 +492,30 @@
         selection = { type: "relation", id: relationId };
     }
 
+    /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four). */
+    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride): void {
+        store.update((m) => {
+            setPackageLayoutOverride(m, id, patch);
+        });
+    }
+
+    function requestResetLayout(): void {
+        if (!hasManualLayout) {
+            return;
+        }
+        askConfirm(
+            t("resetLayout"),
+            [t("resetLayoutConfirmLine")],
+            () => {
+                store.update((m) => {
+                    clearLayoutOverrides(m);
+                });
+                showToast(t("resetLayoutDone"));
+            },
+            t("resetLayout")
+        );
+    }
+
     /** Node body drag release: commit a classifier move via the single packageId field (same as the form dropdown). */
     function onMoveClassifier(id: string, targetPackageId: string | null): void {
         const node = model.classifiers.find((item) => item.id === id);
@@ -736,9 +763,14 @@
                             title={t("zoomFitTitle")}
                             onclick={() => void zoomFit()}>{t("zoomFit")}</button
                         >
-                        <button id="uml-reset-layout" class="uml-btn ghost sm" type="button" disabled title={t("resetLayoutTitle")}>
-                            {t("resetLayout")}
-                        </button>
+                        <button
+                            id="uml-reset-layout"
+                            class="uml-btn ghost sm"
+                            type="button"
+                            disabled={!hasManualLayout}
+                            title={t("resetLayoutTitle")}
+                            onclick={requestResetLayout}>{t("resetLayout")}</button
+                        >
                     </div>
                 </div>
             </div>
@@ -767,6 +799,7 @@
                             onSelect={setSelection}
                             onLink={onLink}
                             onMoveClassifier={onMoveClassifier}
+                            onCommitPackageLayout={onCommitPackageLayout}
                             onToast={showToast}
                         />
                     {/if}
@@ -811,7 +844,7 @@
     {/if}
 
     {#if confirmState}
-        <ConfirmDialog title={confirmState.title} lines={confirmState.lines} onConfirm={onConfirmOk} onCancel={onConfirmCancel} />
+        <ConfirmDialog title={confirmState.title} lines={confirmState.lines} confirmLabel={confirmState.confirmLabel} onConfirm={onConfirmOk} onCancel={onConfirmCancel} />
     {/if}
 
     {#if exportState}

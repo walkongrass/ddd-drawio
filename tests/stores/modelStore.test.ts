@@ -27,7 +27,7 @@ describe("modelStore (UML schema v2)", () => {
         const loaded = await store.load();
         expect(loaded?.status).toBe("empty");
         expect(store.getState().loaded).toBe(true);
-        expect(store.getState().file.schemaVersion).toBe(2);
+        expect(store.getState().file.schemaVersion).toBe(3);
 
         store.update((m) => {
             m.name = "测试";
@@ -37,7 +37,7 @@ describe("modelStore (UML schema v2)", () => {
         expect(store.getState().dirty).toBe(false);
         expect(store.getState().savedAt).toBe("2026-12-16T08:00:00.000Z");
         const saved = plugin.files["model.json"] as { schemaVersion: number; rev: number; model: { name: string } };
-        expect(saved.schemaVersion).toBe(2);
+        expect(saved.schemaVersion).toBe(3);
         expect(saved.rev).toBe(1);
         expect(saved.model.name).toBe("测试");
 

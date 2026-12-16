@@ -1,0 +1,366 @@
+import { fireEvent, waitFor } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildClassDiagramXml } from "@/model/drawio/classDiagram";
+import { computeClassLayout } from "@/model/drawio/classLayout";
+import { validateClassXml } from "@/model/drawio/classValidateXml";
+import { createSampleModel } from "@/model/uml/sample";
+import { byTestId, mountPanel, queryByTestId } from "./helpers";
+
+const NOW = "2026-12-16T08:30:00.000Z";
+
+function mockSvgRect(svg: SVGSVGElement, layoutWidth: number, layoutHeight: number): void {
+    vi.spyOn(svg, "getBoundingClientRect").mockImplementation(
+        () =>
+            ({
+                left: 0,
+                top: 0,
+                width: layoutWidth,
+                height: layoutHeight,
+                right: layoutWidth,
+                bottom: layoutHeight,
+                x: 0,
+                y: 0,
+                toJSON: () => ({})
+            }) as DOMRect
+    );
+}
+
+function pkgBox(container: HTMLElement, pid: string): Element {
+    const el = container.querySelector(`.uml-pkg-frame[data-pkg="${pid}"] .uml-pkg-box`);
+    if (!el) {
+        throw new Error(`package ${pid} not found`);
+    }
+    return el;
+}
+
+function pkgNums(container: HTMLElement, pid: string): { x: number; y: number; w: number; h: number } {
+    const el = pkgBox(container, pid);
+    return {
+        x: Number(el.getAttribute("x")),
+        y: Number(el.getAttribute("y")),
+        w: Number(el.getAttribute("width")),
+        h: Number(el.getAttribute("height"))
+    };
+}
+
+async function selectPackage(container: HTMLElement, pid: string): Promise<void> {
+    await fireEvent.click(container.querySelector(`[data-sel="package:${pid}"]`) as HTMLElement);
+}
+
+function validatedXml(store: { getState: () => { file: { model: any } } }): string {
+    const xml = buildClassDiagramXml(store.getState().file.model, { lang: "zh", modified: NOW }).xml;
+    expect(validateClassXml(xml)).toEqual([]);
+    return xml;
+}
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+describe("package drag to move (AC-42, AC-49, AC-44)", () => {
+    it("drags a root package frame: frozen frame keeps other roots fixed, release commits {x,y}, reflows and exports", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-pay").x).toBe(629);
+
+        const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
+        await fireEvent.pointerDown(frame, { button: 0, clientX: 100, clientY: 100 });
+        await fireEvent.pointerMove(window, { clientX: 130, clientY: 120 });
+
+        // Frozen during the drag: the dragged package follows 1:1, other roots stay put, no normalization.
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-order").x).toBe(28);
+        expect(pkgNums(container, "pkg-pay").x).toBe(629);
+        expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(true);
+        expect(byTestId(container, "form-title").textContent).toBe("商品");
+
+        await fireEvent.pointerUp(window, { clientX: 130, clientY: 120 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 48 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已移动「商品」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
+        expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(false);
+
+        // After release the committed layout normalizes and reflows the remaining auto roots compactly.
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.pkgBoxes["pkg-product"]).toMatchObject({ x: 416, y: 48 });
+        expect(after.pkgBoxes["pkg-order"].x).toBe(28);
+        expect(after.pkgBoxes["pkg-pay"].x).toBe(386);
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-pay").x).toBe(386);
+
+        const xml = validatedXml(store);
+        expect(xml).toContain('<mxGeometry x="416" y="48" width="217" height="152" as="geometry" />');
+    });
+
+    it("moving a root package past the left edge: frozen negative coords, then normalization shift + scroll compensation", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const scroller = container.querySelector(".uml-canvas-scroll") as HTMLElement;
+        scroller.scrollLeft = 100;
+
+        // pkg-order starts at world (28, 28); drag delta x = -200 → world x = -172.
+        const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-order"]') as Element;
+        await fireEvent.pointerDown(frame, { button: 0, clientX: 300, clientY: 120 });
+        await fireEvent.pointerMove(window, { clientX: 100, clientY: 120 });
+        expect(pkgNums(container, "pkg-order").x).toBe(-172);
+        expect(pkgNums(container, "pkg-product").x).toBe(386);
+        expect(scroller.classList.contains("is-pkg-drag")).toBe(true);
+        // An overflow: visible scroller is no longer a scroll container: keep the stage visually in
+        // place with a transform, and simulate the browser snapping scrollLeft to 0 while dragging.
+        const stage = container.querySelector(".uml-canvas-stage") as HTMLElement;
+        expect(stage.style.transform).toBe("translate(-100px)");
+        scroller.scrollLeft = 0;
+
+        await fireEvent.pointerUp(window, { clientX: 100, clientY: 120 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-order": { x: -172, y: 28 } } });
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.shift).toEqual({ x: 200, y: 0 });
+        expect(after.pkgBoxes["pkg-order"].x).toBe(28);
+        // The remaining auto roots re-pack compactly from x = 28 in world coords, then shift by dx = 200.
+        expect(after.pkgBoxes["pkg-product"].x).toBe(228);
+        expect(after.pkgBoxes["pkg-pay"].x).toBe(471);
+        expect(pkgNums(container, "pkg-order").x).toBe(28);
+        expect(scroller.classList.contains("is-pkg-drag")).toBe(false);
+        expect(stage.style.transform).toBe("");
+        // Compensation uses the scroll offset captured before the drag (100), not the snapped 0.
+        expect(scroller.scrollLeft).toBe(300);
+        expect(byTestId(container, "toast").textContent).toBe("已移动「订单」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        const xml = validatedXml(store);
+        expect(xml).toContain('<mxGeometry x="28" y="28" width="332" height="338" as="geometry" />');
+    });
+
+    it("cancels a package move with Escape: pending geometry is discarded and nothing is committed", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+
+        const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
+        await fireEvent.pointerDown(frame, { button: 0, clientX: 100, clientY: 100 });
+        await fireEvent.pointerMove(window, { clientX: 160, clientY: 140 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 446, y: 68, w: 217, h: 152 });
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
+        await fireEvent.pointerUp(window, { clientX: 160, clientY: 140 });
+        expect(store.getState().file.model.layout).toBeUndefined();
+        expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(false);
+    });
+
+    it("divides the package drag delta by zoom at 50%", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
+        await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
+        expect(byTestId(container, "zoom-pct").textContent).toBe("50%");
+
+        // Screen delta (15, 10) at 50% zoom = view delta (30, 20).
+        const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
+        await fireEvent.pointerDown(frame, { button: 0, clientX: 200, clientY: 100 });
+        await fireEvent.pointerMove(window, { clientX: 215, clientY: 110 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
+        await fireEvent.pointerUp(window, { clientX: 215, clientY: 110 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 48 } } });
+    });
+});
+
+describe("nested packages (AC-43)", () => {
+    it("clamps a dragged nested package inside its parent frame and commits relative coordinates", async () => {
+        const model = {
+            name: "nested",
+            packages: [
+                { id: "parent", parentId: null, name: "父" },
+                { id: "child", parentId: "parent", name: "子" }
+            ],
+            classifiers: [
+                { id: "p", kind: "class" as const, packageId: "parent", name: "P", abstract: false, attributes: [], methods: [] },
+                { id: "c", kind: "class" as const, packageId: "child", name: "C", abstract: false, attributes: [], methods: [] }
+            ],
+            relations: []
+        };
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const parentBox = layout.pkgBoxes.parent;
+        expect(parentBox).toMatchObject({ w: 216, h: 232 });
+        expect(layout.pkgBoxes.child).toMatchObject({ x: parentBox.x + 16, y: parentBox.y + 34, w: 184, h: 108 });
+
+        // Drag far to the bottom-right: clamped to x = 16, y = parentH − 16 − h = 108.
+        const frame = container.querySelector('.uml-pkg-frame[data-pkg="child"]') as Element;
+        await fireEvent.pointerDown(frame, { button: 0, clientX: 200, clientY: 200 });
+        await fireEvent.pointerMove(window, { clientX: 700, clientY: 700 });
+        expect(pkgNums(container, "child")).toMatchObject({ x: parentBox.x + 16, y: parentBox.y + 108, w: 184, h: 108 });
+        await fireEvent.pointerUp(window, { clientX: 700, clientY: 700 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 108 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已移动「子」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        validatedXml(store);
+    });
+});
+
+describe("package resize handles (AC-43, AC-49)", () => {
+    it("shows 8 handles with matching cursors for the selected package only and resizes via se", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        expect(container.querySelectorAll("[data-pkg-handle]")).toHaveLength(0);
+
+        await selectPackage(container, "pkg-product");
+        const handles = Array.from(container.querySelectorAll("[data-pkg-handle]"));
+        expect(handles.map((el) => el.getAttribute("data-pkg-handle"))).toEqual(["nw", "n", "ne", "e", "se", "s", "sw", "w"]);
+        const cursors = Object.fromEntries(handles.map((el) => [el.getAttribute("data-pkg-handle"), (el as SVGElement).style.cursor]));
+        expect(cursors).toEqual({
+            nw: "nwse-resize",
+            n: "ns-resize",
+            ne: "nesw-resize",
+            e: "ew-resize",
+            se: "nwse-resize",
+            s: "ns-resize",
+            sw: "nesw-resize",
+            w: "ew-resize"
+        });
+        // Visible handle ~8px, hit area ~20px at 100%.
+        expect(Number(handles[4].querySelector('[data-role="handle-dot"]')?.getAttribute("width"))).toBe(8);
+        expect(Number(handles[4].querySelector('[data-role="handle-hit"]')?.getAttribute("width"))).toBe(20);
+
+        const se = container.querySelector('[data-pkg-handle="se"]') as Element;
+        await fireEvent.pointerDown(se, { button: 0, clientX: 300, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 340, clientY: 330 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 257, h: 182 });
+        await fireEvent.pointerUp(window, { clientX: 340, clientY: 330 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28, w: 257, h: 182 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（257 × 182，导出同步）");
+        expect(container.querySelector(".uml-pkg-frame.is-selected")?.getAttribute("data-pkg")).toBe("pkg-product");
+        expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
+        const xml = validatedXml(store);
+        expect(xml).toContain('<mxGeometry x="386" y="28" width="257" height="182" as="geometry" />');
+    });
+
+    it("clamps the resize at the natural content size and keeps the opposite edge fixed", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        await selectPackage(container, "pkg-product");
+
+        const se = container.querySelector('[data-pkg-handle="se"]') as Element;
+        await fireEvent.pointerDown(se, { button: 0, clientX: 300, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 20, clientY: 20 });
+        // Cannot shrink below the natural size 217×152.
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
+        await fireEvent.pointerUp(window, { clientX: 20, clientY: 20 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28, w: 217, h: 152 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（217 × 152，导出同步）");
+    });
+
+    it("nw handle moves the origin and grows both axes (including negative y)", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        await selectPackage(container, "pkg-product");
+
+        const nw = container.querySelector('[data-pkg-handle="nw"]') as Element;
+        await fireEvent.pointerDown(nw, { button: 0, clientX: 100, clientY: 100 });
+        await fireEvent.pointerMove(window, { clientX: 70, clientY: 80 });
+        // Frozen frame during the drag: the origin moves left/up by 30/20, width/height grow by 30/20.
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 356, y: 8, w: 247, h: 172 });
+        await fireEvent.pointerUp(window, { clientX: 70, clientY: 80 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 356, y: 8, w: 247, h: 172 } } });
+        // y = 8 overflows the top margin → normalized page y is 28 (shift dy = 20).
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.shift).toEqual({ x: 0, y: 20 });
+        expect(after.pkgBoxes["pkg-product"].y).toBe(28);
+        validatedXml(store);
+    });
+
+    it("w handle dragged past the left edge: frozen negative x, then normalization + scroll compensation", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const scroller = container.querySelector(".uml-canvas-scroll") as HTMLElement;
+        scroller.scrollLeft = 50;
+        await selectPackage(container, "pkg-product");
+
+        const w = container.querySelector('[data-pkg-handle="w"]') as Element;
+        await fireEvent.pointerDown(w, { button: 0, clientX: 500, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 80, clientY: 300 });
+        // dx = -420 → x = -34, right edge stays at 603 → w = 637; other roots stay frozen.
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: -34, y: 28, w: 637, h: 152 });
+        expect(pkgNums(container, "pkg-order").x).toBe(28);
+        await fireEvent.pointerUp(window, { clientX: 80, clientY: 300 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: -34, y: 28, w: 637, h: 152 } } });
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.shift).toEqual({ x: 62, y: 0 });
+        expect(after.pkgBoxes["pkg-product"].x).toBe(28);
+        expect(after.pkgBoxes["pkg-product"].w).toBe(637);
+        expect(pkgNums(container, "pkg-product")).toMatchObject({ x: 28, y: 28, w: 637, h: 152 });
+        expect(scroller.scrollLeft).toBe(112);
+        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（637 × 152，导出同步）");
+        validatedXml(store);
+    });
+
+    it("keeps the handle screen size constant when zoomed (50%) and cancels a resize with pointercancel", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
+        await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
+        await selectPackage(container, "pkg-product");
+        const se = container.querySelector('[data-pkg-handle="se"]') as Element;
+        // 8px screen / 0.5 zoom = 16 view units; hit area 20 / 0.5 = 40 clamped to 30 view units.
+        expect(Number(se.querySelector('[data-role="handle-dot"]')?.getAttribute("width"))).toBe(16);
+        expect(Number(se.querySelector('[data-role="handle-hit"]')?.getAttribute("width"))).toBe(30);
+
+        await fireEvent.pointerDown(se, { button: 0, clientX: 300, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 320, clientY: 310 }); // screen delta / 0.5 = (40, 20)
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 257, h: 172 });
+        await fireEvent.pointerCancel(window);
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
+        await fireEvent.pointerUp(window, { clientX: 320, clientY: 310 });
+        expect(store.getState().file.model.layout).toBeUndefined();
+    });
+});
+
+describe("reset layout (AC-45)", () => {
+    it("is disabled without overrides; asks for confirmation and clears every override on confirm", async () => {
+        const plain = await mountPanel({ model: createSampleModel() });
+        expect((plain.container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(true);
+
+        const model = createSampleModel();
+        model.layout = { packages: { "pkg-product": { x: 416, y: 48 }, "pkg-pay": { x: -60, y: 210, w: 400 } } };
+        const { container, store } = await mountPanel({ model });
+        const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
+        expect(resetBtn.disabled).toBe(false);
+
+        await fireEvent.click(resetBtn);
+        const dialog = byTestId(container, "confirm-dialog");
+        expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
+        expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
+            "将清除所有手动调整的包位置 / 大小，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
+        );
+        expect(byTestId(container, "confirm-ok").textContent?.trim()).toBe("重置布局");
+        await fireEvent.click(byTestId(container, "confirm-cancel"));
+        expect(queryByTestId(container, "confirm-dialog")).toBeNull();
+        expect(store.getState().file.model.layout).toBeDefined();
+
+        await fireEvent.click(resetBtn);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(queryByTestId(container, "confirm-dialog")).toBeNull();
+        expect(store.getState().file.model.layout).toBeUndefined();
+        expect("layout" in store.getState().file.model).toBe(false);
+        expect(byTestId(container, "toast").textContent).toBe("已重置为自动布局");
+        await waitFor(() => expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(true));
+        // Back to pure auto layout: pkg-product sits at its automatic position again.
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-pay").x).toBe(629);
+    });
+});

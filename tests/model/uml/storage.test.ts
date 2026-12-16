@@ -58,7 +58,7 @@ function fakePlugin(files: Record<string, unknown> = {}): FakePlugin {
 }
 
 function savedFile(model = validModel(), rev = 3, updatedAt = "2026-12-16T08:00:00.000Z"): ModelFile {
-    return { schemaVersion: 2, rev, updatedAt, model };
+    return { schemaVersion: 3, rev, updatedAt, model };
 }
 
 function legacyDddRaw(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -93,7 +93,7 @@ describe("parseModelFile — schema v2", () => {
             const result = parseModelFile(raw);
             expect(result.status).toBe("empty");
             expect(result.file).toEqual(createEmptyModelFile());
-            expect(result.file.schemaVersion).toBe(2);
+            expect(result.file.schemaVersion).toBe(3);
             expect(result.notice).toBeUndefined();
             expect(result.legacyBackup).toBeUndefined();
         }
@@ -106,7 +106,7 @@ describe("parseModelFile — schema v2", () => {
         expect(result.status).toBe("loaded");
         expect(result.file.rev).toBe(3);
         expect(result.file.updatedAt).toBe("2026-12-16T08:00:00.000Z");
-        expect(result.file.schemaVersion).toBe(2);
+        expect(result.file.schemaVersion).toBe(3);
         expect(result.file.model.relations[0].label).toBe("");
         expect(result.file.model.classifiers).toHaveLength(6);
     });
@@ -120,7 +120,7 @@ describe("parseModelFile — schema v2", () => {
     it("accepts a bare UML model object with rev reset to 0", () => {
         const result = parseModelFile(validModel());
         expect(result.status).toBe("loaded");
-        expect(result.file).toMatchObject({ schemaVersion: 2, rev: 0, updatedAt: "" });
+        expect(result.file).toMatchObject({ schemaVersion: 3, rev: 0, updatedAt: "" });
         expect(result.file.model).toEqual(validModel());
     });
 
@@ -147,7 +147,7 @@ describe("parseModelFile — legacy DDD data (spec §9.1)", () => {
         expect(result.legacyBackup).toEqual(raw);
         expect(result.notice).toBe(LEGACY_BACKUP_NOTICE);
         expect(result.file).toEqual(createEmptyModelFile());
-        expect(result.file.schemaVersion).toBe(2);
+        expect(result.file.schemaVersion).toBe(3);
     });
 
     it("detects legacy DDD models by their keys even without schemaVersion 1", () => {
@@ -298,8 +298,8 @@ describe("saveModelFile / nextModelFile", () => {
         prev.rev = 4;
         const model = validModel();
         const next = nextModelFile(prev, model, new Date("2026-12-16T08:30:00.000Z"));
-        expect(next).toEqual({ schemaVersion: 2, rev: 5, updatedAt: "2026-12-16T08:30:00.000Z", model });
-        expect(SCHEMA_VERSION).toBe(2);
+        expect(next).toEqual({ schemaVersion: 3, rev: 5, updatedAt: "2026-12-16T08:30:00.000Z", model });
+        expect(SCHEMA_VERSION).toBe(3);
         expect(nextModelFile(prev, model, new Date("2026-12-16T08:30:00.000Z"), 9).rev).toBe(10);
     });
 

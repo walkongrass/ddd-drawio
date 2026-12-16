@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="class-diagram" name="类图">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="616" pageHeight="574" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="pkg-pkg-order" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="208" y="80" width="380" height="380" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-pkg-order" value="«package» 订单" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-pkg-order">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-pkg-product" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="116" y="28" width="217" height="152" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-pkg-product" value="«package» 商品" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-pkg-product">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-pkg-pay" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="28" y="210" width="372" height="336" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-pkg-pay" value="«package» 支付" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-pkg-pay">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item" value="订单行 OrderItem" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-order">
+          <mxGeometry x="40" y="34" width="152" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-a-m-order-item-a1" value="- productId: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-a-m-order-item-a2" value="- quantity: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="48" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-a-m-order-item-a3" value="- unitPrice: Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="66" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="84" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-m-m-order-item-m1" value="+ subtotal(): Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="84" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order" value="订单 Order" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-order">
+          <mxGeometry x="40" y="166" width="300" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a1" value="- id: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="30" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a2" value="- customerId: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="48" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a3" value="- items: List&amp;lt;OrderItem&amp;gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="66" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a4" value="- status: OrderStatus" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="84" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="102" width="300" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m1" value="+ addItem(productId: UUID, qty: int): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="102" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m2" value="+ total(): Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="120" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m3" value="+ create(customerId: UUID): Order" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=4;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="138" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product" value="商品 Product" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-product">
+          <mxGeometry x="16" y="34" width="185" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product-a-m-product-a1" value="- id: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-product">
+          <mxGeometry x="0" y="30" width="185" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product-a-m-product-a2" value="- name: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-product">
+          <mxGeometry x="0" y="48" width="185" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product-a-m-product-a3" value="- price: Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-product">
+          <mxGeometry x="0" y="66" width="185" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-product">
+          <mxGeometry x="0" y="84" width="185" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-product-m-m-product-m1" value="+ isAvailable(): boolean" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-product">
+          <mxGeometry x="0" y="84" width="185" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-channel" value="&lt;div style=&quot;line-height:1.2&quot;&gt;&lt;span style=&quot;font-size:10.5px;font-weight:600;color:#2f5d27&quot;&gt;«interface»&lt;/span&gt;&lt;br&gt;&lt;b&gt;支付渠道 PaymentChannel&lt;/b&gt;&lt;/div&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=44;horizontal=1;rounded=0;fillColor=#d5e8d4;swimlaneFillColor=#ffffff;strokeColor=#82b366;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-pay">
+          <mxGeometry x="16" y="34" width="340" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-channel-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#82b366;strokeColor=none;" vertex="1" parent="node-n-channel">
+          <mxGeometry x="0" y="58" width="340" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-channel-m-m-channel-m1" value="+ pay(orderId: UUID, amount: Money): PaymentResult" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-channel">
+          <mxGeometry x="0" y="58" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-channel-m-m-channel-m2" value="+ refund(paymentId: UUID): boolean" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-channel">
+          <mxGeometry x="0" y="76" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-card" value="银行卡支付 CardPayment" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-pay">
+          <mxGeometry x="16" y="158" width="340" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-card-a-m-card-a1" value="- cardNo: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-card">
+          <mxGeometry x="0" y="30" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-card-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-card">
+          <mxGeometry x="0" y="48" width="340" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-card-m-m-card-m1" value="+ pay(orderId: UUID, amount: Money): PaymentResult" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-card">
+          <mxGeometry x="0" y="48" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-alipay" value="支付宝支付 AlipayPayment" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-pkg-pay">
+          <mxGeometry x="16" y="254" width="340" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-alipay-a-m-alipay-a1" value="- account: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-alipay">
+          <mxGeometry x="0" y="30" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-alipay-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-alipay">
+          <mxGeometry x="0" y="48" width="340" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-alipay-m-m-alipay-m1" value="+ pay(orderId: UUID, amount: Money): PaymentResult" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-alipay">
+          <mxGeometry x="0" y="48" width="340" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-e-order-items" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-order-item">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="574" y="324" />
+              <mxPoint x="574" y="165" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-label-e-order-items" value="订单项" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="464.5" y="166" width="45" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-e-order-items" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="404" y="169" width="34" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-e-item-product" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=none;" edge="1" parent="1" source="node-n-order-item" target="node-n-product">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-e-item-product" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="289" y="159.6" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-e-order-pay" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-order" target="node-n-channel">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-label-e-order-pay" value="发起支付" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="298.2" y="243.2" width="56" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-e-card-channel" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=block;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-card" target="node-n-channel">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-e-alipay-channel" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=block;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-alipay" target="node-n-channel">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="422" y="497" />
+              <mxPoint x="422" y="291" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

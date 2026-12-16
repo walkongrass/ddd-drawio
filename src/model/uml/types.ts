@@ -6,12 +6,12 @@
  * layout order — there is no `order` field.
  */
 
-export const UML_SCHEMA_VERSION = 2 as const;
+export const UML_SCHEMA_VERSION = 3 as const;
 
 // ---- Storage wrapper (metadata, not product fields, not shown in forms) ----
 
 export interface ModelFile {
-    schemaVersion: 2;
+    schemaVersion: 3;
     rev: number;
     updatedAt: string;
     model: Model;
@@ -19,12 +19,27 @@ export interface ModelFile {
 
 // ---- Top-level model: one Model per workspace ----
 
+/** Manual geometry override for one package (spec v1.2 §1.2/§5.1). Coordinates are relative to the parent package's effective frame; root packages use world coordinates. */
+export interface PackageLayoutOverride {
+    x?: number;
+    y?: number;
+    w?: number;
+    h?: number;
+}
+
+/** Optional layout overrides persisted in schema v3. */
+export interface ModelLayout {
+    packages?: Record<string, PackageLayoutOverride>;
+}
+
 export interface Model {
     /** Required, <= 60 chars; default export file name. */
     name: string;
     packages: PackageNode[];
     classifiers: Classifier[];
     relations: ClassRelation[];
+    /** Present only when at least one package geometry override exists (absent = pure auto layout, byte-identical to v2). */
+    layout?: ModelLayout;
 }
 
 /** A package; nested packages reference their parent via `parentId`. */

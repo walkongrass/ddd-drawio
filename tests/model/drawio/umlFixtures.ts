@@ -43,6 +43,22 @@ export function sampleZhModel(): Model {
 }
 
 /**
+ * Sixth golden fixture (v1.2 schema v3): root package overrides on the sample model —
+ * ① pkg-order moved right/down and enlarged (positive override), ② pkg-pay at x = −60
+ * (left overflow → whole-diagram normalization shift dx = 88, page grows).
+ */
+export function overridesModel(): Model {
+    const model = createSampleModel();
+    model.layout = {
+        packages: {
+            "pkg-order": { x: 120, y: 80, w: 380, h: 380 },
+            "pkg-pay": { x: -60, y: 210 }
+        }
+    };
+    return model;
+}
+
+/**
  * Special characters in every user-controlled field: & < > " ' + Chinese
  * parentheses + generics List<...> + double quotes, «», mixed-case markers.
  */

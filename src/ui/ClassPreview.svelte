@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import { currentExportLang, isEnglish, t, tf } from "@/i18n";
     import {
         CLASS_GEOM,
@@ -8,12 +8,14 @@
         fitText,
         isDashedRelation,
         type EdgeGeometry,
+        type FrozenLayoutFrame,
+        type FrozenRootSnapshot,
         type NodeMetrics
     } from "@/model/drawio/classLayout";
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
-    import type { Classifier, Model, RelationKind } from "@/model/uml/types";
+    import type { Classifier, Model, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
     import { packageTreeName } from "./display";
     import { localizeReason } from "./reasonI18n";
@@ -26,6 +28,7 @@
         onSelect,
         onLink,
         onMoveClassifier,
+        onCommitPackageLayout,
         onToast,
         zoom = 1
     }: {
@@ -35,13 +38,13 @@
         onSelect: (selection: Selection | null) => void;
         onLink: (fromId: string, toId: string) => void;
         onMoveClassifier: (id: string, packageId: string | null) => void;
+        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
         onToast: (message: string) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
         zoom?: number;
     } = $props();
 
     const english = isEnglish();
-    const layout = $derived(computeClassLayout(model, currentExportLang()));
     let svgEl: SVGSVGElement | undefined = $state();
 
     interface LinkDragState {
@@ -66,8 +69,55 @@
         gy: number;
         targetPkgId: string | null;
     }
-    type DragState = LinkDragState | NodeMoveDragState;
+    interface PendingGeometry {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+    }
+    interface PkgMoveDragState {
+        kind: "pkg-move";
+        pkgId: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        startOv: PendingGeometry;
+        parentId: string | null;
+        parentW: number;
+        parentH: number;
+        pending: PendingGeometry | null;
+        frozen: FrozenLayoutFrame | null;
+    }
+    interface PkgResizeDragState {
+        kind: "pkg-resize";
+        pkgId: string;
+        dir: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        startOv: PendingGeometry;
+        parentId: string | null;
+        parentW: number;
+        parentH: number;
+        minW: number;
+        minH: number;
+        pending: PendingGeometry | null;
+        frozen: FrozenLayoutFrame | null;
+    }
+    type DragState = LinkDragState | NodeMoveDragState | PkgMoveDragState | PkgResizeDragState;
     let drag = $state<DragState | null>(null);
+
+    /** Drag previews feed transient overrides (and a frozen root frame) to the shared layout engine. */
+    const layout = $derived.by(() => {
+        const lang = currentExportLang();
+        if (drag && (drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.active && drag.pending) {
+            return computeClassLayout(model, lang, {
+                overrides: { [drag.pkgId]: drag.pending },
+                frozen: drag.frozen ?? undefined
+            });
+        }
+        return computeClassLayout(model, lang);
+    });
 
     function f1(n: number): string {
         return (Math.round(n * 10) / 10).toString();
@@ -194,6 +244,229 @@
         return drag.targetPkgId === pid && pid !== current;
     }
 
+    // ---- Package geometry drag helpers (move / resize, spec v1.2 §2.5 / §5.1) ----
+
+    function packageStartGeometry(pkgId: string): { startOv: PendingGeometry; parentId: string | null; parentW: number; parentH: number } | null {
+        const box = layout.pkgBoxes[pkgId];
+        const pkg = findPackage(model, pkgId);
+        if (!box || !pkg) {
+            return null;
+        }
+        const parentBox = pkg.parentId ? layout.pkgBoxes[pkg.parentId] : null;
+        const sh = layout.shift;
+        const x = parentBox ? Math.round(box.x - parentBox.x) : Math.round(box.x - sh.x);
+        const y = parentBox ? Math.round(box.y - parentBox.y) : Math.round(box.y - sh.y);
+        return {
+            startOv: { x, y, w: box.w, h: box.h },
+            parentId: pkg.parentId,
+            parentW: parentBox?.w ?? 0,
+            parentH: parentBox?.h ?? 0
+        };
+    }
+
+    /** Drag-start frozen frame for a root package: other roots, unassigned boxes, shift and page size stay fixed. */
+    function makeFrozenFrame(pkgId: string): FrozenLayoutFrame | null {
+        const pkg = findPackage(model, pkgId);
+        if (!pkg || pkg.parentId !== null) {
+            return null;
+        }
+        const sh = layout.shift;
+        const roots: Record<string, FrozenRootSnapshot> = {};
+        for (const p of model.packages) {
+            if (p.parentId !== null) {
+                continue;
+            }
+            const b = layout.pkgBoxes[p.id];
+            if (b) {
+                roots[p.id] = { x: Math.round(b.x - sh.x), y: Math.round(b.y - sh.y), w: b.w, h: b.h };
+            }
+        }
+        const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {};
+        for (const c of model.classifiers) {
+            if (c.packageId !== null) {
+                continue;
+            }
+            const b = layout.boxes[c.id];
+            if (b) {
+                boxes[c.id] = { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
+            }
+        }
+        return { roots, boxes, shift: { x: sh.x, y: sh.y }, minWidth: layout.width, minHeight: layout.height };
+    }
+
+    function computeMovePending(state: PkgMoveDragState, dx: number, dy: number): PendingGeometry {
+        const o = state.startOv;
+        const w = o.w;
+        const h = o.h;
+        if (state.parentId !== null) {
+            const minX = CLASS_GEOM.PKG_PAD;
+            const maxX = Math.max(minX, state.parentW - CLASS_GEOM.PKG_PAD - w);
+            const minY = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
+            const maxY = Math.max(minY, state.parentH - CLASS_GEOM.PKG_PAD - h);
+            return {
+                x: Math.max(minX, Math.min(maxX, Math.round(o.x + dx))),
+                y: Math.max(minY, Math.min(maxY, Math.round(o.y + dy))),
+                w,
+                h
+            };
+        }
+        const clamp = (v: number): number => Math.max(-100000, Math.min(100000, v));
+        return { x: clamp(Math.round(o.x + dx)), y: clamp(Math.round(o.y + dy)), w, h };
+    }
+
+    function computeResizePending(state: PkgResizeDragState, dx: number, dy: number): PendingGeometry {
+        const o = state.startOv;
+        const minW = state.minW;
+        const minH = state.minH;
+        const nested = state.parentId !== null;
+        const minX = nested ? CLASS_GEOM.PKG_PAD : -100000;
+        const minY = nested ? CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP : -100000;
+        let x = o.x;
+        let y = o.y;
+        let w = o.w;
+        let h = o.h;
+        if (state.dir.includes("e")) {
+            const maxW = nested ? Math.max(minW, state.parentW - CLASS_GEOM.PKG_PAD - x) : 4000;
+            w = Math.max(minW, Math.min(maxW, o.w + dx));
+        }
+        if (state.dir.includes("w")) {
+            const rightEdge = o.x + o.w;
+            let nx = Math.max(minX, Math.round(o.x + dx));
+            let nw = rightEdge - nx;
+            if (nw < minW) {
+                nw = minW;
+                nx = rightEdge - minW;
+            }
+            x = nx;
+            w = nw;
+        }
+        if (state.dir.includes("s")) {
+            const maxH = nested ? Math.max(minH, state.parentH - CLASS_GEOM.PKG_PAD - y) : 4000;
+            h = Math.max(minH, Math.min(maxH, o.h + dy));
+        }
+        if (state.dir.includes("n")) {
+            const bottomEdge = o.y + o.h;
+            let ny = Math.max(minY, Math.round(o.y + dy));
+            let nh = bottomEdge - ny;
+            if (nh < minH) {
+                nh = minH;
+                ny = bottomEdge - minH;
+            }
+            y = ny;
+            h = nh;
+        }
+        return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+    }
+
+    function nextShiftAfterPatch(pkgId: string, patch: PackageLayoutOverride): { x: number; y: number } {
+        const prev = model.layout?.packages?.[pkgId] ?? {};
+        const merged: PackageLayoutOverride = { ...prev };
+        for (const key of ["x", "y", "w", "h"] as const) {
+            const value = patch[key];
+            if (typeof value === "number" && Number.isFinite(value)) {
+                merged[key] = Math.round(value);
+            }
+        }
+        const nextModel: Model = { ...model, layout: { packages: { ...(model.layout?.packages ?? {}), [pkgId]: merged } } };
+        return computeClassLayout(nextModel, currentExportLang()).shift;
+    }
+
+    function commitPackageLayout(pkgId: string, patch: PackageLayoutOverride, frozenShift: { x: number; y: number } | null, toastText: string): void {
+        const nextShift = frozenShift ? nextShiftAfterPatch(pkgId, patch) : null;
+        // After a root drag the normalized layout may shift the whole diagram; compensate the scroll once.
+        const extraLeft = frozenShift && nextShift ? (nextShift.x - frozenShift.x) * zoom : 0;
+        const extraTop = frozenShift && nextShift ? (nextShift.y - frozenShift.y) * zoom : 0;
+        const view = leaveDragView(extraLeft, extraTop);
+        onCommitPackageLayout(pkgId, patch);
+        // Clamp to the new (possibly wider) page once the committed layout has rendered.
+        if (view && (extraLeft !== 0 || extraTop !== 0)) {
+            const targetLeft = view.left + extraLeft;
+            const targetTop = view.top + extraTop;
+            void tick().then(() => {
+                if (view.scroller.isConnected) {
+                    view.scroller.scrollLeft = targetLeft;
+                    view.scroller.scrollTop = targetTop;
+                }
+            });
+        }
+        if (toastText !== "") {
+            onToast(toastText);
+        }
+    }
+
+    const pkgHandles = $derived.by(() => {
+        if (selection?.type !== "package") {
+            return null;
+        }
+        const b = layout.pkgBoxes[selection.id];
+        if (!b) {
+            return null;
+        }
+        const z = zoom > 0 ? zoom : 1;
+        const size = Math.max(4, Math.min(18, 8 / z));
+        const hit = Math.max(8, Math.min(30, 20 / z));
+        const dirs: Array<{ dir: string; x: number; y: number; cursor: string }> = [
+            { dir: "nw", x: b.x, y: b.y, cursor: "nwse-resize" },
+            { dir: "n", x: b.x + b.w / 2, y: b.y, cursor: "ns-resize" },
+            { dir: "ne", x: b.x + b.w, y: b.y, cursor: "nesw-resize" },
+            { dir: "e", x: b.x + b.w, y: b.y + b.h / 2, cursor: "ew-resize" },
+            { dir: "se", x: b.x + b.w, y: b.y + b.h, cursor: "nwse-resize" },
+            { dir: "s", x: b.x + b.w / 2, y: b.y + b.h, cursor: "ns-resize" },
+            { dir: "sw", x: b.x, y: b.y + b.h, cursor: "nesw-resize" },
+            { dir: "w", x: b.x, y: b.y + b.h / 2, cursor: "ew-resize" }
+        ];
+        return { id: selection.id, size, hit, dirs };
+    });
+
+    // During a package drag/resize the canvas overflow becomes visible so a package can be drawn over
+    // adjacent panes when dragged past the page origin (AC-49). An overflow: visible scroller is no
+    // longer a scroll container (its scrollLeft snaps to 0), so capture the scroll offset, keep the
+    // stage visually in place with a transform while dragging, and restore + compensate on release.
+    interface DragViewState {
+        pane: HTMLElement;
+        scroller: HTMLElement;
+        stage: HTMLElement | null;
+        left: number;
+        top: number;
+    }
+    let dragView: DragViewState | null = null;
+
+    function enterDragView(): void {
+        if (dragView || !svgEl) {
+            return;
+        }
+        const pane = svgEl.closest(".uml-canvas-pane") as HTMLElement | null;
+        const scroller = svgEl.closest(".uml-canvas-scroll") as HTMLElement | null;
+        if (!pane || !scroller) {
+            return;
+        }
+        const left = scroller.scrollLeft;
+        const top = scroller.scrollTop;
+        const stage = scroller.querySelector(".uml-canvas-stage") as HTMLElement | null;
+        if (stage && (left !== 0 || top !== 0)) {
+            stage.style.transform = `translate(${-left}px, ${-top}px)`;
+        }
+        dragView = { pane, scroller, stage, left, top };
+        pane.classList.add("is-pkg-drag");
+        scroller.classList.add("is-pkg-drag");
+    }
+
+    function leaveDragView(extraLeft = 0, extraTop = 0): DragViewState | null {
+        if (!dragView) {
+            return null;
+        }
+        const view = dragView;
+        dragView = null;
+        if (view.stage) {
+            view.stage.style.transform = "";
+        }
+        view.pane.classList.remove("is-pkg-drag");
+        view.scroller.classList.remove("is-pkg-drag");
+        view.scroller.scrollLeft = view.left + extraLeft;
+        view.scroller.scrollTop = view.top + extraTop;
+        return view;
+    }
+
     function onPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
@@ -201,6 +474,40 @@
         const target = event.target as Element | null;
         const closest = (selector: string): Element | null =>
             target && typeof target.closest === "function" ? target.closest(selector) : null;
+        if (drag) {
+            endDragListeners();
+            leaveDragView();
+            drag = null;
+        }
+        const handleEl = closest("[data-pkg-handle]");
+        if (handleEl && pkgHandles) {
+            const dir = handleEl.getAttribute("data-pkg-handle") ?? "";
+            const geo = packageStartGeometry(pkgHandles.id);
+            if (geo && dir !== "") {
+                const natural = layout.pkgNatural[pkgHandles.id] ?? { w: geo.startOv.w, h: geo.startOv.h };
+                drag = {
+                    kind: "pkg-resize",
+                    pkgId: pkgHandles.id,
+                    dir,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    startOv: geo.startOv,
+                    parentId: geo.parentId,
+                    parentW: geo.parentW,
+                    parentH: geo.parentH,
+                    minW: natural.w,
+                    minH: natural.h,
+                    pending: null,
+                    frozen: makeFrozenFrame(pkgHandles.id)
+                };
+                window.addEventListener("pointermove", onDragMove);
+                window.addEventListener("pointerup", onDragUp);
+                window.addEventListener("pointercancel", onDragCancel);
+                event.preventDefault();
+                return;
+            }
+        }
         const nodeEl = closest("[data-node]");
         if (nodeEl) {
             const sourceId = nodeEl.getAttribute("data-node") ?? "";
@@ -235,7 +542,28 @@
         }
         const pkgEl = closest("[data-pkg]");
         if (pkgEl) {
-            onSelect({ type: "package", id: pkgEl.getAttribute("data-pkg") ?? "" });
+            const pid = pkgEl.getAttribute("data-pkg") ?? "";
+            onSelect({ type: "package", id: pid });
+            const geo = packageStartGeometry(pid);
+            if (geo) {
+                drag = {
+                    kind: "pkg-move",
+                    pkgId: pid,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    startOv: geo.startOv,
+                    parentId: geo.parentId,
+                    parentW: geo.parentW,
+                    parentH: geo.parentH,
+                    pending: null,
+                    frozen: makeFrozenFrame(pid)
+                };
+                window.addEventListener("pointermove", onDragMove);
+                window.addEventListener("pointerup", onDragUp);
+                window.addEventListener("pointercancel", onDragCancel);
+                event.preventDefault();
+            }
             return;
         }
         onSelect(null);
@@ -273,21 +601,49 @@
             }
             return;
         }
-        // node-move: the dashed outline follows the pointer delta (÷ zoom); the drop target is a geometric hit.
-        if (!drag.active) {
-            if (dist < 5) {
+        const scale = zoom > 0 ? zoom : 1;
+        if (drag.kind === "node-move") {
+            // node-move: the dashed outline follows the pointer delta (÷ zoom); the drop target is a geometric hit.
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                drag.active = true;
+            }
+            if (!drag.startBox) {
                 return;
             }
-            drag.active = true;
-        }
-        if (!drag.startBox) {
+            drag.gx = Math.max(0, Math.round(drag.startBox.x + (event.clientX - drag.x0) / scale));
+            drag.gy = Math.max(0, Math.round(drag.startBox.y + (event.clientY - drag.y0) / scale));
+            const view = clientToView(event.clientX, event.clientY);
+            drag.targetPkgId = pkgAtPoint(view);
             return;
         }
-        const scale = zoom > 0 ? zoom : 1;
-        drag.gx = Math.max(0, Math.round(drag.startBox.x + (event.clientX - drag.x0) / scale));
-        drag.gy = Math.max(0, Math.round(drag.startBox.y + (event.clientY - drag.y0) / scale));
-        const view = clientToView(event.clientX, event.clientY);
-        drag.targetPkgId = pkgAtPoint(view);
+        if (drag.kind === "pkg-move") {
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                drag.active = true;
+                enterDragView();
+            }
+            const dx = (event.clientX - drag.x0) / scale;
+            const dy = (event.clientY - drag.y0) / scale;
+            drag.pending = computeMovePending(drag, dx, dy);
+            return;
+        }
+        if (drag.kind === "pkg-resize") {
+            if (!drag.active) {
+                if (dist < 3) {
+                    return;
+                }
+                drag.active = true;
+                enterDragView();
+            }
+            const dx = (event.clientX - drag.x0) / scale;
+            const dy = (event.clientY - drag.y0) / scale;
+            drag.pending = computeResizePending(drag, dx, dy);
+        }
     }
 
     function onDragUp(event: PointerEvent): void {
@@ -297,6 +653,24 @@
         endDragListeners();
         const state = drag;
         drag = null;
+        if (state.kind === "pkg-move" || state.kind === "pkg-resize") {
+            if (!state.active || !state.pending) {
+                return;
+            }
+            const p = state.pending;
+            const frozenShift = state.frozen?.shift ?? null;
+            if (state.kind === "pkg-move") {
+                commitPackageLayout(state.pkgId, { x: p.x, y: p.y }, frozenShift, tf("toastPackageMoved", { pkg: pkgDisplayName(state.pkgId) }));
+            } else {
+                commitPackageLayout(
+                    state.pkgId,
+                    { x: p.x, y: p.y, w: p.w, h: p.h },
+                    frozenShift,
+                    tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) })
+                );
+            }
+            return;
+        }
         if (!state.active) {
             onSelect({ type: "classifier", id: state.sourceId });
             return;
@@ -327,6 +701,7 @@
 
     function onDragCancel(): void {
         endDragListeners();
+        leaveDragView();
         drag = null;
     }
 
@@ -337,6 +712,7 @@
     }
 
     onDestroy(() => {
+        leaveDragView();
         endDragListeners();
     });
 
@@ -593,6 +969,35 @@
             </g>
         {/if}
     {/each}
+
+    {#if pkgHandles}
+        <g class="uml-pkg-handles" data-pkg-handles={pkgHandles.id}>
+            {#each pkgHandles.dirs as h (h.dir)}
+                <g class="uml-pkg-handle" data-pkg-handle={h.dir} style={`cursor:${h.cursor}`}>
+                    <rect
+                        data-role="handle-hit"
+                        x={f1(h.x - pkgHandles.hit / 2)}
+                        y={f1(h.y - pkgHandles.hit / 2)}
+                        width={f1(pkgHandles.hit)}
+                        height={f1(pkgHandles.hit)}
+                        fill="transparent"
+                    />
+                    <rect
+                        data-role="handle-dot"
+                        class="uml-pkg-handle-dot"
+                        x={f1(h.x - pkgHandles.size / 2)}
+                        y={f1(h.y - pkgHandles.size / 2)}
+                        width={f1(pkgHandles.size)}
+                        height={f1(pkgHandles.size)}
+                        rx="1.5"
+                        fill="#ffffff"
+                        stroke={UML_COLORS.accent}
+                        stroke-width={f1(1.4 / Math.max(0.5, zoom) + 0.6)}
+                    />
+                </g>
+            {/each}
+        </g>
+    {/if}
 
     {#if drag && drag.kind === "link" && drag.active}
         {@const center = nodeCenter(drag.sourceId)}

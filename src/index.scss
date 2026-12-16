@@ -608,8 +608,20 @@
 .uml-diagram {
     display: block;
     flex: none;
+    overflow: visible;
     user-select: none;
     -webkit-user-select: none;
+}
+
+/* During a package drag/resize the canvas may overflow its pane so a root package can be
+   dragged past the page origin (AC-49). */
+.uml-canvas-pane.is-pkg-drag,
+.uml-canvas-scroll.is-pkg-drag {
+    overflow: visible;
+}
+
+.uml-canvas-pane.is-pkg-drag {
+    z-index: 8;
 }
 
 .uml-empty-state {
@@ -696,7 +708,16 @@
 }
 
 .uml-diagram .uml-pkg-frame {
-    cursor: pointer;
+    cursor: move;
+}
+
+.uml-diagram .uml-pkg-handle-dot {
+    fill: #ffffff;
+    stroke: #2563eb;
+}
+
+.uml-diagram .uml-pkg-handle:hover .uml-pkg-handle-dot {
+    fill: #dbeafe;
 }
 
 .uml-diagram .uml-pkg-frame.is-selected .uml-pkg-box {

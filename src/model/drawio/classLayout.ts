@@ -6,7 +6,7 @@
  */
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
-import type { Classifier, ClassRelation, Model, PackageNode, RelationKind } from "@/model/uml/types";
+import type { Classifier, ClassRelation, Model, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
 import { estTextWidth } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
 
@@ -65,6 +65,34 @@ export interface MultiplicityBoxes {
     to?: Box;
 }
 
+/** Snapshot of one root package in world coordinates (drag-start frozen frame). */
+export interface FrozenRootSnapshot {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+/** Drag-start frozen frame for a root package move / resize (spec v1.2 §2.5 / AC-49). */
+export interface FrozenLayoutFrame {
+    /** Every root package at drag start, in world coordinates (before the page shift). */
+    roots: Record<string, FrozenRootSnapshot>;
+    /** Unassigned classifiers at drag start, in world coordinates. */
+    boxes?: Record<string, Box>;
+    /** World→page shift kept frozen during the drag (no real-time normalization). */
+    shift: { x: number; y: number };
+    /** Page size at drag start; the page never shrinks during the drag. */
+    minWidth: number;
+    minHeight: number;
+}
+
+export interface ClassLayoutOptions {
+    /** Transient overrides that win over model.layout.packages (drag preview). */
+    overrides?: Record<string, PackageLayoutOverride>;
+    /** Frozen frame used while dragging a root package. */
+    frozen?: FrozenLayoutFrame;
+}
+
 export interface ClassLayout {
     width: number;
     height: number;
@@ -78,6 +106,10 @@ export interface ClassLayout {
     labelBoxes: Record<string, Box | null>;
     /** Multiplicity rectangles, the single source shared by preview and export. */
     multBoxes: Record<string, MultiplicityBoxes>;
+    /** Natural (content-driven) package sizes used as the resize minimum. */
+    pkgNatural: Record<string, { w: number; h: number }>;
+    /** World→page normalization shift (dx, dy) applied to all root-level coordinates. */
+    shift: { x: number; y: number };
 }
 
 // ---- Geometry / color tokens (spec §5.1–§5.5) ----
@@ -199,11 +231,16 @@ interface OwnNode {
 }
 
 interface MeasuredPackage {
+    /** Natural (un-overridden) size. */
     w: number;
     h: number;
+    /** Effective size = max(natural, override w/h). */
+    effW: number;
+    effH: number;
     tabW: number;
     tabLabel: string;
     rows: PackedRows;
+    autoKids: PackItem[];
     own: OwnNode[];
     colW: number;
     colH: number;
@@ -559,8 +596,8 @@ export function fitText(text: string, fs: number, maxW: number): string {
     return lo > 0 ? chars.slice(0, lo).join("") + "…" : "…";
 }
 
-/** Computes the deterministic class diagram layout for a model. */
-export function computeClassLayout(model: Model, lang: ExportLang = "zh"): ClassLayout {
+/** Computes the deterministic class diagram layout for a model (world frame + page normalization, spec v1.2 §5.1). */
+export function computeClassLayout(model: Model, lang: ExportLang = "zh", options: ClassLayoutOptions = {}): ClassLayout {
     const labels = umlLabels(lang);
     const mmap = new Map<string, NodeMetrics>();
     for (const classifier of model.classifiers) {
@@ -572,6 +609,39 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
     const pkgById = (id: string): PackageNode | undefined => model.packages.find((pkg) => pkg.id === id);
     const childPkgs = (parentId: string | null): PackageNode[] => model.packages.filter((pkg) => pkg.parentId === parentId);
     const classifiersOf = (packageId: string | null): Classifier[] => model.classifiers.filter((c) => c.packageId === packageId);
+    const committed = model.layout?.packages ?? {};
+    const transient = options.overrides ?? {};
+    const frozen = options.frozen;
+
+    /** Transient drag override wins, then the frozen root snapshot, then the committed model layout. */
+    function effectiveOverride(pid: string): PackageLayoutOverride | undefined {
+        const live = transient[pid];
+        if (live !== undefined) {
+            return live;
+        }
+        if (frozen && frozen.roots[pid]) {
+            return frozen.roots[pid];
+        }
+        return committed[pid];
+    }
+
+    /** A package is manual (floats out of the auto flow) only when both x and y are numbers. */
+    function isManual(pid: string): boolean {
+        const ov = effectiveOverride(pid);
+        return !!ov && typeof ov.x === "number" && typeof ov.y === "number" && Number.isFinite(ov.x) && Number.isFinite(ov.y);
+    }
+
+    function manualXY(pid: string): { x: number; y: number } {
+        const ov = effectiveOverride(pid) as PackageLayoutOverride;
+        return { x: Math.round(ov.x as number), y: Math.round(ov.y as number) };
+    }
+
+    function sizeOverride(pid: string): { w: number; h: number } {
+        const ov = effectiveOverride(pid);
+        const w = ov && typeof ov.w === "number" && Number.isFinite(ov.w) ? Math.round(ov.w) : 0;
+        const h = ov && typeof ov.h === "number" && Number.isFinite(ov.h) ? Math.round(ov.h) : 0;
+        return { w, h };
+    }
 
     function measurePkg(pid: string, ancestors: Set<string> = new Set()): MeasuredPackage {
         const cached = pkgCache.get(pid);
@@ -588,33 +658,53 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
         const childAncestors = new Set(ancestors);
         childAncestors.add(pid);
         // Ancestor check guards against hand-edited cyclic packages (normalize breaks cycles).
-        const kids: PackItem[] = childPkgs(pid)
-            .filter((child) => !childAncestors.has(child.id))
-            .map((child) => {
+        const kids = childPkgs(pid).filter((child) => !childAncestors.has(child.id));
+        const autoKids: PackItem[] = [];
+        const manualKids: PackageNode[] = [];
+        for (const child of kids) {
+            if (isManual(child.id)) {
+                manualKids.push(child);
+            } else {
                 const measured = measurePkg(child.id, childAncestors);
-                return { id: child.id, w: measured.w, h: measured.h };
-            });
-        const rows = packRows(kids, CLASS_GEOM.PKG_ROW_MAX, CLASS_GEOM.PKG_GAP);
+                autoKids.push({ id: child.id, w: measured.effW, h: measured.effH });
+            }
+        }
+        const rows = packRows(autoKids, CLASS_GEOM.PKG_ROW_MAX, CLASS_GEOM.PKG_GAP);
         const tabLabel = packageTabLabel(labels, pkg ? pkg.name : "");
         const tabW = Math.round(estTextWidth(tabLabel, 11.5)) + 22;
         const contentW = Math.max(colW, rows.width);
         const contentH = rows.height + (rows.height > 0 && colH > 0 ? CLASS_GEOM.PKG_INNER_GAP : 0) + colH;
-        const w = Math.round(Math.max(CLASS_GEOM.PKG_MIN_W, tabW + 10, contentW + 2 * CLASS_GEOM.PKG_PAD));
-        const h = Math.round(CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP + contentH + CLASS_GEOM.PKG_PAD);
-        const result: MeasuredPackage = { w, h, tabW, tabLabel, rows, own, colW, colH, rowsH: rows.height };
+        let w = Math.round(Math.max(CLASS_GEOM.PKG_MIN_W, tabW + 10, contentW + 2 * CLASS_GEOM.PKG_PAD));
+        let h = Math.round(CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP + contentH + CLASS_GEOM.PKG_PAD);
+        // Manual child packages expand the parent's natural size so they are never clipped.
+        for (const child of manualKids) {
+            const measured = measurePkg(child.id, childAncestors);
+            const xy = manualXY(child.id);
+            const mx = Math.max(CLASS_GEOM.PKG_PAD, xy.x);
+            const my = Math.max(CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP, xy.y);
+            w = Math.max(w, Math.round(mx + measured.effW + CLASS_GEOM.PKG_PAD));
+            h = Math.max(h, Math.round(my + measured.effH + CLASS_GEOM.PKG_PAD));
+        }
+        const ov = sizeOverride(pid);
+        const effW = Math.max(w, ov.w);
+        const effH = Math.max(h, ov.h);
+        const result: MeasuredPackage = { w, h, effW, effH, tabW, tabLabel, rows, autoKids, own, colW, colH, rowsH: rows.height };
         pkgCache.set(pid, result);
         return result;
     }
 
     function placePkg(pid: string, x: number, y: number, ancestors: Set<string> = new Set()): void {
         const measured = measurePkg(pid);
-        pkgBoxes[pid] = { x, y, w: measured.w, h: measured.h, tabW: measured.tabW, tabLabel: measured.tabLabel };
+        pkgBoxes[pid] = { x, y, w: measured.effW, h: measured.effH, tabW: measured.tabW, tabLabel: measured.tabLabel };
         const innerX = x + CLASS_GEOM.PKG_PAD;
-        const innerW = measured.w - 2 * CLASS_GEOM.PKG_PAD;
+        const innerW = measured.effW - 2 * CLASS_GEOM.PKG_PAD;
         const childAncestors = new Set(ancestors);
         childAncestors.add(pid);
+        const hasCyclicChild = childPkgs(pid).some((child) => childAncestors.has(child.id));
+        // A widened package re-wraps its auto sub-packages to the available inner width.
+        const rows = innerW > CLASS_GEOM.PKG_ROW_MAX && !hasCyclicChild ? packRows(measured.autoKids, innerW, CLASS_GEOM.PKG_GAP) : measured.rows;
         let rowY = y + CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
-        for (const row of measured.rows.rows) {
+        for (const row of rows.rows) {
             let rx = innerX + Math.max(0, (innerW - row.w) / 2);
             for (const item of row.items) {
                 if (!childAncestors.has(item.id)) {
@@ -624,7 +714,7 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
             }
             rowY += row.h + CLASS_GEOM.PKG_GAP;
         }
-        if (measured.rowsH > 0) {
+        if (rows.height > 0) {
             rowY = rowY - CLASS_GEOM.PKG_GAP + (measured.colH > 0 ? CLASS_GEOM.PKG_INNER_GAP : 0);
         }
         const nx = innerX + Math.max(0, (innerW - measured.colW) / 2);
@@ -633,25 +723,42 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
             boxes[own.id] = { x: Math.round(nx), y: Math.round(ny), w: own.w, h: own.h };
             ny += own.h + CLASS_GEOM.NODE_GAP;
         }
+        // Manual nested packages: coordinates relative to this package's effective frame, clamped inside it.
+        for (const child of childPkgs(pid)) {
+            if (childAncestors.has(child.id) || !isManual(child.id)) {
+                continue;
+            }
+            const cm = measurePkg(child.id);
+            const xy = manualXY(child.id);
+            const minX = CLASS_GEOM.PKG_PAD;
+            const maxX = Math.max(minX, measured.effW - CLASS_GEOM.PKG_PAD - cm.effW);
+            const minY = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
+            const maxY = Math.max(minY, measured.effH - CLASS_GEOM.PKG_PAD - cm.effH);
+            const relX = Math.max(minX, Math.min(maxX, xy.x));
+            const relY = Math.max(minY, Math.min(maxY, xy.y));
+            placePkg(child.id, x + relX, y + relY, childAncestors);
+        }
     }
 
-    // Top-level blocks: unassigned classifiers column first, then top-level packages.
+    // Top-level blocks (world frame): unassigned classifiers column first, then auto root packages.
+    const rootPkgs = childPkgs(null);
+    const rootManual = rootPkgs.filter((pkg) => isManual(pkg.id));
+    const rootAuto = rootPkgs.filter((pkg) => !isManual(pkg.id));
     const unpackaged = classifiersOf(null);
     const blocks: PackItem[] = [];
-    if (unpackaged.length > 0) {
+    const frozenBoxes = frozen?.boxes;
+    if (unpackaged.length > 0 && frozenBoxes === undefined) {
         const colW = Math.max(...unpackaged.map((c) => (mmap.get(c.id) as NodeMetrics).w));
         const colH =
             unpackaged.reduce((sum, c) => sum + (mmap.get(c.id) as NodeMetrics).h, 0) + (unpackaged.length - 1) * CLASS_GEOM.NODE_GAP;
         blocks.push({ id: "__unpackaged__", w: colW, h: colH });
     }
-    const rootPkgs = childPkgs(null);
-    for (const pkg of rootPkgs) {
+    for (const pkg of rootAuto) {
         const measured = measurePkg(pkg.id);
-        blocks.push({ id: pkg.id, w: measured.w, h: measured.h });
+        blocks.push({ id: pkg.id, w: measured.effW, h: measured.effH });
     }
     const rootRows = packRows(blocks, CLASS_GEOM.ROOT_ROW_MAX, CLASS_GEOM.ROOT_GAP);
     const contentW = rootRows.width;
-    const contentH = rootRows.height;
 
     let rowY = CLASS_GEOM.MARGIN;
     for (const row of rootRows.rows) {
@@ -670,6 +777,20 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
             rx += block.w + CLASS_GEOM.ROOT_GAP;
         }
         rowY += row.h + CLASS_GEOM.ROOT_GAP;
+    }
+    // Frozen frame: unassigned classifiers stay at their drag-start world positions.
+    if (frozenBoxes !== undefined) {
+        for (const classifier of unpackaged) {
+            const snap = frozenBoxes[classifier.id];
+            if (snap) {
+                boxes[classifier.id] = { x: snap.x, y: snap.y, w: snap.w, h: snap.h };
+            }
+        }
+    }
+    // Manual root packages float at their override coordinates (world frame; may be negative).
+    for (const pkg of rootManual) {
+        const xy = manualXY(pkg.id);
+        placePkg(pkg.id, xy.x, xy.y, new Set());
     }
 
     // Package draw order: pre-order (parents before children).
@@ -725,15 +846,19 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
         multBoxes[relation.id] = mult;
     }
 
-    // Page size: bbox of every placed box plus all annotation boxes, +28 margin.
-    let maxRight = 0;
-    let maxBottom = 0;
+    // World bounding box: every placed box plus all annotation boxes (labels / multiplicities).
+    let minX: number = CLASS_GEOM.MARGIN;
+    let minY: number = CLASS_GEOM.MARGIN;
+    let maxX = 0;
+    let maxY = 0;
     const include = (box: Box | null | undefined): void => {
         if (!box) {
             return;
         }
-        maxRight = Math.max(maxRight, box.x + box.w);
-        maxBottom = Math.max(maxBottom, box.y + box.h);
+        minX = Math.min(minX, box.x);
+        minY = Math.min(minY, box.y);
+        maxX = Math.max(maxX, box.x + box.w);
+        maxY = Math.max(maxY, box.y + box.h);
     };
     Object.values(boxes).forEach(include);
     Object.values(pkgBoxes).forEach(include);
@@ -742,10 +867,73 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh"): Class
         include(mult.from);
         include(mult.to);
     });
-    const width = Math.max(CLASS_GEOM.MIN_PAGE_W, Math.ceil(maxRight + CLASS_GEOM.MARGIN));
-    const height = Math.max(CLASS_GEOM.MIN_PAGE_H, Math.ceil(maxBottom + CLASS_GEOM.MARGIN));
 
-    return { width, height, boxes, pkgBoxes, pkgOrder, metrics: Object.fromEntries(mmap), edges, labelBoxes, multBoxes };
+    // World → page normalization (spec v1.2 §5.1): shift right / down only when content crosses the
+    // 28px top-left margin; a frozen drag frame keeps the drag-start shift and never shrinks the page.
+    let dx: number;
+    let dy: number;
+    let width: number;
+    let height: number;
+    if (frozen) {
+        dx = frozen.shift.x;
+        dy = frozen.shift.y;
+        width = Math.max(CLASS_GEOM.MIN_PAGE_W, frozen.minWidth, Math.ceil(maxX + dx + CLASS_GEOM.MARGIN));
+        height = Math.max(CLASS_GEOM.MIN_PAGE_H, frozen.minHeight, Math.ceil(maxY + dy + CLASS_GEOM.MARGIN));
+    } else {
+        dx = Math.max(0, CLASS_GEOM.MARGIN - minX);
+        dy = Math.max(0, CLASS_GEOM.MARGIN - minY);
+        width = Math.max(CLASS_GEOM.MIN_PAGE_W, Math.ceil(maxX + dx + CLASS_GEOM.MARGIN));
+        height = Math.max(CLASS_GEOM.MIN_PAGE_H, Math.ceil(maxY + dy + CLASS_GEOM.MARGIN));
+    }
+    if (dx !== 0 || dy !== 0) {
+        const shiftBox = (box: Box): Box => ({ x: noNegZero(box.x + dx), y: noNegZero(box.y + dy), w: box.w, h: box.h });
+        for (const id of Object.keys(boxes)) {
+            boxes[id] = shiftBox(boxes[id]);
+        }
+        for (const id of Object.keys(pkgBoxes)) {
+            pkgBoxes[id].x = noNegZero(pkgBoxes[id].x + dx);
+            pkgBoxes[id].y = noNegZero(pkgBoxes[id].y + dy);
+        }
+        for (const geo of Object.values(edges)) {
+            const shiftPoint = (p: Point): Point => ({ x: noNegZero(p.x + dx), y: noNegZero(p.y + dy) });
+            geo.points = geo.points.map(shiftPoint);
+            geo.waypoints = geo.waypoints.map(shiftPoint);
+            geo.start = shiftPoint(geo.start);
+            geo.end = shiftPoint(geo.end);
+        }
+        for (const id of Object.keys(labelBoxes)) {
+            const box = labelBoxes[id];
+            if (box) {
+                labelBoxes[id] = shiftBox(box);
+            }
+        }
+        for (const id of Object.keys(multBoxes)) {
+            const mult = multBoxes[id];
+            if (mult.from) {
+                mult.from = shiftBox(mult.from);
+            }
+            if (mult.to) {
+                mult.to = shiftBox(mult.to);
+            }
+        }
+    }
+    const pkgNatural: Record<string, { w: number; h: number }> = {};
+    for (const [id, measured] of pkgCache) {
+        pkgNatural[id] = { w: measured.w, h: measured.h };
+    }
+    return {
+        width,
+        height,
+        boxes,
+        pkgBoxes,
+        pkgOrder,
+        metrics: Object.fromEntries(mmap),
+        edges,
+        labelBoxes,
+        multBoxes,
+        pkgNatural,
+        shift: { x: dx, y: dy }
+    };
 }
 
 function computeEdgeGeometry(

@@ -67,7 +67,7 @@ export async function mountPanel(options: MountOptions = {}) {
     const plugin = options.plugin ?? fakePlugin();
     if (options.model) {
         plugin.files["model.json"] = {
-            schemaVersion: 2,
+            schemaVersion: 3,
             rev: 1,
             updatedAt: "2026-12-16T08:00:00.000Z",
             model: structuredClone(options.model)
