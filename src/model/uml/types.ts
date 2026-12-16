@@ -1,0 +1,136 @@
+/**
+ * UML class diagram schema (product spec v1.0 §1, technical baseline #13
+ * schema v2). One workspace holds one Model. Packages, classifiers and
+ * relations live in flat top-level arrays; ownership is expressed only by
+ * `parentId` / `packageId` / `fromId` / `toId`. Array order is display and
+ * layout order — there is no `order` field.
+ */
+
+export const UML_SCHEMA_VERSION = 2 as const;
+
+// ---- Storage wrapper (metadata, not product fields, not shown in forms) ----
+
+export interface ModelFile {
+    schemaVersion: 2;
+    rev: number;
+    updatedAt: string;
+    model: Model;
+}
+
+// ---- Top-level model: one Model per workspace ----
+
+export interface Model {
+    /** Required, <= 60 chars; default export file name. */
+    name: string;
+    packages: PackageNode[];
+    classifiers: Classifier[];
+    relations: ClassRelation[];
+}
+
+/** A package; nested packages reference their parent via `parentId`. */
+export interface PackageNode {
+    /** Frontend-generated, globally unique, immutable after creation. */
+    id: string;
+    /** null = top-level package. Must point to an existing package; never itself or a descendant. */
+    parentId: string | null;
+    /** Required, <= 40 chars. */
+    name: string;
+}
+
+export type ClassifierKind = "class" | "interface";
+
+/** A class or interface; both live in `Model.classifiers`, distinguished by `kind`. */
+export interface Classifier {
+    /** Stable id; export cell id = node-{id}. */
+    id: string;
+    /** Chosen at creation, never switched afterwards. */
+    kind: ClassifierKind;
+    /** null = root-level (not inside any package). */
+    packageId: string | null;
+    /** Required, <= 40 chars. */
+    name: string;
+    /** Only meaningful for classes (italic class name); ignored for interfaces. */
+    abstract: boolean;
+    /** Attribute lines (embedded, order = display order). */
+    attributes: MemberLine[];
+    /** Method lines (embedded, order = display order). */
+    methods: MemberLine[];
+}
+
+/**
+ * One free-text attribute / method line. `text` is the user's verbatim input
+ * and the single source of truth (lossless round-trip); visibility / static /
+ * abstract / display are derived at render time by `parseMember`.
+ */
+export interface MemberLine {
+    id: string;
+    text: string;
+}
+
+export const RELATION_KINDS = [
+    "INHERITANCE",
+    "REALIZATION",
+    "ASSOCIATION",
+    "AGGREGATION",
+    "COMPOSITION",
+    "DEPENDENCY"
+] as const;
+
+export type RelationKind = (typeof RELATION_KINDS)[number];
+
+export const DEFAULT_RELATION_KIND: RelationKind = "ASSOCIATION";
+
+export function isRelationKind(value: unknown): value is RelationKind {
+    return typeof value === "string" && (RELATION_KINDS as readonly string[]).includes(value);
+}
+
+/** A relation between two classifiers. Direction semantics are defined per kind (spec §1.6). */
+export interface ClassRelation {
+    /** Stable id; export cell ids rel-{id}, rel-mf-{id}, rel-mt-{id}. */
+    id: string;
+    kind: RelationKind;
+    /** Source classifier id (must exist). */
+    fromId: string;
+    /** Target classifier id (must exist, different from `fromId`). */
+    toId: string;
+    /** Optional label, <= 40 chars; drawn only when trim() is non-empty. */
+    label: string;
+    /** Start-end multiplicity, stored verbatim (<= 10 chars); drawn only when trim() is non-empty. */
+    fromMultiplicity: string;
+    /** End multiplicity, stored verbatim (<= 10 chars); drawn only when trim() is non-empty. */
+    toMultiplicity: string;
+}
+
+export const LIMITS = {
+    modelName: 60,
+    packageName: 40,
+    classifierName: 40,
+    label: 40,
+    multiplicity: 10
+} as const;
+
+/**
+ * Endpoint-kind rules for the six relation kinds (spec §1.6).
+ * `from` lists the allowed source classifier kinds, `to` the allowed target kinds.
+ */
+export const RELATION_ENDPOINTS: Record<RelationKind, { from: readonly ClassifierKind[]; to: readonly ClassifierKind[] }> = {
+    INHERITANCE: { from: ["class"], to: ["class"] },
+    REALIZATION: { from: ["class"], to: ["interface"] },
+    ASSOCIATION: { from: ["class", "interface"], to: ["class", "interface"] },
+    AGGREGATION: { from: ["class"], to: ["class"] },
+    COMPOSITION: { from: ["class"], to: ["class"] },
+    DEPENDENCY: { from: ["class", "interface"], to: ["class", "interface"] }
+};
+
+/** Preset multiplicity values offered in the combobox (spec §4.2, fixed order). */
+export const MULTIPLICITY_PRESETS = ["", "1", "0..1", "0..*", "1..*", "*"] as const;
+
+/** Returns a fresh empty model. */
+export function createEmptyModel(name = ""): Model {
+    return {
+        name,
+        packages: [],
+        classifiers: [],
+        relations: []
+    };
+}

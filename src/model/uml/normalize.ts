@@ -1,0 +1,192 @@
+import { singleLineText } from "./parseMember";
+import {
+    DEFAULT_RELATION_KIND,
+    isRelationKind,
+    type Classifier,
+    type ClassifierKind,
+    type ClassRelation,
+    type MemberLine,
+    type Model,
+    type PackageNode
+} from "./types";
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function asString(value: unknown): string {
+    if (typeof value === "string") {
+        return value;
+    }
+    return value === null || value === undefined ? "" : String(value);
+}
+
+function asNullableId(value: unknown): string | null {
+    if (typeof value === "string" && value !== "") {
+        return value;
+    }
+    return null;
+}
+
+function normalizePackages(raw: unknown): PackageNode[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const packages: PackageNode[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!isObject(item)) {
+            continue;
+        }
+        const id = asString(item.id);
+        if (id === "" || seen.has(id)) {
+            continue;
+        }
+        seen.add(id);
+        packages.push({
+            id,
+            parentId: asNullableId(item.parentId),
+            name: asString(item.name)
+        });
+    }
+    const byId = new Map(packages.map((pkg) => [pkg.id, pkg]));
+    // Drop dangling / self references.
+    for (const pkg of packages) {
+        if (pkg.parentId !== null && (!byId.has(pkg.parentId) || pkg.parentId === pkg.id)) {
+            pkg.parentId = null;
+        }
+    }
+    // Break cycles: if following parent links loops back, detach that package.
+    for (const pkg of packages) {
+        const seenChain = new Set<string>([pkg.id]);
+        let current = pkg.parentId;
+        let guard = 0;
+        while (current !== null && guard++ < packages.length + 1) {
+            if (seenChain.has(current)) {
+                pkg.parentId = null;
+                break;
+            }
+            seenChain.add(current);
+            current = byId.get(current)?.parentId ?? null;
+        }
+    }
+    return packages;
+}
+
+function normalizeMemberLines(raw: unknown, classifierId: string, field: "a" | "m"): MemberLine[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const lines: MemberLine[] = [];
+    const seen = new Set<string>();
+    raw.forEach((item, index) => {
+        let id = "";
+        let text = "";
+        if (typeof item === "string") {
+            text = item;
+        } else if (isObject(item)) {
+            id = asString(item.id);
+            text = asString(item.text);
+        } else {
+            return;
+        }
+        if (id === "" || seen.has(id)) {
+            id = `m-${classifierId}-${field}${index + 1}`;
+            let suffix = 1;
+            while (seen.has(id)) {
+                id = `m-${classifierId}-${field}${index + 1}-${suffix++}`;
+            }
+        }
+        seen.add(id);
+        lines.push({ id, text: singleLineText(text) });
+    });
+    return lines;
+}
+
+function normalizeClassifiers(raw: unknown): Classifier[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const classifiers: Classifier[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!isObject(item)) {
+            continue;
+        }
+        const id = asString(item.id);
+        if (id === "" || seen.has(id)) {
+            continue;
+        }
+        seen.add(id);
+        const kind: ClassifierKind = item.kind === "interface" ? "interface" : "class";
+        classifiers.push({
+            id,
+            kind,
+            packageId: asNullableId(item.packageId),
+            name: asString(item.name),
+            // Interfaces never carry the abstract flag (spec §1.4 / #15 §1).
+            abstract: kind === "class" && item.abstract === true,
+            attributes: normalizeMemberLines(item.attributes, id, "a"),
+            methods: normalizeMemberLines(item.methods, id, "m")
+        });
+    }
+    return classifiers;
+}
+
+function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRelation[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const relations: ClassRelation[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!isObject(item)) {
+            continue;
+        }
+        const id = asString(item.id);
+        if (id === "" || seen.has(id)) {
+            continue;
+        }
+        const fromId = asString(item.fromId);
+        const toId = asString(item.toId);
+        // Dangling endpoints or self-loops are discarded (spec §1.6 悬空清理).
+        if (!classifierIds.has(fromId) || !classifierIds.has(toId) || fromId === toId) {
+            continue;
+        }
+        const rawKind = asString(item.kind).toUpperCase();
+        seen.add(id);
+        relations.push({
+            id,
+            kind: isRelationKind(rawKind) ? rawKind : DEFAULT_RELATION_KIND,
+            fromId,
+            toId,
+            label: asString(item.label),
+            fromMultiplicity: asString(item.fromMultiplicity),
+            toMultiplicity: asString(item.toMultiplicity)
+        });
+    }
+    return relations;
+}
+
+/**
+ * Normalizes an arbitrary parsed value into a complete schema v2 Model.
+ * Always returns fresh objects with every field present; never throws.
+ */
+export function normalizeModel(raw: unknown): Model {
+    const source: Record<string, unknown> = isObject(raw) ? raw : {};
+    const packages = normalizePackages(source.packages);
+    const classifiers = normalizeClassifiers(source.classifiers);
+    const packageIds = new Set(packages.map((pkg) => pkg.id));
+    for (const classifier of classifiers) {
+        if (classifier.packageId !== null && !packageIds.has(classifier.packageId)) {
+            classifier.packageId = null;
+        }
+    }
+    const classifierIds = new Set(classifiers.map((classifier) => classifier.id));
+    return {
+        name: asString(source.name),
+        packages,
+        classifiers,
+        relations: normalizeRelations(source.relations, classifierIds)
+    };
+}

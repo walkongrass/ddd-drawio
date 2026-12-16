@@ -1,0 +1,277 @@
+import {
+    LIMITS,
+    RELATION_ENDPOINTS,
+    RELATION_KINDS,
+    isRelationKind,
+    type Classifier,
+    type ClassifierKind,
+    type ClassRelation,
+    type Model,
+    type RelationKind
+} from "./types";
+
+export type IssueSeverity = "error";
+
+export interface ValidationIssue {
+    severity: IssueSeverity;
+    /** Stable machine code (English, dotted), e.g. "relation.duplicate". */
+    code: string;
+    /** Indexed path into the model, e.g. "classifiers[0].name". */
+    path: string;
+    /** Kind of the object to locate in the UI, when the issue can be attached to one. */
+    ownerKind?: "model" | "package" | "classifier" | "relation";
+    /** Id of the owning object when the issue can be attached to one. */
+    ownerId?: string;
+    /** Human-readable message (zh-CN; UI may localize by `code`). */
+    message: string;
+}
+
+export interface ValidationSummary {
+    errors: ValidationIssue[];
+    warnings: ValidationIssue[];
+}
+
+/** Short Chinese names of the six relation kinds (used in messages). */
+export const RELATION_SHORT_ZH: Record<RelationKind, string> = {
+    INHERITANCE: "继承",
+    REALIZATION: "实现",
+    ASSOCIATION: "关联",
+    AGGREGATION: "聚合",
+    COMPOSITION: "组合",
+    DEPENDENCY: "依赖"
+};
+
+/** Code-point length (matches how the UI maxlength counts CJK / emoji). */
+export function charLength(value: string): number {
+    return Array.from(value).length;
+}
+
+export function classifierDisplayName(classifier: Pick<Classifier, "name" | "kind"> | null | undefined): string {
+    if (!classifier) {
+        return "";
+    }
+    const trimmed = (classifier.name ?? "").trim();
+    if (trimmed !== "") {
+        return trimmed;
+    }
+    return classifier.kind === "interface" ? "未命名接口" : "未命名类";
+}
+
+export function packageDisplayName(pkg: { name: string } | null | undefined): string {
+    const trimmed = (pkg?.name ?? "").trim();
+    return trimmed !== "" ? trimmed : "未命名包";
+}
+
+/**
+ * Endpoint-kind rule check (spec §1.6). Returns the zh-CN rejection reason
+ * when the pair is not allowed for `kind`, or null when allowed.
+ */
+export function relationEndpointError(kind: RelationKind, fromKind: ClassifierKind, toKind: ClassifierKind): string | null {
+    const rule = RELATION_ENDPOINTS[kind];
+    if (rule.from.includes(fromKind) && rule.to.includes(toKind)) {
+        return null;
+    }
+    switch (kind) {
+        case "INHERITANCE":
+            return "「继承」只能从类指向类";
+        case "REALIZATION":
+            return "「实现」只能从类指向接口";
+        case "AGGREGATION":
+        case "COMPOSITION":
+            return "「聚合/组合」只能从类指向类";
+        default:
+            return "关系类型与两端的节点类型不匹配";
+    }
+}
+
+/** All relation kinds allowed between a source kind and a target kind, in canonical order. */
+export function allowedRelationKinds(fromKind: ClassifierKind, toKind: ClassifierKind): RelationKind[] {
+    return RELATION_KINDS.filter((kind) => relationEndpointError(kind, fromKind, toKind) === null);
+}
+
+/**
+ * Whether a relation of `kind` may link `from` → `to` (drag-linking and form
+ * validation use the same rule: endpoints must exist, must differ, and the
+ * endpoint kinds must be allowed for the kind).
+ */
+export function canLink(
+    kind: RelationKind,
+    from: Pick<Classifier, "id" | "kind"> | null | undefined,
+    to: Pick<Classifier, "id" | "kind"> | null | undefined
+): boolean {
+    if (!from || !to || from.id === to.id) {
+        return false;
+    }
+    return relationEndpointError(kind, from.kind, to.kind) === null;
+}
+
+/** Finds an existing relation with the same kind and direction, optionally ignoring one id. */
+export function findDuplicateRelation(
+    model: Model,
+    kind: RelationKind,
+    fromId: string,
+    toId: string,
+    ignoreId?: string
+): ClassRelation | undefined {
+    return model.relations.find(
+        (relation) =>
+            relation.id !== ignoreId &&
+            relation.kind === kind &&
+            relation.fromId === fromId &&
+            relation.toId === toId
+    );
+}
+
+/** zh-CN rejection reason for a duplicate relation (spec §1.6). */
+export function duplicateRelationMessage(model: Model, kind: RelationKind, fromId: string, toId: string): string {
+    const from = model.classifiers.find((classifier) => classifier.id === fromId);
+    const to = model.classifiers.find((classifier) => classifier.id === toId);
+    const fromName = classifierDisplayName(from) || "?";
+    const toName = classifierDisplayName(to) || "?";
+    return `已存在相同的「${RELATION_SHORT_ZH[kind]}」关系（${fromName} → ${toName}）`;
+}
+
+/**
+ * Validates a model against product spec v1.0 §1 / §6.1. Errors block export.
+ * Pure and deterministic: errors come back in a fixed order — model name,
+ * packages, classifiers, empty model, relations.
+ */
+export function validateModel(model: Model): ValidationIssue[] {
+    const errors: ValidationIssue[] = [];
+    const error = (code: string, path: string, message: string, ownerKind?: ValidationIssue["ownerKind"], ownerId?: string): void => {
+        const issue: ValidationIssue = { severity: "error", code, path, message };
+        if (ownerKind !== undefined) {
+            issue.ownerKind = ownerKind;
+        }
+        if (ownerId !== undefined) {
+            issue.ownerId = ownerId;
+        }
+        errors.push(issue);
+    };
+
+    // ---- Model name ----
+    const modelName = model.name ?? "";
+    if (modelName.trim() === "") {
+        error("model.name.required", "name", "模型名称不能为空", "model");
+    } else if (charLength(modelName.trim()) > LIMITS.modelName) {
+        error("model.name.tooLong", "name", `模型名称不能超过 ${LIMITS.modelName} 个字符`, "model");
+    }
+
+    // ---- Packages ----
+    const packageById = new Map(model.packages.map((pkg) => [pkg.id, pkg]));
+    model.packages.forEach((pkg, index) => {
+        const path = `packages[${index}]`;
+        if ((pkg.name ?? "").trim() === "") {
+            error("package.name.required", `${path}.name`, "包名称不能为空", "package", pkg.id);
+        } else if (charLength(pkg.name.trim()) > LIMITS.packageName) {
+            error("package.name.tooLong", `${path}.name`, `包名称不能超过 ${LIMITS.packageName} 个字符`, "package", pkg.id);
+        }
+        if (pkg.parentId !== null) {
+            const parent = packageById.get(pkg.parentId);
+            if (!parent) {
+                error("package.parent.invalid", `${path}.parentId`, "包的上级包不存在", "package", pkg.id);
+            } else {
+                // Walk up from this package's parent: reaching this package means a cycle.
+                const guard = new Set<string>();
+                let cursorId: string | null = pkg.parentId;
+                let isDescendant = false;
+                while (cursorId !== null && !guard.has(cursorId)) {
+                    if (cursorId === pkg.id) {
+                        isDescendant = true;
+                        break;
+                    }
+                    guard.add(cursorId);
+                    cursorId = packageById.get(cursorId)?.parentId ?? null;
+                }
+                if (isDescendant) {
+                    error("package.parent.cycle", `${path}.parentId`, "包的上级不能是它自己或它的子包", "package", pkg.id);
+                }
+            }
+        }
+    });
+
+    // ---- Classifiers ----
+    const classifierById = new Map(model.classifiers.map((classifier) => [classifier.id, classifier]));
+    model.classifiers.forEach((classifier, index) => {
+        const path = `classifiers[${index}]`;
+        const kindLabel = classifier.kind === "interface" ? "接口" : "类";
+        if ((classifier.name ?? "").trim() === "") {
+            error("classifier.name.required", `${path}.name`, `${kindLabel}名称不能为空`, "classifier", classifier.id);
+        } else if (charLength(classifier.name.trim()) > LIMITS.classifierName) {
+            error(
+                "classifier.name.tooLong",
+                `${path}.name`,
+                `${kindLabel}名称不能超过 ${LIMITS.classifierName} 个字符`,
+                "classifier",
+                classifier.id
+            );
+        }
+        if (classifier.packageId !== null && !packageById.has(classifier.packageId)) {
+            error("classifier.package.invalid", `${path}.packageId`, "所属包不存在", "classifier", classifier.id);
+        }
+    });
+
+    // ---- Empty model ----
+    if (model.packages.length === 0 && model.classifiers.length === 0) {
+        error("model.empty", "model", "模型为空：至少添加 1 个类、接口或包", "model");
+    }
+
+    // ---- Relations ----
+    const seenRelationKeys = new Map<string, ClassRelation>();
+    model.relations.forEach((relation, index) => {
+        const path = `relations[${index}]`;
+        const from = classifierById.get(relation.fromId);
+        const to = classifierById.get(relation.toId);
+        if (!from || !to || relation.fromId === relation.toId) {
+            error("relation.invalid", path, "存在无效的关系", "relation", relation.id);
+            return;
+        }
+        if (!isRelationKind(relation.kind)) {
+            error("relation.kind.invalid", `${path}.kind`, "关系类型无效", "relation", relation.id);
+            return;
+        }
+        const endpointError = relationEndpointError(relation.kind, from.kind, to.kind);
+        if (endpointError !== null) {
+            error("relation.endpointType", `${path}.kind`, endpointError, "relation", relation.id);
+        }
+        const key = `${relation.kind}\u0000${relation.fromId}\u0000${relation.toId}`;
+        if (seenRelationKeys.has(key)) {
+            error(
+                "relation.duplicate",
+                path,
+                duplicateRelationMessage(model, relation.kind, relation.fromId, relation.toId),
+                "relation",
+                relation.id
+            );
+        } else {
+            seenRelationKeys.set(key, relation);
+        }
+        if (charLength(relation.label ?? "") > LIMITS.label) {
+            error("relation.label.tooLong", `${path}.label`, `关系标签不能超过 ${LIMITS.label} 个字符`, "relation", relation.id);
+        }
+        if (charLength(relation.fromMultiplicity ?? "") > LIMITS.multiplicity || charLength(relation.toMultiplicity ?? "") > LIMITS.multiplicity) {
+            error(
+                "relation.multiplicity.tooLong",
+                `${path}.fromMultiplicity`,
+                `多重度不能超过 ${LIMITS.multiplicity} 个字符`,
+                "relation",
+                relation.id
+            );
+        }
+    });
+
+    return errors;
+}
+
+export function summarizeIssues(issues: ValidationIssue[]): ValidationSummary {
+    return { errors: issues.filter((issue) => issue.severity === "error"), warnings: [] };
+}
+
+export function canExport(model: Model): boolean {
+    return validateModel(model).length === 0;
+}
+
+export function firstErrorMessage(model: Model): string {
+    const issues = validateModel(model);
+    return issues.length > 0 ? issues[0].message : "";
+}

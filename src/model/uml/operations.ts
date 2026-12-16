@@ -1,0 +1,583 @@
+import { collectIds, collectMemberIds, createId } from "./ids";
+import { singleLineText } from "./parseMember";
+import {
+    DEFAULT_RELATION_KIND,
+    LIMITS,
+    type Classifier,
+    type ClassifierKind,
+    type ClassRelation,
+    type MemberLine,
+    type Model,
+    type PackageNode,
+    type RelationKind
+} from "./types";
+import {
+    allowedRelationKinds,
+    classifierDisplayName,
+    duplicateRelationMessage,
+    findDuplicateRelation,
+    relationEndpointError
+} from "./validate";
+
+/** Selection in the modeling panel. */
+export type Selection =
+    | { type: "package"; id: string }
+    | { type: "classifier"; id: string }
+    | { type: "relation"; id: string };
+
+export type MemberField = "attributes" | "methods";
+
+// ---- Finders ----
+
+export function findPackage(model: Model, id: string | null | undefined): PackageNode | undefined {
+    return id == null ? undefined : model.packages.find((pkg) => pkg.id === id);
+}
+
+export function findClassifier(model: Model, id: string | null | undefined): Classifier | undefined {
+    return id == null ? undefined : model.classifiers.find((classifier) => classifier.id === id);
+}
+
+export function findRelation(model: Model, id: string | null | undefined): ClassRelation | undefined {
+    return id == null ? undefined : model.relations.find((relation) => relation.id === id);
+}
+
+// ---- Tree helpers ----
+
+/** Direct child packages of `parentId` (null = top level) in `packages` array order. */
+export function childPackages(model: Model, parentId: string | null): PackageNode[] {
+    return model.packages.filter((pkg) => pkg.parentId === parentId);
+}
+
+/** All descendant package ids of `id`, including `id` itself. */
+export function packageDescendants(model: Model, id: string): Set<string> {
+    const result = new Set<string>([id]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const pkg of model.packages) {
+            if (pkg.parentId !== null && result.has(pkg.parentId) && !result.has(pkg.id)) {
+                result.add(pkg.id);
+                changed = true;
+            }
+        }
+    }
+    return result;
+}
+
+/** Pre-order walk: each package, then its child packages in array order. */
+export function packagesInPreorder(model: Model, parentId: string | null = null): PackageNode[] {
+    const out: PackageNode[] = [];
+    for (const pkg of childPackages(model, parentId)) {
+        out.push(pkg);
+        out.push(...packagesInPreorder(model, pkg.id));
+    }
+    return out;
+}
+
+/** Depth of a package in the tree (top-level = 0). */
+export function packageDepth(model: Model, id: string | null): number {
+    let depth = 0;
+    let cursor = findPackage(model, id);
+    const guard = new Set<string>();
+    while (cursor && cursor.parentId !== null && !guard.has(cursor.id)) {
+        guard.add(cursor.id);
+        depth += 1;
+        cursor = findPackage(model, cursor.parentId);
+    }
+    return depth;
+}
+
+/**
+ * Package options for "上级包" / "所属包" dropdowns, listed in indented tree
+ * order. When `excludeId` is given, that package and all its descendants are
+ * omitted (so a package can never be moved inside itself).
+ */
+export function listPackageOptions(model: Model, excludeId?: string | null): { id: string; name: string; depth: number }[] {
+    const excluded = excludeId ? packageDescendants(model, excludeId) : new Set<string>();
+    const options: { id: string; name: string; depth: number }[] = [];
+    const walk = (parentId: string | null, depth: number): void => {
+        for (const pkg of childPackages(model, parentId)) {
+            if (excluded.has(pkg.id)) {
+                continue;
+            }
+            options.push({ id: pkg.id, name: pkg.name, depth });
+            walk(pkg.id, depth + 1);
+        }
+    };
+    walk(null, 0);
+    return options;
+}
+
+/** Direct classifiers of a package (null = root-level) in `classifiers` array order. */
+export function classifiersInPackage(model: Model, packageId: string | null): Classifier[] {
+    return model.classifiers.filter((classifier) => classifier.packageId === packageId);
+}
+
+export function unassignedClassifiers(model: Model): Classifier[] {
+    return classifiersInPackage(model, null);
+}
+
+/** Relations touching a classifier (as source or target). */
+export function relatedRelations(model: Model, classifierId: string): ClassRelation[] {
+    return model.relations.filter((relation) => relation.fromId === classifierId || relation.toId === classifierId);
+}
+
+export interface PackageStats {
+    /** Descendant packages (excluding the package itself). */
+    packages: number;
+    classes: number;
+    interfaces: number;
+    /** Relations that would be removed because at least one end is inside the package. */
+    relations: number;
+}
+
+/** Counts everything inside a package (including all descendants) for the delete dialog / stats line. */
+export function packageStats(model: Model, id: string): PackageStats {
+    const ids = packageDescendants(model, id);
+    let packages = 0;
+    let classes = 0;
+    let interfaces = 0;
+    const classifierIds = new Set<string>();
+    for (const pkg of model.packages) {
+        if (pkg.id !== id && ids.has(pkg.id)) {
+            packages += 1;
+        }
+    }
+    for (const classifier of model.classifiers) {
+        if (classifier.packageId !== null && ids.has(classifier.packageId)) {
+            classifierIds.add(classifier.id);
+            if (classifier.kind === "interface") {
+                interfaces += 1;
+            } else {
+                classes += 1;
+            }
+        }
+    }
+    let relations = 0;
+    for (const relation of model.relations) {
+        if (classifierIds.has(relation.fromId) || classifierIds.has(relation.toId)) {
+            relations += 1;
+        }
+    }
+    return { packages, classes, interfaces, relations };
+}
+
+/** Count of relations attached to a classifier (for the delete dialog). */
+export function classifierDeleteImpact(model: Model, id: string): { relations: number } {
+    return { relations: relatedRelations(model, id).length };
+}
+
+/**
+ * The "current package" for the ＋ 类 / ＋ 接口 buttons (spec §2.2): the
+ * selected package; or the owning package of a selected classifier; otherwise
+ * null (root level).
+ */
+export function contextPackageId(model: Model, selection: Selection | null): string | null {
+    if (!selection) {
+        return null;
+    }
+    if (selection.type === "package") {
+        return findPackage(model, selection.id) ? selection.id : null;
+    }
+    if (selection.type === "classifier") {
+        return findClassifier(model, selection.id)?.packageId ?? null;
+    }
+    return null;
+}
+
+// ---- Packages ----
+
+/** Creates a package (appended to `packages`; sibling order = array order). */
+export function addPackage(model: Model, parentId: string | null = null, name = "新包", id?: string): PackageNode | null {
+    if (parentId !== null && !findPackage(model, parentId)) {
+        return null;
+    }
+    const pkg: PackageNode = {
+        id: id ?? createId("pkg", collectIds(model)),
+        parentId,
+        name
+    };
+    model.packages.push(pkg);
+    return pkg;
+}
+
+/**
+ * Moves a package under `newParentId` (null = top level). Returns false when
+ * the package or target is missing, or when the target is the package itself
+ * or one of its descendants.
+ */
+export function movePackage(model: Model, id: string, newParentId: string | null): boolean {
+    const pkg = findPackage(model, id);
+    if (!pkg) {
+        return false;
+    }
+    if (newParentId !== null) {
+        if (!findPackage(model, newParentId)) {
+            return false;
+        }
+        if (packageDescendants(model, id).has(newParentId)) {
+            return false;
+        }
+    }
+    pkg.parentId = newParentId;
+    return true;
+}
+
+export interface DeletePackageResult {
+    packages: number;
+    classifiers: number;
+    relations: number;
+}
+
+/**
+ * Cascades a package delete: the package and all descendant packages, the
+ * classifiers inside them, and every relation touching those classifiers.
+ */
+export function deletePackage(model: Model, id: string): DeletePackageResult | null {
+    if (!findPackage(model, id)) {
+        return null;
+    }
+    const ids = packageDescendants(model, id);
+    const removedPackageCount = [...ids].filter((pkgId) => model.packages.some((pkg) => pkg.id === pkgId)).length;
+    const removedClassifierIds = new Set<string>();
+    for (const classifier of model.classifiers) {
+        if (classifier.packageId !== null && ids.has(classifier.packageId)) {
+            removedClassifierIds.add(classifier.id);
+        }
+    }
+    const beforeRelations = model.relations.length;
+    model.relations = model.relations.filter(
+        (relation) => !removedClassifierIds.has(relation.fromId) && !removedClassifierIds.has(relation.toId)
+    );
+    model.classifiers = model.classifiers.filter((classifier) => !removedClassifierIds.has(classifier.id));
+    model.packages = model.packages.filter((pkg) => !ids.has(pkg.id));
+    return {
+        packages: removedPackageCount,
+        classifiers: removedClassifierIds.size,
+        relations: beforeRelations - model.relations.length
+    };
+}
+
+// ---- Classifiers ----
+
+/** Creates a class or interface (appended to `classifiers`). */
+export function addClassifier(
+    model: Model,
+    kind: ClassifierKind,
+    packageId: string | null = null,
+    name?: string,
+    id?: string
+): Classifier | null {
+    if (packageId !== null && !findPackage(model, packageId)) {
+        return null;
+    }
+    const classifier: Classifier = {
+        id: id ?? createId("n", collectIds(model)),
+        kind,
+        packageId,
+        name: name ?? (kind === "interface" ? "新接口" : "新类"),
+        abstract: false,
+        attributes: [],
+        methods: []
+    };
+    model.classifiers.push(classifier);
+    return classifier;
+}
+
+/** Truncates to `max` Unicode code points. */
+export function truncateCodePoints(value: string, max: number): string {
+    const chars = Array.from(value);
+    return chars.length > max ? chars.slice(0, max).join("") : value;
+}
+
+/**
+ * Duplicates a classifier: name = original (or "未命名") + " 副本" truncated
+ * to 40 code points; members are copied with fresh ids; the copy is inserted
+ * right after the original and relations are not copied.
+ */
+export function duplicateClassifier(model: Model, id: string, newId?: string): Classifier | null {
+    const index = model.classifiers.findIndex((classifier) => classifier.id === id);
+    if (index < 0) {
+        return null;
+    }
+    const original = model.classifiers[index];
+    const base = original.name.trim() || "未命名";
+    const copy: Classifier = {
+        id: newId ?? createId("n", collectIds(model)),
+        kind: original.kind,
+        packageId: original.packageId,
+        name: truncateCodePoints(`${base} 副本`, LIMITS.classifierName),
+        abstract: original.kind === "class" ? original.abstract : false,
+        attributes: [],
+        methods: []
+    };
+    const taken = collectIds(model);
+    taken.add(copy.id);
+    const cloneLines = (lines: MemberLine[]): MemberLine[] =>
+        lines.map((line) => {
+            const lineId = createId("m", taken);
+            taken.add(lineId);
+            return { id: lineId, text: line.text };
+        });
+    copy.attributes = cloneLines(original.attributes);
+    copy.methods = cloneLines(original.methods);
+    model.classifiers.splice(index + 1, 0, copy);
+    return copy;
+}
+
+/** Moves a classifier into another package (null = root level). */
+export function moveClassifier(model: Model, id: string, packageId: string | null): boolean {
+    const classifier = findClassifier(model, id);
+    if (!classifier) {
+        return false;
+    }
+    if (packageId !== null && !findPackage(model, packageId)) {
+        return false;
+    }
+    classifier.packageId = packageId;
+    return true;
+}
+
+/** Deletes a classifier and every relation touching it; returns the removed relation count. */
+export function deleteClassifier(model: Model, id: string): number | null {
+    const index = model.classifiers.findIndex((classifier) => classifier.id === id);
+    if (index < 0) {
+        return null;
+    }
+    const beforeRelations = model.relations.length;
+    model.relations = model.relations.filter((relation) => relation.fromId !== id && relation.toId !== id);
+    model.classifiers.splice(index, 1);
+    return beforeRelations - model.relations.length;
+}
+
+// ---- Relations ----
+
+export type RelationResult = { ok: true; relation: ClassRelation } | { ok: false; reason: string };
+
+export interface NewRelationInput {
+    kind?: RelationKind;
+    fromId: string;
+    toId: string;
+    label?: string;
+    fromMultiplicity?: string;
+    toMultiplicity?: string;
+}
+
+/** Creates a relation after applying the spec §1.6 rules; nothing changes on failure. */
+export function addRelation(model: Model, input: NewRelationInput, id?: string): RelationResult {
+    const from = findClassifier(model, input.fromId);
+    const to = findClassifier(model, input.toId);
+    if (!from || !to) {
+        return { ok: false, reason: "起点或终点不存在" };
+    }
+    if (from.id === to.id) {
+        return { ok: false, reason: "不能连到自身" };
+    }
+    const kind = input.kind ?? DEFAULT_RELATION_KIND;
+    const endpointError = relationEndpointError(kind, from.kind, to.kind);
+    if (endpointError !== null) {
+        return { ok: false, reason: endpointError };
+    }
+    if (findDuplicateRelation(model, kind, from.id, to.id)) {
+        return { ok: false, reason: duplicateRelationMessage(model, kind, from.id, to.id) };
+    }
+    const relation: ClassRelation = {
+        id: id ?? createId("e", collectIds(model)),
+        kind,
+        fromId: from.id,
+        toId: to.id,
+        label: input.label ?? "",
+        fromMultiplicity: input.fromMultiplicity ?? "",
+        toMultiplicity: input.toMultiplicity ?? ""
+    };
+    model.relations.push(relation);
+    return { ok: true, relation };
+}
+
+export type RelationUpdatePatch = Partial<Pick<ClassRelation, "kind" | "fromId" | "toId" | "label" | "fromMultiplicity" | "toMultiplicity">>;
+
+export interface RelationUpdateAutoSwitch {
+    from: RelationKind;
+    to: RelationKind;
+}
+
+export type RelationUpdateResult =
+    | { ok: true; relation: ClassRelation; autoSwitched?: RelationUpdateAutoSwitch }
+    | { ok: false; reason: string };
+
+/**
+ * Updates a relation (kind / endpoints / label / multiplicities).
+ *
+ * Changing an endpoint re-validates against the spec §1.6 rules:
+ * - same node at both ends → rejected ("关系的起点和终点不能是同一个节点");
+ * - current kind no longer allowed for the new endpoint kinds → auto-switches to
+ *   ASSOCIATION (or the first allowed kind), reported via `autoSwitched`;
+ * - no allowed kind at all → rejected ("这两个节点之间没有可用的关系类型");
+ * - duplicate (same kind + same direction) → rejected, original value restored.
+ * On any rejection the relation is left untouched.
+ */
+export function updateRelation(model: Model, id: string, patch: RelationUpdatePatch): RelationUpdateResult {
+    const relation = findRelation(model, id);
+    if (!relation) {
+        return { ok: false, reason: "关系不存在" };
+    }
+    const next: ClassRelation = { ...relation, ...patch };
+    const from = findClassifier(model, next.fromId);
+    const to = findClassifier(model, next.toId);
+    if (!from || !to) {
+        return { ok: false, reason: "起点或终点不存在" };
+    }
+    if (next.fromId === next.toId) {
+        return { ok: false, reason: "关系的起点和终点不能是同一个节点" };
+    }
+    const endpointsChanged = next.fromId !== relation.fromId || next.toId !== relation.toId;
+    let autoSwitched: RelationUpdateAutoSwitch | undefined;
+    if (endpointsChanged) {
+        const allowed = allowedRelationKinds(from.kind, to.kind);
+        if (allowed.length === 0) {
+            return { ok: false, reason: "这两个节点之间没有可用的关系类型" };
+        }
+        if (!allowed.includes(next.kind)) {
+            if (patch.kind !== undefined) {
+                // Caller explicitly asked for this kind together with new endpoints.
+                return { ok: false, reason: relationEndpointError(next.kind, from.kind, to.kind) ?? "关系类型与两端的节点类型不匹配" };
+            }
+            const fallback: RelationKind = allowed.includes("ASSOCIATION") ? "ASSOCIATION" : allowed[0];
+            autoSwitched = { from: relation.kind, to: fallback };
+            next.kind = fallback;
+        }
+    } else {
+        const endpointError = relationEndpointError(next.kind, from.kind, to.kind);
+        if (endpointError !== null) {
+            return { ok: false, reason: endpointError };
+        }
+    }
+    if (findDuplicateRelation(model, next.kind, next.fromId, next.toId, id)) {
+        return { ok: false, reason: duplicateRelationMessage(model, next.kind, next.fromId, next.toId) };
+    }
+    relation.kind = next.kind;
+    relation.fromId = next.fromId;
+    relation.toId = next.toId;
+    relation.label = next.label;
+    relation.fromMultiplicity = next.fromMultiplicity;
+    relation.toMultiplicity = next.toMultiplicity;
+    return autoSwitched ? { ok: true, relation, autoSwitched } : { ok: true, relation };
+}
+
+export function deleteRelation(model: Model, id: string): boolean {
+    const index = model.relations.findIndex((relation) => relation.id === id);
+    if (index < 0) {
+        return false;
+    }
+    model.relations.splice(index, 1);
+    return true;
+}
+
+// ---- Member lines ----
+
+/** Splits a free-text input into trimmed non-empty member lines (batch entry / paste). */
+export function splitMemberLines(text: string): string[] {
+    return String(text ?? "")
+        .split(/\r\n|\r|\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+}
+
+function memberList(classifier: Classifier, field: MemberField): MemberLine[] {
+    return classifier[field];
+}
+
+/**
+ * Appends lines to a classifier's attribute / method list (batch entry:
+ * trims each line, ignores empty lines, gives every line a fresh id).
+ * Returns the newly added lines.
+ */
+export function addMemberLines(model: Model, classifierId: string, field: MemberField, texts: string[]): { classifier: Classifier | null; added: MemberLine[] } {
+    const classifier = findClassifier(model, classifierId);
+    if (!classifier) {
+        return { classifier: null, added: [] };
+    }
+    const list = memberList(classifier, field);
+    const taken = collectMemberIds(classifier);
+    const added: MemberLine[] = [];
+    for (const raw of texts) {
+        const text = singleLineText(raw).trim();
+        if (text === "") {
+            continue;
+        }
+        const id = createId("m", taken);
+        taken.add(id);
+        const line: MemberLine = { id, text };
+        list.push(line);
+        added.push(line);
+    }
+    return { classifier, added };
+}
+
+/**
+ * Inserts a new line (default empty — inline Enter) after `afterId`; when
+ * `afterId` is null or not found the line is appended at the end. Returns the
+ * new line.
+ */
+export function insertMemberLine(model: Model, classifierId: string, field: MemberField, afterId: string | null, text = ""): MemberLine | null {
+    const classifier = findClassifier(model, classifierId);
+    if (!classifier) {
+        return null;
+    }
+    const list = memberList(classifier, field);
+    const index = afterId === null ? -1 : list.findIndex((line) => line.id === afterId);
+    const line: MemberLine = { id: createId("m", collectMemberIds(classifier)), text: singleLineText(text) };
+    if (index < 0) {
+        list.push(line);
+    } else {
+        list.splice(index + 1, 0, line);
+    }
+    return line;
+}
+
+/** Inline edit: updates the text of one line (single-line normalized). */
+export function updateMemberLine(model: Model, classifierId: string, field: MemberField, lineId: string, text: string): boolean {
+    const classifier = findClassifier(model, classifierId);
+    const line = classifier ? memberList(classifier, field).find((item) => item.id === lineId) : undefined;
+    if (!line) {
+        return false;
+    }
+    line.text = singleLineText(text);
+    return true;
+}
+
+export function deleteMemberLine(model: Model, classifierId: string, field: MemberField, lineId: string): boolean {
+    const classifier = findClassifier(model, classifierId);
+    if (!classifier) {
+        return false;
+    }
+    const list = memberList(classifier, field);
+    const index = list.findIndex((line) => line.id === lineId);
+    if (index < 0) {
+        return false;
+    }
+    list.splice(index, 1);
+    return true;
+}
+
+/** Moves a line up (delta = -1) or down (delta = +1) by one position; false at boundaries. */
+export function moveMemberLine(model: Model, classifierId: string, field: MemberField, lineId: string, delta: -1 | 1): boolean {
+    const classifier = findClassifier(model, classifierId);
+    if (!classifier) {
+        return false;
+    }
+    const list = memberList(classifier, field);
+    const index = list.findIndex((line) => line.id === lineId);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= list.length) {
+        return false;
+    }
+    const [line] = list.splice(index, 1);
+    list.splice(target, 0, line);
+    return true;
+}
+
+/** Human-readable name for a classifier (used in confirm dialogs / chips). */
+export function classifierLabel(classifier: Classifier | null | undefined): string {
+    return classifierDisplayName(classifier) || "?";
+}
