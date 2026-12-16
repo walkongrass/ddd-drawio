@@ -260,6 +260,86 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(layout.height).toBe(386);
     });
 
+    it("full-scene frozen frame (v1.3 node drag): other nodes and package frames stay at the drag-start snapshot", () => {
+        const base = computeClassLayout(onePkgThree(), "zh");
+        const frozen: FrozenLayoutFrame = {
+            roots: { p: { x: 28, y: 28, w: 184, h: 284 } },
+            boxes: {},
+            packages: { p: { x: 28, y: 28, w: 184, h: 284 } },
+            nodes: {
+                a: { x: 44, y: 62, w: 152, h: 58 },
+                c: { x: 44, y: 238, w: 152, h: 58 }
+            },
+            shift: { x: 0, y: 0 },
+            minWidth: base.width,
+            minHeight: base.height
+        };
+        // Drag b inside the same package: package frame stays 184×284, a and c do not re-center / compact.
+        const inside = computeClassLayout(onePkgThree(), "zh", {
+            frozen,
+            nodeOverrides: { b: { packageId: "p", x: 16, y: 100 } }
+        });
+        expect(inside.pkgBoxes.p).toMatchObject({ x: 28, y: 28, w: 184, h: 284 });
+        expect(inside.boxes.a).toMatchObject({ x: 44, y: 62 });
+        expect(inside.boxes.c).toMatchObject({ x: 44, y: 238 });
+        expect(inside.boxes.b).toMatchObject({ x: 44, y: 128, w: 152, h: 58 });
+        expect(inside.shift).toEqual({ x: 0, y: 0 });
+        expect([inside.width, inside.height]).toEqual([380, 340]);
+
+        // Drag b out to a negative world position: a / c / package stay frozen, the page grows only downward.
+        const out = computeClassLayout(onePkgThree(), "zh", {
+            frozen,
+            nodeOverrides: { b: { packageId: null, x: -60, y: 300 } }
+        });
+        expect(out.boxes.b).toMatchObject({ x: -60, y: 300, w: 152, h: 58 });
+        expect(out.boxes.a).toMatchObject({ x: 44, y: 62 });
+        expect(out.boxes.c).toMatchObject({ x: 44, y: 238 });
+        expect(out.pkgBoxes.p).toMatchObject({ x: 28, y: 28, w: 184, h: 284 });
+        expect(out.shift).toEqual({ x: 0, y: 0 });
+        expect([out.width, out.height]).toEqual([380, 386]);
+    });
+
+    it("full-scene frozen frame freezes nested package frames and their auto nodes too", () => {
+        const model: Model = {
+            name: "nested",
+            packages: [
+                { id: "parent", parentId: null, name: "父" },
+                { id: "child", parentId: "parent", name: "子" }
+            ],
+            classifiers: [cls("x", "X", "child"), cls("y", "Y", "child")],
+            relations: []
+        };
+        const base = computeClassLayout(model, "zh");
+        const sh = base.shift;
+        const worldPkg = (id: string) => {
+            const b = base.pkgBoxes[id];
+            return { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
+        };
+        const worldNode = (id: string) => {
+            const b = base.boxes[id];
+            return { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
+        };
+        const frozen: FrozenLayoutFrame = {
+            roots: { parent: worldPkg("parent") },
+            boxes: {},
+            packages: { parent: worldPkg("parent"), child: worldPkg("child") },
+            nodes: { y: worldNode("y") },
+            shift: { ...sh },
+            minWidth: base.width,
+            minHeight: base.height
+        };
+        const layout = computeClassLayout(model, "zh", {
+            frozen,
+            nodeOverrides: { x: { packageId: "child", x: 16, y: 120 } }
+        });
+        // Child frame and the auto sibling y keep their drag-start snapshot while x moves to (16, 120).
+        expect(layout.pkgBoxes.child).toMatchObject({ w: base.pkgBoxes.child.w, h: base.pkgBoxes.child.h });
+        expect(layout.boxes.y.x).toBe(base.boxes.y.x);
+        expect(layout.boxes.y.y).toBe(base.boxes.y.y);
+        expect(layout.boxes.x.x).toBe(base.pkgBoxes.child.x + 16);
+        expect(layout.boxes.x.y).toBe(base.pkgBoxes.child.y + 120);
+    });
+
     it("locks the seventh golden fixture geometry (in-package manual node + root negative x/y)", () => {
         const layout = computeClassLayout(nodeOverridesModel(), "zh");
         // Root manual node at world (-60,-40) drives dx=88, dy=68; its page cell is non-negative.

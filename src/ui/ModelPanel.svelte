@@ -20,12 +20,13 @@
         duplicateClassifier,
         moveClassifier,
         packageStats,
+        setClassifierLayoutOverride,
         setPackageLayoutOverride,
         type RelationResult,
         type Selection
     } from "@/model/uml/operations";
     import { createSampleModel } from "@/model/uml/sample";
-    import { createEmptyModel, type PackageLayoutOverride } from "@/model/uml/types";
+    import { createEmptyModel, type ClassifierLayoutOverride, type PackageLayoutOverride } from "@/model/uml/types";
     import type { ValidationIssue } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
@@ -82,7 +83,9 @@
     );
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
-    const hasManualLayout = $derived(Object.keys(model.layout?.packages ?? {}).length > 0);
+    const hasManualLayout = $derived(
+        Object.keys(model.layout?.packages ?? {}).length > 0 || Object.keys(model.layout?.classifiers ?? {}).length > 0
+    );
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
     const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
@@ -516,8 +519,12 @@
         );
     }
 
-    /** Node body drag release: commit a classifier move via the single packageId field (same as the form dropdown). */
-    function onMoveClassifier(id: string, targetPackageId: string | null): void {
+    /**
+     * Node body drop (spec v1.3 §2.9): commit effective package ownership + manual position in ONE
+     * store update. `position` is relative to the target package frame, or world coordinates
+     * (before page normalization) when the node is dropped outside every package.
+     */
+    function onDropClassifier(id: string, targetPackageId: string | null, position: ClassifierLayoutOverride): void {
         const node = model.classifiers.find((item) => item.id === id);
         if (!node) {
             return;
@@ -529,17 +536,16 @@
             return pkg ? packageTreeName(pkg) : t("unnamedPackage");
         };
         selection = { type: "classifier", id };
-        if (targetPackageId === current) {
-            showToast(current !== null ? tf("toastNodeSamePkg", { name, pkg: pkgLabel(current) }) : t("toastNodeStillUnassigned"));
-            return;
-        }
         store.update((m) => {
             moveClassifier(m, id, targetPackageId);
+            setClassifierLayoutOverride(m, id, position);
         });
-        if (targetPackageId === null) {
+        if (targetPackageId !== null && targetPackageId !== current) {
+            showToast(tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) }));
+        } else if (targetPackageId === null && current !== null) {
             showToast(tf("toastNodeMovedOut", { name }));
         } else {
-            showToast(tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) }));
+            showToast(tf("toastNodeMoved", { name }));
         }
     }
 
@@ -798,7 +804,7 @@
                             interactive={!confirmState && !helpOpen && !exportState}
                             onSelect={setSelection}
                             onLink={onLink}
-                            onMoveClassifier={onMoveClassifier}
+                            onDropClassifier={onDropClassifier}
                             onCommitPackageLayout={onCommitPackageLayout}
                             onToast={showToast}
                         />

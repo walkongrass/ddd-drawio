@@ -7,15 +7,17 @@
         computeClassLayout,
         fitText,
         isDashedRelation,
+        type Box,
         type EdgeGeometry,
         type FrozenLayoutFrame,
         type FrozenRootSnapshot,
+        type NodeLayoutOverride,
         type NodeMetrics
     } from "@/model/drawio/classLayout";
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
-    import type { Classifier, Model, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
+    import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
     import { packageTreeName } from "./display";
     import { localizeReason } from "./reasonI18n";
@@ -27,7 +29,7 @@
         interactive,
         onSelect,
         onLink,
-        onMoveClassifier,
+        onDropClassifier,
         onCommitPackageLayout,
         onToast,
         zoom = 1
@@ -37,7 +39,8 @@
         interactive: boolean;
         onSelect: (selection: Selection | null) => void;
         onLink: (fromId: string, toId: string) => void;
-        onMoveClassifier: (id: string, packageId: string | null) => void;
+        /** Node body drop (v1.3): effective package ownership + manual position (relative to the target package frame, or world coords when unassigned). */
+        onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride) => void;
         onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
         onToast: (message: string) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
@@ -64,10 +67,15 @@
         x0: number;
         y0: number;
         active: boolean;
+        /** Drag-start node box in page coordinates. */
         startBox: { x: number; y: number; w: number; h: number } | null;
-        gx: number;
-        gy: number;
+        /** Drag-start node top-left in world coordinates (page − shift). */
+        startWorld: { x: number; y: number } | null;
         targetPkgId: string | null;
+        /** Transient override for the drag preview: effective packageId + position (relative to target frame, or world when null). */
+        pending: NodeLayoutOverride | null;
+        /** Full-scene frozen frame captured when the drag becomes active (v1.3 §2.9 / §5.7). */
+        frozen: FrozenLayoutFrame | null;
     }
     interface PendingGeometry {
         x: number;
@@ -107,14 +115,22 @@
     type DragState = LinkDragState | NodeMoveDragState | PkgMoveDragState | PkgResizeDragState;
     let drag = $state<DragState | null>(null);
 
-    /** Drag previews feed transient overrides (and a frozen root frame) to the shared layout engine. */
+    /** Drag previews feed transient overrides (and a frozen frame) to the shared layout engine. */
     const layout = $derived.by(() => {
         const lang = currentExportLang();
-        if (drag && (drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.active && drag.pending) {
-            return computeClassLayout(model, lang, {
-                overrides: { [drag.pkgId]: drag.pending },
-                frozen: drag.frozen ?? undefined
-            });
+        if (drag && drag.active) {
+            if ((drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.pending) {
+                return computeClassLayout(model, lang, {
+                    overrides: { [drag.pkgId]: drag.pending },
+                    frozen: drag.frozen ?? undefined
+                });
+            }
+            if (drag.kind === "node-move" && drag.pending) {
+                return computeClassLayout(model, lang, {
+                    frozen: drag.frozen ?? undefined,
+                    nodeOverrides: { [drag.sourceId]: drag.pending }
+                });
+            }
         }
         return computeClassLayout(model, lang);
     });
@@ -207,12 +223,14 @@
         return best;
     }
 
-    function moveChip(targetPkgId: string | null, currentPkgId: string | null): { text: string; kind: "in" | "out" | "same" } {
+    type MoveChipKind = "in" | "inside" | "out" | "free";
+
+    function moveChip(targetPkgId: string | null, currentPkgId: string | null): { text: string; kind: MoveChipKind } {
         if (targetPkgId === currentPkgId) {
             if (currentPkgId !== null) {
-                return { text: tf("moveChipSamePkg", { pkg: pkgDisplayName(currentPkgId) }), kind: "same" };
+                return { text: tf("moveChipInsidePkg", { pkg: pkgDisplayName(currentPkgId) }), kind: "inside" };
             }
-            return { text: t("moveChipSameNone"), kind: "same" };
+            return { text: t("moveChipFreeOutside"), kind: "free" };
         }
         if (targetPkgId !== null) {
             return { text: tf("moveChipInto", { pkg: pkgDisplayName(targetPkgId) }), kind: "in" };
@@ -220,19 +238,24 @@
         return { text: t("moveChipOut"), kind: "out" };
     }
 
-    function ghostChip(state: NodeMoveDragState): { text: string; kind: "in" | "out" | "same"; x: number; y: number; w: number; h: number; bg: string } {
+    /** Drop-point chip anchored to the dragged node's live top-right corner (spec v1.3 §2.9). */
+    function dragChip(state: NodeMoveDragState): { text: string; kind: MoveChipKind; x: number; y: number; w: number; h: number; bg: string } {
         const current = classifierOf(state.sourceId)?.packageId ?? null;
         const base = moveChip(state.targetPkgId, current);
         const w = Math.round(estTextWidth(base.text, 11.5)) + 18;
         const h = 22;
-        const boxW = state.startBox?.w ?? 0;
-        let cx = state.gx + boxW + 10;
-        let cy = state.gy + 4;
+        const box = layout.boxes[state.sourceId];
+        const bx = box?.x ?? 0;
+        const by = box?.y ?? 0;
+        const bw = box?.w ?? state.startBox?.w ?? 0;
+        let cx = bx + bw + 10;
+        let cy = by + 4;
         if (cx + w > layout.width - 4) {
-            cx = Math.max(4, state.gx - w - 10);
+            cx = Math.max(4, bx - w - 10);
         }
+        cx = Math.max(4, cx);
         cy = Math.max(4, Math.min(cy, layout.height - h - 4));
-        const bg = base.kind === "same" ? "#475569" : base.kind === "out" ? "#b45309" : "#2563eb";
+        const bg = base.kind === "out" ? "#b45309" : base.kind === "free" ? "#475569" : "#2563eb";
         return { ...base, x: cx, y: cy, w, h, bg };
     }
 
@@ -292,6 +315,86 @@
             }
         }
         return { roots, boxes, shift: { x: sh.x, y: sh.y }, minWidth: layout.width, minHeight: layout.height };
+    }
+
+    /**
+     * Drag-start full-scene frozen frame for a node drag (spec v1.3 §2.9 / §5.7): every package frame
+     * (root + nested) and every other node keep their drag-start world boxes; only the dragged node moves.
+     */
+    function makeNodeFrozenFrame(sourceId: string): FrozenLayoutFrame {
+        const sh = layout.shift;
+        const roots: Record<string, FrozenRootSnapshot> = {};
+        const packages: Record<string, FrozenRootSnapshot> = {};
+        for (const p of model.packages) {
+            const b = layout.pkgBoxes[p.id];
+            if (!b) {
+                continue;
+            }
+            const snap = { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
+            packages[p.id] = snap;
+            if (p.parentId === null) {
+                roots[p.id] = snap;
+            }
+        }
+        const nodes: Record<string, Box> = {};
+        for (const c of model.classifiers) {
+            if (c.id === sourceId) {
+                continue;
+            }
+            const b = layout.boxes[c.id];
+            if (b) {
+                nodes[c.id] = { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
+            }
+        }
+        return {
+            roots,
+            boxes: {},
+            packages,
+            nodes,
+            shift: { x: sh.x, y: sh.y },
+            minWidth: layout.width,
+            minHeight: layout.height
+        };
+    }
+
+    /** Transient drop target + override for the pointer position, computed against the frozen snapshot. */
+    function computeNodePending(state: NodeMoveDragState, clientX: number, clientY: number): NodeLayoutOverride | null {
+        if (!state.startBox || !state.startWorld || !state.frozen) {
+            return null;
+        }
+        const scale = zoom > 0 ? zoom : 1;
+        const topLeftWorld = {
+            x: state.startWorld.x + (clientX - state.x0) / scale,
+            y: state.startWorld.y + (clientY - state.y0) / scale
+        };
+        const view = clientToView(clientX, clientY);
+        const target = pkgAtPoint(view);
+        state.targetPkgId = target;
+        const w = state.startBox.w;
+        const h = state.startBox.h;
+        if (target !== null) {
+            const tb = state.frozen.packages?.[target];
+            if (tb) {
+                const padTop = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
+                const minX = CLASS_GEOM.PKG_PAD;
+                const maxX = Math.max(minX, tb.w - CLASS_GEOM.PKG_PAD - w);
+                const minY = padTop;
+                const maxY = Math.max(minY, tb.h - CLASS_GEOM.PKG_PAD - h);
+                const relX = Math.max(minX, Math.min(maxX, Math.round(topLeftWorld.x - tb.x)));
+                const relY = Math.max(minY, Math.min(maxY, Math.round(topLeftWorld.y - tb.y)));
+                return { packageId: target, x: relX, y: relY };
+            }
+        }
+        const cl = (v: number): number => Math.max(-100000, Math.min(100000, Math.round(v)));
+        return { packageId: null, x: cl(topLeftWorld.x), y: cl(topLeftWorld.y) };
+    }
+
+    /** Model as it will look after the drop; used only to compute the committed normalization shift for scroll compensation. */
+    function modelWithNodeDrop(state: NodeMoveDragState, pending: NodeLayoutOverride): Model {
+        const classifiers = model.classifiers.map((c) => (c.id === state.sourceId ? { ...c, packageId: pending.packageId } : c));
+        const classifiersLayout = { ...(model.layout?.classifiers ?? {}), [state.sourceId]: { x: pending.x, y: pending.y } };
+        const nextLayout: ModelLayout = { ...(model.layout ?? {}), classifiers: classifiersLayout };
+        return { ...model, classifiers, layout: nextLayout };
     }
 
     function computeMovePending(state: PkgMoveDragState, dx: number, dy: number): PendingGeometry {
@@ -515,7 +618,7 @@
                 // Right-edge ＋ handle → relation link drag.
                 drag = { kind: "link", sourceId, x0: event.clientX, y0: event.clientY, active: false, gx: 0, gy: 0, hoverId: null, hoverOk: false };
             } else {
-                // Node body → change package membership drag.
+                // Node body → free positioning + package ownership drag (spec v1.3 §2.9).
                 const box = layout.boxes[sourceId];
                 drag = {
                     kind: "node-move",
@@ -524,9 +627,10 @@
                     y0: event.clientY,
                     active: false,
                     startBox: box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null,
-                    gx: 0,
-                    gy: 0,
-                    targetPkgId: null
+                    startWorld: box ? { x: box.x - layout.shift.x, y: box.y - layout.shift.y } : null,
+                    targetPkgId: classifierOf(sourceId)?.packageId ?? null,
+                    pending: null,
+                    frozen: null
                 };
             }
             window.addEventListener("pointermove", onDragMove);
@@ -603,20 +707,17 @@
         }
         const scale = zoom > 0 ? zoom : 1;
         if (drag.kind === "node-move") {
-            // node-move: the dashed outline follows the pointer delta (÷ zoom); the drop target is a geometric hit.
+            // node-move (v1.3): the node itself follows the pointer 1:1 (÷ zoom) with a frozen scene;
+            // the drop target is the innermost package under the pointer (geometric hit).
             if (!drag.active) {
                 if (dist < 5) {
                     return;
                 }
+                drag.frozen = makeNodeFrozenFrame(drag.sourceId);
                 drag.active = true;
+                enterDragView();
             }
-            if (!drag.startBox) {
-                return;
-            }
-            drag.gx = Math.max(0, Math.round(drag.startBox.x + (event.clientX - drag.x0) / scale));
-            drag.gy = Math.max(0, Math.round(drag.startBox.y + (event.clientY - drag.y0) / scale));
-            const view = clientToView(event.clientX, event.clientY);
-            drag.targetPkgId = pkgAtPoint(view);
+            drag.pending = computeNodePending(drag, event.clientX, event.clientY);
             return;
         }
         if (drag.kind === "pkg-move") {
@@ -676,11 +777,29 @@
             return;
         }
         if (state.kind === "node-move") {
-            if (!state.startBox) {
+            // Recompute the final target / override from the release event, then commit membership + position once.
+            const pending = computeNodePending(state, event.clientX, event.clientY) ?? state.pending;
+            if (!pending) {
+                leaveDragView();
                 return;
             }
-            const view = clientToView(event.clientX, event.clientY);
-            onMoveClassifier(state.sourceId, pkgAtPoint(view));
+            const frozenShift = state.frozen?.shift ?? state.startWorld ?? { x: 0, y: 0 };
+            const nextShift = computeClassLayout(modelWithNodeDrop(state, pending), currentExportLang()).shift;
+            const extraLeft = (nextShift.x - frozenShift.x) * zoom;
+            const extraTop = (nextShift.y - frozenShift.y) * zoom;
+            const view = leaveDragView(extraLeft, extraTop);
+            onDropClassifier(state.sourceId, pending.packageId, { x: pending.x, y: pending.y });
+            // Clamp to the new (possibly wider) page once the committed layout has rendered.
+            if (view && (extraLeft !== 0 || extraTop !== 0)) {
+                const targetLeft = view.left + extraLeft;
+                const targetTop = view.top + extraTop;
+                void tick().then(() => {
+                    if (view.scroller.isConnected) {
+                        view.scroller.scrollLeft = targetLeft;
+                        view.scroller.scrollTop = targetTop;
+                    }
+                });
+            }
             return;
         }
         const targetId = nodeUnderPoint(event.clientX, event.clientY);
@@ -1016,21 +1135,9 @@
         </g>
     {/if}
 
-    {#if drag && drag.kind === "node-move" && drag.active && drag.startBox}
-        {@const chip = ghostChip(drag)}
-        <g class="uml-node-ghost" data-testid="node-ghost" data-kind={chip.kind} pointer-events="none">
-            <rect
-                data-role="ghost-outline"
-                x={drag.gx}
-                y={drag.gy}
-                width={drag.startBox.w}
-                height={drag.startBox.h}
-                rx="3"
-                fill="rgba(37, 99, 235, 0.08)"
-                stroke={UML_COLORS.accent}
-                stroke-width="1.6"
-                stroke-dasharray="6 4"
-            />
+    {#if drag && drag.kind === "node-move" && drag.active && drag.pending}
+        {@const chip = dragChip(drag)}
+        <g class="uml-node-chip" data-testid="node-chip" data-kind={chip.kind} pointer-events="none">
             <rect data-role="chip-bg" x={f1(chip.x)} y={f1(chip.y)} width={chip.w} height={chip.h} rx="6" fill={chip.bg} />
             <text
                 data-role="chip-text"

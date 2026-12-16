@@ -85,6 +85,14 @@ export interface FrozenLayoutFrame {
     /** Page size at drag start; the page never shrinks during the drag. */
     minWidth: number;
     minHeight: number;
+    /**
+     * v1.3 node drag: every package frame (root + nested) at drag start in world coordinates.
+     * When both `packages` and `nodes` are present the whole scene is frozen: only ids in
+     * `nodeOverrides` move, edges / labels / annotations still recompute from the final boxes.
+     */
+    packages?: Record<string, FrozenRootSnapshot>;
+    /** v1.3 node drag: every classifier box at drag start in world coordinates (ids in nodeOverrides are skipped). */
+    nodes?: Record<string, Box>;
 }
 
 export interface ClassLayoutOptions {
@@ -864,6 +872,54 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         const xy = classifierOverride(classifier.id) as { x: number; y: number };
         const cl = (v: number): number => Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(v)));
         boxes[classifier.id] = { x: cl(xy.x), y: cl(xy.y), w: metrics.w, h: metrics.h };
+    }
+    // v1.3 full-scene frozen frame (node drag): every package frame and non-dragged node stays at its
+    // drag-start world position; the dragged node is placed from its transient override against the
+    // frozen target package frame. Edges / labels / annotations below recompute from these boxes.
+    if (frozen && frozen.packages && frozen.nodes) {
+        for (const pkg of model.packages) {
+            const snap = frozen.packages[pkg.id];
+            const box = pkgBoxes[pkg.id];
+            if (snap && box) {
+                box.x = snap.x;
+                box.y = snap.y;
+                box.w = snap.w;
+                box.h = snap.h;
+            }
+        }
+        for (const classifier of model.classifiers) {
+            if (transientNodes[classifier.id] !== undefined) {
+                continue;
+            }
+            const snap = frozen.nodes[classifier.id];
+            if (snap) {
+                boxes[classifier.id] = { x: snap.x, y: snap.y, w: snap.w, h: snap.h };
+            }
+        }
+        const padTop = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
+        const clampWorld = (v: number): number => Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(v)));
+        for (const classifier of model.classifiers) {
+            const live = transientNodes[classifier.id];
+            if (live === undefined) {
+                continue;
+            }
+            const metrics = mmap.get(classifier.id) as NodeMetrics;
+            if (!metrics) {
+                continue;
+            }
+            const targetBox = live.packageId !== null ? pkgBoxes[live.packageId] : undefined;
+            if (targetBox) {
+                const minX = CLASS_GEOM.PKG_PAD;
+                const maxX = Math.max(minX, targetBox.w - CLASS_GEOM.PKG_PAD - metrics.w);
+                const minY = padTop;
+                const maxY = Math.max(minY, targetBox.h - CLASS_GEOM.PKG_PAD - metrics.h);
+                const relX = Math.max(minX, Math.min(maxX, live.x));
+                const relY = Math.max(minY, Math.min(maxY, live.y));
+                boxes[classifier.id] = { x: Math.round(targetBox.x + relX), y: Math.round(targetBox.y + relY), w: metrics.w, h: metrics.h };
+            } else {
+                boxes[classifier.id] = { x: clampWorld(live.x), y: clampWorld(live.y), w: metrics.w, h: metrics.h };
+            }
+        }
     }
 
     // Package draw order: pre-order (parents before children).
