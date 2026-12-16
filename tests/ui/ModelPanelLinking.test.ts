@@ -13,6 +13,15 @@ function nodeEl(container: HTMLElement, id: string): Element {
     return el;
 }
 
+/** The always-visible right-edge ＋ handle: dragging from it links (node bodies move packages). */
+function dotEl(container: HTMLElement, id: string): Element {
+    const el = container.querySelector(`.uml-diagram [data-node="${id}"] .uml-lnk-dot`);
+    if (!el) {
+        throw new Error(`link handle for ${id} not found`);
+    }
+    return el;
+}
+
 let elementFromPointSpy: ReturnType<typeof vi.spyOn> | null = null;
 
 function mockElementFromPoint(target: Element | null): void {
@@ -48,7 +57,7 @@ afterEach(() => {
 describe("preview drag linking (AC-10)", () => {
     it("drags from one node to another: ghost line, valid highlight, then creates an ASSOCIATION", async () => {
         const { container, store } = await mountPanel({ model: sample() });
-        const source = nodeEl(container, "n-card");
+        const source = dotEl(container, "n-card");
         const target = nodeEl(container, "n-order");
         setElementFromPoint(target);
         await fireEvent.pointerDown(source, { button: 0, clientX: 100, clientY: 100 });
@@ -75,7 +84,7 @@ describe("preview drag linking (AC-10)", () => {
 
     it("highlights a duplicate target red, refuses to create, and explains why", async () => {
         const { container, store } = await mountPanel({ model: sample() });
-        const source = nodeEl(container, "n-order");
+        const source = dotEl(container, "n-order");
         const target = nodeEl(container, "n-order-item");
         setElementFromPoint(target);
         // First drag creates ASSOCIATION order → order-item (sample only has COMPOSITION on this pair).
@@ -98,7 +107,7 @@ describe("preview drag linking (AC-10)", () => {
     it("dropping on blank space shows the hint toast and creates nothing", async () => {
         const { container, store } = await mountPanel({ model: sample() });
         setElementFromPoint(null);
-        await fireEvent.pointerDown(nodeEl(container, "n-card"), { button: 0, clientX: 10, clientY: 10 });
+        await fireEvent.pointerDown(dotEl(container, "n-card"), { button: 0, clientX: 10, clientY: 10 });
         await fireEvent.pointerMove(window, { clientX: 60, clientY: 60 });
         expect(queryByTestId(container, "link-ghost")).not.toBeNull();
         await fireEvent.pointerUp(window, { clientX: 60, clientY: 60 });
@@ -108,11 +117,12 @@ describe("preview drag linking (AC-10)", () => {
 
     it("hovering or dropping on the source itself highlights it red and does nothing else", async () => {
         const { container, store } = await mountPanel({ model: sample() });
-        const source = nodeEl(container, "n-card");
-        setElementFromPoint(source);
-        await fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
+        const sourceNode = nodeEl(container, "n-card");
+        const sourceHandle = dotEl(container, "n-card");
+        setElementFromPoint(sourceNode);
+        await fireEvent.pointerDown(sourceHandle, { button: 0, clientX: 10, clientY: 10 });
         await fireEvent.pointerMove(window, { clientX: 60, clientY: 60 });
-        expect(source.classList.contains("lnk-bad")).toBe(true);
+        expect(sourceNode.classList.contains("lnk-bad")).toBe(true);
         await fireEvent.pointerUp(window, { clientX: 60, clientY: 60 });
         expect(store.getState().file.model.relations).toHaveLength(5);
         expect(byTestId(container, "toast").textContent).toBe("");
@@ -145,7 +155,7 @@ describe("preview drag linking (AC-10)", () => {
         const { container } = await mountPanel({ model: sample() });
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         expect(queryByTestId(container, "help-dialog")).not.toBeNull();
-        const source = nodeEl(container, "n-card");
+        const source = dotEl(container, "n-card");
         setElementFromPoint(nodeEl(container, "n-order"));
         await fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });
         await fireEvent.pointerMove(window, { clientX: 80, clientY: 80 });

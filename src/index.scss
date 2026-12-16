@@ -659,16 +659,22 @@
 }
 
 .uml-diagram .uml-node {
-    cursor: pointer;
+    cursor: grab;
+}
+
+.uml-diagram .uml-node:active {
+    cursor: grabbing;
 }
 
 .uml-diagram .uml-node .uml-lnk-dot {
-    opacity: 0;
-    pointer-events: none;
+    opacity: 0.62;
+    pointer-events: all;
+    cursor: crosshair;
     transition: opacity 0.12s;
 }
 
-.uml-diagram .uml-node:hover .uml-lnk-dot {
+.uml-diagram .uml-node:hover .uml-lnk-dot,
+.uml-diagram .uml-node.is-selected .uml-lnk-dot {
     opacity: 1;
 }
 
@@ -701,6 +707,17 @@
 
 .uml-diagram .uml-pkg-frame.is-selected .uml-pkg-tab {
     filter: drop-shadow(0 0 2px rgba(37, 99, 235, 0.6));
+}
+
+.uml-diagram .uml-pkg-frame.drop-ok .uml-pkg-box {
+    stroke: #2563eb;
+    stroke-width: 2.4;
+    stroke-dasharray: 6 4;
+    fill: rgba(37, 99, 235, 0.09);
+}
+
+.uml-diagram .uml-pkg-frame.drop-ok .uml-pkg-tab {
+    filter: drop-shadow(0 0 2px rgba(37, 99, 235, 0.75));
 }
 
 .uml-diagram .uml-pkg-box {
@@ -743,7 +760,8 @@
     fill: #475569;
 }
 
-.uml-diagram .uml-ghost {
+.uml-diagram .uml-ghost,
+.uml-diagram .uml-node-ghost {
     pointer-events: none;
 }
 

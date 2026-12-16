@@ -234,7 +234,7 @@ describe("canvas zoom toolbar (AC-39, AC-41)", () => {
         if (typeof document.elementFromPoint !== "function") {
             Object.defineProperty(document, "elementFromPoint", { value: () => null, configurable: true, writable: true });
         }
-        const source = container.querySelector('.uml-diagram [data-node="n-card"]') as Element;
+        const source = container.querySelector('.uml-diagram [data-node="n-card"] .uml-lnk-dot') as Element;
 
         // 150%
         await clickId(container, "uml-zoom-in");

@@ -10,10 +10,12 @@
         type EdgeGeometry,
         type NodeMetrics
     } from "@/model/drawio/classLayout";
-    import { findClassifier, type Selection } from "@/model/uml/operations";
+    import { estTextWidth } from "@/model/drawio/textMetrics";
+    import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
-    import type { Model, RelationKind } from "@/model/uml/types";
+    import type { Classifier, Model, RelationKind } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
+    import { packageTreeName } from "./display";
     import { localizeReason } from "./reasonI18n";
     import { clientToViewPoint } from "./zoom";
 
@@ -23,6 +25,7 @@
         interactive,
         onSelect,
         onLink,
+        onMoveClassifier,
         onToast,
         zoom = 1
     }: {
@@ -31,6 +34,7 @@
         interactive: boolean;
         onSelect: (selection: Selection | null) => void;
         onLink: (fromId: string, toId: string) => void;
+        onMoveClassifier: (id: string, packageId: string | null) => void;
         onToast: (message: string) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
         zoom?: number;
@@ -40,7 +44,8 @@
     const layout = $derived(computeClassLayout(model, currentExportLang()));
     let svgEl: SVGSVGElement | undefined = $state();
 
-    interface DragState {
+    interface LinkDragState {
+        kind: "link";
         sourceId: string;
         x0: number;
         y0: number;
@@ -50,6 +55,18 @@
         hoverId: string | null;
         hoverOk: boolean;
     }
+    interface NodeMoveDragState {
+        kind: "node-move";
+        sourceId: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        startBox: { x: number; y: number; w: number; h: number } | null;
+        gx: number;
+        gy: number;
+        targetPkgId: string | null;
+    }
+    type DragState = LinkDragState | NodeMoveDragState;
     let drag = $state<DragState | null>(null);
 
     function f1(n: number): string {
@@ -93,27 +110,130 @@
         return hit ? hit.getAttribute("data-node") : null;
     }
 
+    // ---- Drag-to-move-a-node-into/out-of-a-package helpers (spec v1.2 §2.5) ----
+
+    function classifierOf(id: string): Classifier | undefined {
+        return model.classifiers.find((item) => item.id === id);
+    }
+
+    function pkgDisplayName(pid: string): string {
+        const pkg = findPackage(model, pid);
+        return pkg ? packageTreeName(pkg) : t("unnamedPackage");
+    }
+
+    function pkgDepth(pid: string): number {
+        let depth = 0;
+        let current = findPackage(model, pid);
+        let guard = 0;
+        while (current && current.parentId && guard < 50) {
+            depth += 1;
+            current = findPackage(model, current.parentId);
+            guard += 1;
+        }
+        return depth;
+    }
+
+    /** Geometric hit test: the innermost package whose frame contains the view point (or null = outside). */
+    function pkgAtPoint(pt: { x: number; y: number }): string | null {
+        let best: string | null = null;
+        let bestDepth = -1;
+        let bestArea = Infinity;
+        for (const pkg of model.packages) {
+            const box = layout.pkgBoxes[pkg.id];
+            if (!box) {
+                continue;
+            }
+            if (pt.x < box.x || pt.x > box.x + box.w || pt.y < box.y || pt.y > box.y + box.h) {
+                continue;
+            }
+            const depth = pkgDepth(pkg.id);
+            const area = box.w * box.h;
+            if (depth > bestDepth || (depth === bestDepth && area < bestArea)) {
+                best = pkg.id;
+                bestDepth = depth;
+                bestArea = area;
+            }
+        }
+        return best;
+    }
+
+    function moveChip(targetPkgId: string | null, currentPkgId: string | null): { text: string; kind: "in" | "out" | "same" } {
+        if (targetPkgId === currentPkgId) {
+            if (currentPkgId !== null) {
+                return { text: tf("moveChipSamePkg", { pkg: pkgDisplayName(currentPkgId) }), kind: "same" };
+            }
+            return { text: t("moveChipSameNone"), kind: "same" };
+        }
+        if (targetPkgId !== null) {
+            return { text: tf("moveChipInto", { pkg: pkgDisplayName(targetPkgId) }), kind: "in" };
+        }
+        return { text: t("moveChipOut"), kind: "out" };
+    }
+
+    function ghostChip(state: NodeMoveDragState): { text: string; kind: "in" | "out" | "same"; x: number; y: number; w: number; h: number; bg: string } {
+        const current = classifierOf(state.sourceId)?.packageId ?? null;
+        const base = moveChip(state.targetPkgId, current);
+        const w = Math.round(estTextWidth(base.text, 11.5)) + 18;
+        const h = 22;
+        const boxW = state.startBox?.w ?? 0;
+        let cx = state.gx + boxW + 10;
+        let cy = state.gy + 4;
+        if (cx + w > layout.width - 4) {
+            cx = Math.max(4, state.gx - w - 10);
+        }
+        cy = Math.max(4, Math.min(cy, layout.height - h - 4));
+        const bg = base.kind === "same" ? "#475569" : base.kind === "out" ? "#b45309" : "#2563eb";
+        return { ...base, x: cx, y: cy, w, h, bg };
+    }
+
+    function isDropTarget(pid: string): boolean {
+        if (!drag || drag.kind !== "node-move" || !drag.active) {
+            return false;
+        }
+        const current = classifierOf(drag.sourceId)?.packageId ?? null;
+        return drag.targetPkgId === pid && pid !== current;
+    }
+
     function onPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
         }
         const target = event.target as Element | null;
-        const nodeEl = target && typeof target.closest === "function" ? target.closest("[data-node]") : null;
+        const closest = (selector: string): Element | null =>
+            target && typeof target.closest === "function" ? target.closest(selector) : null;
+        const nodeEl = closest("[data-node]");
         if (nodeEl) {
             const sourceId = nodeEl.getAttribute("data-node") ?? "";
-            drag = { sourceId, x0: event.clientX, y0: event.clientY, active: false, gx: 0, gy: 0, hoverId: null, hoverOk: false };
+            if (closest(".uml-lnk-dot")) {
+                // Right-edge ＋ handle → relation link drag.
+                drag = { kind: "link", sourceId, x0: event.clientX, y0: event.clientY, active: false, gx: 0, gy: 0, hoverId: null, hoverOk: false };
+            } else {
+                // Node body → change package membership drag.
+                const box = layout.boxes[sourceId];
+                drag = {
+                    kind: "node-move",
+                    sourceId,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    startBox: box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null,
+                    gx: 0,
+                    gy: 0,
+                    targetPkgId: null
+                };
+            }
             window.addEventListener("pointermove", onDragMove);
             window.addEventListener("pointerup", onDragUp);
             window.addEventListener("pointercancel", onDragCancel);
             event.preventDefault();
             return;
         }
-        const edgeEl = target && typeof target.closest === "function" ? target.closest("[data-edge]") : null;
+        const edgeEl = closest("[data-edge]");
         if (edgeEl) {
             onSelect({ type: "relation", id: edgeEl.getAttribute("data-edge") ?? "" });
             return;
         }
-        const pkgEl = target && typeof target.closest === "function" ? target.closest("[data-pkg]") : null;
+        const pkgEl = closest("[data-pkg]");
         if (pkgEl) {
             onSelect({ type: "package", id: pkgEl.getAttribute("data-pkg") ?? "" });
             return;
@@ -131,24 +251,43 @@
         if (!drag) {
             return;
         }
+        const dist = Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0);
+        if (drag.kind === "link") {
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                drag.active = true;
+            }
+            const view = clientToView(event.clientX, event.clientY);
+            drag.gx = view.x;
+            drag.gy = view.y;
+            const hitId = nodeUnderPoint(event.clientX, event.clientY);
+            if (hitId) {
+                const check = hitId === drag.sourceId ? { ok: false } : checkLink(drag.sourceId, hitId);
+                drag.hoverId = hitId;
+                drag.hoverOk = check.ok;
+            } else {
+                drag.hoverId = null;
+                drag.hoverOk = false;
+            }
+            return;
+        }
+        // node-move: the dashed outline follows the pointer delta (÷ zoom); the drop target is a geometric hit.
         if (!drag.active) {
-            if (Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) < 5) {
+            if (dist < 5) {
                 return;
             }
             drag.active = true;
         }
-        const view = clientToView(event.clientX, event.clientY);
-        drag.gx = view.x;
-        drag.gy = view.y;
-        const hitId = nodeUnderPoint(event.clientX, event.clientY);
-        if (hitId) {
-            const check = hitId === drag.sourceId ? { ok: false } : checkLink(drag.sourceId, hitId);
-            drag.hoverId = hitId;
-            drag.hoverOk = check.ok;
-        } else {
-            drag.hoverId = null;
-            drag.hoverOk = false;
+        if (!drag.startBox) {
+            return;
         }
+        const scale = zoom > 0 ? zoom : 1;
+        drag.gx = Math.max(0, Math.round(drag.startBox.x + (event.clientX - drag.x0) / scale));
+        drag.gy = Math.max(0, Math.round(drag.startBox.y + (event.clientY - drag.y0) / scale));
+        const view = clientToView(event.clientX, event.clientY);
+        drag.targetPkgId = pkgAtPoint(view);
     }
 
     function onDragUp(event: PointerEvent): void {
@@ -160,6 +299,14 @@
         drag = null;
         if (!state.active) {
             onSelect({ type: "classifier", id: state.sourceId });
+            return;
+        }
+        if (state.kind === "node-move") {
+            if (!state.startBox) {
+                return;
+            }
+            const view = clientToView(event.clientX, event.clientY);
+            onMoveClassifier(state.sourceId, pkgAtPoint(view));
             return;
         }
         const targetId = nodeUnderPoint(event.clientX, event.clientY);
@@ -181,6 +328,12 @@
     function onDragCancel(): void {
         endDragListeners();
         drag = null;
+    }
+
+    function onWindowKeyDown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && drag) {
+            onDragCancel();
+        }
     }
 
     onDestroy(() => {
@@ -246,7 +399,7 @@
     }
 
     function ghostStroke(): string {
-        if (drag && drag.hoverId && drag.hoverId !== drag.sourceId && !drag.hoverOk) {
+        if (drag && drag.kind === "link" && drag.hoverId && drag.hoverId !== drag.sourceId && !drag.hoverOk) {
             return UML_COLORS.danger;
         }
         return UML_COLORS.accent;
@@ -262,7 +415,7 @@
         return selection?.type === "relation" && selection.id === id;
     }
     function nodeHighlight(id: string): "lnk-ok" | "lnk-bad" | null {
-        if (!drag || !drag.active || drag.hoverId !== id) {
+        if (!drag || drag.kind !== "link" || !drag.active || drag.hoverId !== id) {
             return null;
         }
         return drag.hoverOk ? "lnk-ok" : "lnk-bad";
@@ -285,7 +438,7 @@
     {#each layout.pkgOrder as pid (pid)}
         {@const pkgBox = layout.pkgBoxes[pid]}
         {#if pkgBox}
-            <g class="uml-pkg-frame" class:is-selected={isSelectedPkg(pid)} data-pkg={pid}>
+            <g class="uml-pkg-frame" class:is-selected={isSelectedPkg(pid)} class:drop-ok={isDropTarget(pid)} data-pkg={pid}>
                 <rect
                     class="uml-pkg-box"
                     x={pkgBox.x}
@@ -441,7 +594,7 @@
         {/if}
     {/each}
 
-    {#if drag?.active}
+    {#if drag && drag.kind === "link" && drag.active}
         {@const center = nodeCenter(drag.sourceId)}
         <g class="uml-ghost" pointer-events="none" data-testid="link-ghost">
             <line
@@ -457,4 +610,35 @@
             <circle cx={f1(drag.gx)} cy={f1(drag.gy)} r="4" fill={ghostStroke()} />
         </g>
     {/if}
+
+    {#if drag && drag.kind === "node-move" && drag.active && drag.startBox}
+        {@const chip = ghostChip(drag)}
+        <g class="uml-node-ghost" data-testid="node-ghost" data-kind={chip.kind} pointer-events="none">
+            <rect
+                data-role="ghost-outline"
+                x={drag.gx}
+                y={drag.gy}
+                width={drag.startBox.w}
+                height={drag.startBox.h}
+                rx="3"
+                fill="rgba(37, 99, 235, 0.08)"
+                stroke={UML_COLORS.accent}
+                stroke-width="1.6"
+                stroke-dasharray="6 4"
+            />
+            <rect data-role="chip-bg" x={f1(chip.x)} y={f1(chip.y)} width={chip.w} height={chip.h} rx="6" fill={chip.bg} />
+            <text
+                data-role="chip-text"
+                x={f1(chip.x + chip.w / 2)}
+                y={f1(chip.y + chip.h / 2 + 0.5)}
+                text-anchor="middle"
+                dominant-baseline="central"
+                font-size="11.5"
+                font-weight="600"
+                fill="#ffffff">{chip.text}</text
+            >
+        </g>
+    {/if}
 </svg>
+
+<svelte:window onkeydown={onWindowKeyDown} />

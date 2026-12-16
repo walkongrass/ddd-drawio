@@ -17,6 +17,7 @@
         deletePackage,
         deleteRelation,
         duplicateClassifier,
+        moveClassifier,
         packageStats,
         type RelationResult,
         type Selection
@@ -488,6 +489,33 @@
         selection = { type: "relation", id: relationId };
     }
 
+    /** Node body drag release: commit a classifier move via the single packageId field (same as the form dropdown). */
+    function onMoveClassifier(id: string, targetPackageId: string | null): void {
+        const node = model.classifiers.find((item) => item.id === id);
+        if (!node) {
+            return;
+        }
+        const current = node.packageId ?? null;
+        const name = classifierChipName(node);
+        const pkgLabel = (pid: string): string => {
+            const pkg = model.packages.find((item) => item.id === pid);
+            return pkg ? packageTreeName(pkg) : t("unnamedPackage");
+        };
+        selection = { type: "classifier", id };
+        if (targetPackageId === current) {
+            showToast(current !== null ? tf("toastNodeSamePkg", { name, pkg: pkgLabel(current) }) : t("toastNodeStillUnassigned"));
+            return;
+        }
+        store.update((m) => {
+            moveClassifier(m, id, targetPackageId);
+        });
+        if (targetPackageId === null) {
+            showToast(tf("toastNodeMovedOut", { name }));
+        } else {
+            showToast(tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) }));
+        }
+    }
+
     // ---- Export flow (spec v1.1 §6) ----
 
     function locateIssue(issue: ValidationIssue | null): void {
@@ -738,6 +766,7 @@
                             interactive={!confirmState && !helpOpen && !exportState}
                             onSelect={setSelection}
                             onLink={onLink}
+                            onMoveClassifier={onMoveClassifier}
                             onToast={showToast}
                         />
                     {/if}
