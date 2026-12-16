@@ -149,8 +149,7 @@
         }
         if (exportState) {
             event.preventDefault();
-            exportState = null;
-            exportError = "";
+            closeExportDialog();
             return;
         }
         if (helpOpen) {

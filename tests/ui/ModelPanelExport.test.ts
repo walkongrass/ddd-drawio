@@ -194,6 +194,35 @@ describe("Export save flow (AC-20, AC-24, AC-25)", () => {
         expect(byTestId(container, "toast").textContent).toContain("已导出 电商订单系统.drawio");
     });
 
+    it("ignores Esc while a save is in progress (busy guard), then closes normally", async () => {
+        const write = vi.fn(async (_data: Blob) => undefined);
+        let resolvePicker!: (handle: unknown) => void;
+        const picker = vi.fn(
+            (_options?: unknown) =>
+                new Promise((resolve) => {
+                    resolvePicker = resolve;
+                })
+        );
+        const { container } = await mountPanel({
+            model: sample(),
+            saveDeps: { isElectron: () => false, picker: picker as never, triggerDownload: vi.fn() }
+        });
+        await openExport(container);
+        await fireEvent.click(byTestId(container, "export-confirm"));
+        await waitFor(() => expect(picker).toHaveBeenCalledTimes(1));
+
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(queryByTestId(container, "export-dialog")).not.toBeNull();
+
+        resolvePicker({
+            createWritable: async () => ({ write, close: async () => undefined })
+        });
+        await waitFor(() => expect(queryByTestId(container, "export-dialog")).toBeNull());
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(await blobText(write.mock.calls[0][0])).toBe(GOLDEN_ZH);
+        expect(byTestId(container, "toast").textContent).toBe("已导出 电商订单系统.drawio（1 页 · 类图）");
+    });
+
     it("copies the full XML to the clipboard and reports success / failure", async () => {
         const writeText = vi.fn(async (_text: string) => undefined);
         Object.defineProperty(window.navigator, "clipboard", { value: { writeText }, configurable: true });
