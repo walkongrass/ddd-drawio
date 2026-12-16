@@ -1,2 +1,7 @@
 # .drawio files (golden fixtures) are compared byte-for-byte; never convert line endings.
 *.drawio -text
+# Text files shipped inside package.zip keep LF in every checkout so the zip hash
+# does not drift with core.autocrlf (the bundled README/LICENSE/i18n/json are packed as-is).
+*.md text eol=lf
+*.json text eol=lf
+LICENSE text eol=lf
