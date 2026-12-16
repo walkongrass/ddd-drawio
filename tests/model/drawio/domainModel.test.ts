@@ -293,11 +293,16 @@ describe("domain model — fallback rules (special model)", () => {
         );
         // The duplicate second reference is merged into the first edge.
         expect(cells.has("ref-ref-nonadj-2")).toBe(false);
-        // Reverse direction is a separate edge, no label → plain 引用.
+        // Reverse direction is a separate edge, no label → plain 引用. It is routed as an
+        // orthogonal detour on the opposite (left) side so lines and labels never overlap
+        // with the forward edge (M2 observation).
         const reverse = cells.get("ref-ref-rev");
         expect(reverse?.getAttribute("value")).toBe("引用");
         expect(reverse?.getAttribute("source")).toBe("agg-a-tail");
         expect(reverse?.getAttribute("target")).toBe("agg-a-rule");
+        expect(reverse?.getAttribute("style")).toBe(
+            "edgeStyle=orthogonalEdgeStyle;rounded=1;jettySize=16;html=1;endArrow=blockThin;endFill=1;dashed=1;dashPattern=5 4;strokeColor=#6c8ebf;strokeWidth=1.6;fontSize=10.5;fontColor=#2a5687;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=0;entryY=0.5;"
+        );
         // Self references are ignored defensively.
         expect(cells.has("ref-ref-risk-selfcontext")).toBe(false);
     });
@@ -319,6 +324,28 @@ describe("domain model — fallback rules (special model)", () => {
         const edge = map.get("ref-r13");
         expect(edge?.getAttribute("style")).toContain("edgeStyle=orthogonalEdgeStyle;");
         expect(edge?.getAttribute("style")).toContain("exitX=0;exitY=0.5;entryX=0;entryY=0.5;");
+    });
+
+    it("routes the reverse of a bidirectional reference pair on the opposite side (no overlapping lines/labels)", () => {
+        const custom = createEmptyModel("bidirectional");
+        custom.contexts = [{ id: "c1", name: "C1", type: "CORE" }];
+        custom.aggregates = [
+            { id: "a1", contextId: "c1", name: "A1", entities: [], valueObjects: [], events: [], repository: null, invariants: [] },
+            { id: "a2", contextId: "c1", name: "A2", entities: [], valueObjects: [], events: [], repository: null, invariants: [] }
+        ];
+        custom.aggregateReferences = [
+            { id: "r12", contextId: "c1", fromAggregateId: "a1", toAggregateId: "a2", label: "fwd" },
+            { id: "r21", contextId: "c1", fromAggregateId: "a2", toAggregateId: "a1", label: "rev" }
+        ];
+        const result = buildDomainModelPage(custom, { includeLegend: false, labels });
+        const xml = buildMxfile({ modified: "t", diagrams: [result] });
+        const map = cellMap(xml);
+        // Adjacent forward reference stays a straight edge.
+        expect(map.get("ref-r12")?.getAttribute("style")).toContain("edgeStyle=none;");
+        // Reverse takes the opposite-side orthogonal detour (default side right → left).
+        expect(map.get("ref-r21")?.getAttribute("style")).toContain("edgeStyle=orthogonalEdgeStyle;");
+        expect(map.get("ref-r21")?.getAttribute("style")).toContain("exitX=0;exitY=0.5;entryX=0;entryY=0.5;");
+        expect(validateDrawioXml(xml)).toEqual([]);
     });
 
     it("wraps and ellipsizes long event names to at most two lines", () => {

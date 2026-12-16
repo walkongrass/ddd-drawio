@@ -572,18 +572,37 @@ function layoutBand(
     }
     const position = new Map(aggregates.map((aggregate, index) => [aggregate.id, index]));
     const hasAnchoredService = anchoredServices.length > 0;
+    const defaultSide: "left" | "right" = hasAnchoredService && !anyEvents ? "left" : "right";
+    const refEntries = Array.from(refsByPair.values());
+    // When two aggregates reference each other, the first direction keeps the
+    // standard route (straight for neighbours, orthogonal detour otherwise) and
+    // the reverse direction is drawn as an orthogonal detour on the opposite
+    // side, so the two edges and their labels never overlap.
+    const unorderedKey = (a: string, b: string): string => (a <= b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+    const directionKeys = new Set(
+        refEntries.map((entry) => `${entry.first.fromAggregateId}\u0000${entry.first.toAggregateId}`)
+    );
+    const routedPairs = new Set<string>();
     const refEdges: RefEdgeLayout[] = [];
-    for (const { first, labels: refLabels } of refsByPair.values()) {
+    for (const { first, labels: refLabels } of refEntries) {
         const fromIndex = position.get(first.fromAggregateId) ?? 0;
         const toIndex = position.get(first.toAggregateId) ?? 0;
         const adjacent = Math.abs(fromIndex - toIndex) === 1;
-        const side: "left" | "right" = hasAnchoredService && !anyEvents ? "left" : "right";
+        const unordered = unorderedKey(first.fromAggregateId, first.toAggregateId);
+        const hasReverse = directionKeys.has(`${first.toAggregateId}\u0000${first.fromAggregateId}`);
+        let side: "left" | "right" = defaultSide;
+        let detourAdjacent = adjacent;
+        if (hasReverse && routedPairs.has(unordered)) {
+            side = defaultSide === "right" ? "left" : "right";
+            detourAdjacent = false;
+        }
+        routedPairs.add(unordered);
         refEdges.push({
             id: first.id,
             fromAggregateId: first.fromAggregateId,
             toAggregateId: first.toAggregateId,
             labels: refLabels,
-            adjacent,
+            adjacent: detourAdjacent,
             side
         });
     }

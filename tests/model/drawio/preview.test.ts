@@ -429,14 +429,58 @@ describe("renderDomainPreview", () => {
         // adjacent a→b and its reverse b→a
         expect(all).toContain("引用 · skuId");
         expect(all).toContain("引用");
-        // non-adjacent a→c and its reverse c→a use orthogonal paths
+        // The first direction of a bidirectional pair keeps its route (a→b straight, a→c
+        // orthogonal right); each reverse direction (b→a, c→a) takes an orthogonal detour on
+        // the opposite side, so lines and labels never overlap.
+        const dashedLines = Array.from(doc.querySelectorAll("line")).filter(
+            (line) => line.getAttribute("stroke-dasharray") === "5 4"
+        );
+        expect(dashedLines.length).toBe(1); // a→b straight
         const paths = Array.from(doc.querySelectorAll("path")).filter((path) => path.getAttribute("stroke-dasharray") === "5 4");
-        expect(paths.length).toBe(2);
+        expect(paths.length).toBe(3); // reverse b→a + forward a→c (right) + reverse c→a (left)
         for (const path of paths) {
             expect(path.getAttribute("d")).toMatch(/^M [\d.-]+,[\d.-]+ L [\d.-]+,[\d.-]+ L [\d.-]+,[\d.-]+ L [\d.-]+,[\d.-]+$/);
         }
         expect(all).toContain("引用 · tailId");
         expect(all).toContain("引用 · extra");
+    });
+
+    it("routes the reverse of a bidirectional pair on the opposite side (no overlapping lines or pills)", () => {
+        const model = createEmptyModel("m");
+        model.contexts = [{ id: "c", name: "上下文", type: "CORE" }];
+        model.aggregates = [
+            { id: "a", contextId: "c", name: "聚合A", entities: [], valueObjects: [], events: [], repository: null },
+            { id: "b", contextId: "c", name: "聚合B", entities: [], valueObjects: [], events: [], repository: null },
+            { id: "c", contextId: "c", name: "聚合C", entities: [], valueObjects: [], events: [], repository: null }
+        ];
+        model.aggregateReferences = [
+            { id: "r1", contextId: "c", fromAggregateId: "a", toAggregateId: "c", label: "fwd" },
+            { id: "r2", contextId: "c", fromAggregateId: "c", toAggregateId: "a", label: "rev" }
+        ];
+        const result = renderDomainPreview(model, "c", { labels: ZH })!;
+        const doc = parse(result.svg);
+        const paths = Array.from(doc.querySelectorAll("path")).filter((path) => path.getAttribute("stroke-dasharray") === "5 4");
+        expect(paths.length).toBe(2);
+        const outXs = paths.map((path) => {
+            const match = /^M ([\d.-]+),([\d.-]+) L ([\d.-]+),([\d.-]+) L (.+) L /.exec(path.getAttribute("d") ?? "");
+            expect(match).not.toBeNull();
+            return Number(match![3]);
+        });
+        // One detour leaves to the right of the cards, the other to the left.
+        const cardA = result.nodes.find((node) => node.key === "agg:a")!;
+        const rightX = Math.max(...outXs);
+        const leftX = Math.min(...outXs);
+        expect(rightX).toBeGreaterThan(cardA.x + cardA.w);
+        expect(leftX).toBeLessThan(cardA.x);
+        const all = texts(result.svg);
+        expect(all).toContain("引用 · fwd");
+        expect(all).toContain("引用 · rev");
+        // The two labels sit on different sides of the cards (distinct pill x centres).
+        const pillXs = Array.from(doc.querySelectorAll("text"))
+            .filter((node) => (node.textContent ?? "").startsWith("引用 · "))
+            .map((node) => Number(node.getAttribute("x")));
+        expect(pillXs).toHaveLength(2);
+        expect(Math.abs(pillXs[0] - pillXs[1])).toBeGreaterThan(cardA.w / 2);
     });
 
     it("merges multiple references on the same pair into stacked label pills", () => {
