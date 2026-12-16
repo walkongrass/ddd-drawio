@@ -1,7 +1,12 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { onMount, tick } from "svelte";
     import { isEnglish, t, tf } from "@/i18n";
     import { computeClassLayout } from "@/model/drawio/classLayout";
+    import {
+        checkExportGate,
+        exportClassDiagram,
+        type ClassExportResult
+    } from "@/model/drawio/classExport";
     import {
         addClassifier,
         addPackage,
@@ -18,11 +23,14 @@
     } from "@/model/uml/operations";
     import { createSampleModel } from "@/model/uml/sample";
     import { createEmptyModel } from "@/model/uml/types";
+    import type { ValidationIssue } from "@/model/uml/validate";
+    import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
     import ClassifierForm from "@/ui/ClassifierForm.svelte";
     import ClassPreview from "@/ui/ClassPreview.svelte";
     import ConfirmDialog from "@/ui/ConfirmDialog.svelte";
     import DiagramPlaceholder from "@/ui/DiagramPlaceholder.svelte";
+    import ExportDialog from "@/ui/ExportDialog.svelte";
     import HelpDialog from "@/ui/HelpDialog.svelte";
     import ModelInfoForm from "@/ui/ModelInfoForm.svelte";
     import ModelTree from "@/ui/ModelTree.svelte";
@@ -30,8 +38,20 @@
     import RelationForm from "@/ui/RelationForm.svelte";
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
+    import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
 
-    let { store }: { store: ModelStore; lang?: string } = $props();
+    let {
+        store,
+        saveDeps,
+        now
+    }: {
+        store: ModelStore;
+        lang?: string;
+        /** Test seams for the save channel (Electron anchor download / browser picker). */
+        saveDeps?: SaveDeps;
+        /** Injectable clock for the mxfile@modified timestamp (tests). */
+        now?: () => Date;
+    } = $props();
 
     let storeState = $derived($store);
     const model = $derived(storeState.file.model);
@@ -40,6 +60,9 @@
     let selection = $state<Selection | null>(null);
     let diagram = $state<"class" | "activity" | "sequence">("class");
     let confirmState = $state<{ title: string; lines: string[]; onConfirm: () => void } | null>(null);
+    let exportState = $state<ClassExportResult | null>(null);
+    let exportError = $state("");
+    let exportBusy = $state(false);
     let helpOpen = $state(false);
     let noticeDismissed = $state(false);
     let toastMsg = $state("");
@@ -122,6 +145,12 @@
         if (confirmState) {
             event.preventDefault();
             confirmState = null;
+            return;
+        }
+        if (exportState) {
+            event.preventDefault();
+            exportState = null;
+            exportError = "";
             return;
         }
         if (helpOpen) {
@@ -344,6 +373,104 @@
     function onSelectRelation(relationId: string): void {
         selection = { type: "relation", id: relationId };
     }
+
+    // ---- Export flow (spec v1.1 §6) ----
+
+    function locateIssue(issue: ValidationIssue | null): void {
+        if (!issue) {
+            return;
+        }
+        if (issue.ownerKind === "model") {
+            selection = null;
+            return;
+        }
+        if (!issue.ownerId) {
+            return;
+        }
+        if (issue.ownerKind === "package") {
+            selection = { type: "package", id: issue.ownerId };
+        } else if (issue.ownerKind === "classifier") {
+            selection = { type: "classifier", id: issue.ownerId };
+        } else if (issue.ownerKind === "relation") {
+            selection = { type: "relation", id: issue.ownerId };
+        }
+    }
+
+    function handleExportClick(): void {
+        const gate = checkExportGate(model);
+        if (!gate.ok && gate.first) {
+            locateIssue(gate.first);
+            showToast(tf("exportBlocked", { reason: localizeReason(gate.first.message, english) }));
+            return;
+        }
+        try {
+            const result = exportClassDiagram(model, {
+                lang: english ? "en" : "zh",
+                now: now ? now() : new Date()
+            });
+            exportState = result;
+            exportError = "";
+            exportBusy = false;
+        } catch (error) {
+            showToast(tf("exportFailed", { message: error instanceof Error ? error.message : String(error) }));
+        }
+    }
+
+    async function runExport(): Promise<void> {
+        const current = exportState;
+        if (!current || exportBusy) {
+            return;
+        }
+        exportBusy = true;
+        exportError = "";
+        const blob = new Blob([current.xml], { type: "application/xml;charset=utf-8" });
+        try {
+            const outcome = await saveBlobFile(
+                current.fileName,
+                blob,
+                { mimeType: "application/xml;charset=utf-8", extension: ".drawio", description: "Draw.io" },
+                saveDeps ?? {}
+            );
+            exportBusy = false;
+            if (outcome === "saved") {
+                exportState = null;
+                showToast(tf("exportSuccess", { file: current.fileName }), 3600);
+            }
+            // "cancelled" (browser picker): no error, no file, model unchanged, dialog stays open.
+        } catch (error) {
+            exportBusy = false;
+            exportError = tf("exportFailed", { message: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    async function copyExportXml(): Promise<void> {
+        if (!exportState) {
+            return;
+        }
+        const copied = await copyTextToClipboard(exportState.xml);
+        showToast(copied ? t("exportCopied") : t("exportCopyFailed"));
+    }
+
+    function closeExportDialog(): void {
+        if (exportBusy) {
+            return;
+        }
+        exportState = null;
+        exportError = "";
+    }
+
+    onMount(() => {
+        const unsubscribe = subscribeExportRequest(() => {
+            if (diagram !== "class") {
+                diagram = "class";
+            }
+            handleExportClick();
+        });
+        if (consumeExportRequest()) {
+            handleExportClick();
+        }
+        return unsubscribe;
+    });
 </script>
 
 <div class="uml-model-panel" data-diagram={diagram}>
@@ -432,8 +559,9 @@
                 id="uml-btn-export"
                 class="uml-btn primary"
                 type="button"
-                disabled={true}
-                title={!syncActive ? tf("futureDisabledExportTitle", { name: futureName }) : t("exportUnavailableTitle")}
+                disabled={!syncActive || exportBusy}
+                title={!syncActive ? tf("futureDisabledExportTitle", { name: futureName }) : ""}
+                onclick={handleExportClick}
             >
                 <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
                     <path d="M12 3v12m0 0 4.5-4.5M12 15 7.5 10.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -487,7 +615,7 @@
                         <ClassPreview
                             {model}
                             {selection}
-                            interactive={syncActive && !confirmState && !helpOpen}
+                            interactive={syncActive && !confirmState && !helpOpen && !exportState}
                             onSelect={setSelection}
                             onLink={onLink}
                             onToast={showToast}
@@ -539,6 +667,17 @@
 
     {#if confirmState}
         <ConfirmDialog title={confirmState.title} lines={confirmState.lines} onConfirm={onConfirmOk} onCancel={onConfirmCancel} />
+    {/if}
+
+    {#if exportState}
+        <ExportDialog
+            result={exportState}
+            busy={exportBusy}
+            error={exportError}
+            onClose={closeExportDialog}
+            onCopy={() => void copyExportXml()}
+            onExport={() => void runExport()}
+        />
     {/if}
 
 </div>

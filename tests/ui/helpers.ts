@@ -5,6 +5,7 @@ import type { Model } from "@/model/uml/types";
 import type { PluginLike } from "@/model/uml/storage";
 import { createModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
+import type { SaveDeps } from "@/ui/saveFile";
 
 export const zhMessages = JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")) as Record<string, string>;
 export const enMessages = JSON.parse(readFileSync("i18n/en_US.json", "utf8")) as Record<string, string>;
@@ -53,6 +54,8 @@ export interface MountOptions {
     lang?: "zh_CN" | "en_US";
     debounceMs?: number;
     plugin?: FakePlugin;
+    saveDeps?: SaveDeps;
+    now?: () => Date;
 }
 
 export async function mountPanel(options: MountOptions = {}) {
@@ -75,7 +78,9 @@ export async function mountPanel(options: MountOptions = {}) {
         now: () => FIXED_NOW
     });
     await store.load();
-    const rendered = render(ModelPanel, { props: { store } });
+    const rendered = render(ModelPanel, {
+        props: { store, saveDeps: options.saveDeps, now: options.now ?? (() => FIXED_NOW) }
+    });
     return { ...rendered, store, plugin };
 }
 
