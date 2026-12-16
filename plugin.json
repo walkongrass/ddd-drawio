@@ -20,8 +20,8 @@
     "zh-CN": "DDD 建模"
   },
   "description": {
-    "default": "Model bounded contexts and domain models inside SiYuan, then export them as a two-page Draw.io (.drawio) file you can keep editing in draw.io / diagrams.net. One-way export.",
-    "zh-CN": "在思源里定义限界上下文与领域模型（聚合、事件、服务、引用），一键导出为最多两页的 Draw.io（.drawio）文件，可在 draw.io / diagrams.net 继续编辑。单向导出。"
+    "default": "Model bounded contexts and domain models (aggregates, entities, value objects, domain events, domain services, repositories, references) inside SiYuan with live preview, drag-to-link and quick attribute/method entry, then export as a Draw.io (.drawio) file of up to two pages to keep editing in draw.io / diagrams.net. One-way export.",
+    "zh-CN": "在思源里定义限界上下文与领域模型（聚合、实体、值对象、领域事件、领域服务、仓储、引用），支持实时预览、拖拽连线与属性/方法快速录入，一键导出为最多两页的 Draw.io（.drawio）文件，可在 draw.io / diagrams.net 继续编辑。单向导出。"
   },
   "readme": {
     "default": "README.md",
