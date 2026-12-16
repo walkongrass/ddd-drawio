@@ -3,7 +3,7 @@ import { Plugin, openTab, type Custom } from "siyuan";
 import "./index.scss";
 import { setMessages, t } from "@/i18n";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
-import ScaffoldPanel from "@/ui/ScaffoldPanel.svelte";
+import ModelPanel from "@/ui/ModelPanel.svelte";
 
 const TAB_TYPE = "dddDrawioPanel";
 const ICON_SVG = `<symbol id="iconDdd" viewBox="0 0 32 32">
@@ -13,9 +13,9 @@ const ICON_SVG = `<symbol id="iconDdd" viewBox="0 0 32 32">
 /**
  * DDD → Draw.io plugin.
  *
- * M1 scaffold: loads model.json through the shared model store and lets the
- * panel edit the model name/description to verify autosave end to end. The
- * full modelling panel, draw.io export and entry points arrive in M2–M4.
+ * Loads model.json through the shared model store and mounts the modelling
+ * panel (tree · live preview · property form) inside a single siyuan tab.
+ * Export arrives in M4.
  */
 export default class DddDrawioPlugin extends Plugin {
     private store!: ModelStore;
@@ -81,9 +81,14 @@ export default class DddDrawioPlugin extends Plugin {
         this.addTab({
             type: TAB_TYPE,
             init(custom: Custom) {
-                const component = mount(ScaffoldPanel, {
-                    target: custom.element,
-                    props: { store: plugin.store }
+                const element = custom.element as HTMLElement;
+                element.style.position = "relative";
+                const component = mount(ModelPanel, {
+                    target: element,
+                    props: {
+                        store: plugin.store,
+                        lang: window.siyuan?.config?.lang
+                    }
                 });
                 plugin.mountedTabs.set(custom, component);
             },
