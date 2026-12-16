@@ -38,6 +38,7 @@
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
+    import { ZOOM_MAX, ZOOM_MIN, clampZoom, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
 
     let {
         store,
@@ -67,6 +68,10 @@
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
     let packageForm: any = $state();
     let classifierForm: any = $state();
+    /** Pure view state: canvas zoom (default 100%), never written to the model or exported. */
+    let zoom = $state(1);
+    let scrollEl: HTMLDivElement | undefined = $state();
+    let lastWheelAt = 0;
 
     const selectedPackage = $derived(selection?.type === "package" ? model.packages.find((item) => item.id === selection?.id) ?? null : null);
     const selectedClassifier = $derived(
@@ -74,6 +79,9 @@
     );
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
+    const zoomPct = $derived(zoomPercent(zoom));
+    const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
+    const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
 
     const layoutSize = $derived.by(() => {
         const layout = computeClassLayout(model, english ? "en" : "zh");
@@ -134,23 +142,137 @@
     }
 
     function onWindowKeydown(event: KeyboardEvent): void {
-        if (event.key !== "Escape") {
+        if (event.key === "Escape") {
+            if (confirmState) {
+                event.preventDefault();
+                confirmState = null;
+                return;
+            }
+            if (exportState) {
+                event.preventDefault();
+                closeExportDialog();
+                return;
+            }
+            if (helpOpen) {
+                event.preventDefault();
+                helpOpen = false;
+            }
             return;
         }
-        if (confirmState) {
-            event.preventDefault();
-            confirmState = null;
+        // Ctrl/⌘ + = / - / 0 zoom shortcuts; ignored while any dialog is open (spec v1.2 §2.8).
+        if (!(event.ctrlKey || event.metaKey)) {
             return;
         }
-        if (exportState) {
-            event.preventDefault();
-            closeExportDialog();
+        if (confirmState || exportState || helpOpen || isEmptyModel) {
             return;
         }
-        if (helpOpen) {
+        if (event.key === "=" || event.key === "+") {
             event.preventDefault();
-            helpOpen = false;
+            void zoomStep(1);
+        } else if (event.key === "-" || event.key === "_") {
+            event.preventDefault();
+            void zoomStep(-1);
+        } else if (event.key === "0") {
+            event.preventDefault();
+            void zoomReset100();
         }
+    }
+
+    // ---- Canvas zoom (pure view state, spec v1.2 §2.8 / #25 §4) ----
+
+    function viewportCenter(): { x: number; y: number } {
+        if (!scrollEl) {
+            return { x: 0, y: 0 };
+        }
+        const rect = scrollEl.getBoundingClientRect();
+        return { x: rect.left + scrollEl.clientWidth / 2, y: rect.top + scrollEl.clientHeight / 2 };
+    }
+
+    function svgInScroller(): SVGSVGElement | null {
+        return scrollEl ? (scrollEl.querySelector(".uml-diagram") as SVGSVGElement | null) : null;
+    }
+
+    async function applyZoom(next: number, anchor?: { x: number; y: number }): Promise<void> {
+        const target = clampZoom(next);
+        const scroll = scrollEl;
+        const svg = svgInScroller();
+        let before: { x: number; y: number } | null = null;
+        if (anchor && svg && zoom > 0) {
+            const rect = svg.getBoundingClientRect();
+            if (rect.width > 0) {
+                before = { x: (anchor.x - rect.left) / zoom, y: (anchor.y - rect.top) / zoom };
+            }
+        }
+        zoom = target;
+        if (anchor && before && scroll) {
+            await tick();
+            const svgAfter = svgInScroller();
+            if (!svgAfter) {
+                return;
+            }
+            const rectAfter = svgAfter.getBoundingClientRect();
+            const cur = { x: (anchor.x - rectAfter.left) / target, y: (anchor.y - rectAfter.top) / target };
+            scroll.scrollLeft += (before.x - cur.x) * target;
+            scroll.scrollTop += (before.y - cur.y) * target;
+        }
+    }
+
+    async function zoomStep(direction: 1 | -1, anchor?: { x: number; y: number }): Promise<void> {
+        if (isEmptyModel) {
+            return;
+        }
+        const next = stepZoom(zoom, direction);
+        if (Math.abs(next - zoom) < 1e-6) {
+            return;
+        }
+        await applyZoom(next, anchor ?? viewportCenter());
+    }
+
+    function zoomWheelStep(direction: 1 | -1, anchor: { x: number; y: number }): void {
+        if (isEmptyModel) {
+            return;
+        }
+        const next = wheelZoom(zoom, direction);
+        if (Math.abs(next - zoom) < 1e-6) {
+            return;
+        }
+        void applyZoom(next, anchor);
+    }
+
+    async function zoomReset100(): Promise<void> {
+        if (isEmptyModel || Math.abs(zoom - 1) < 0.001) {
+            return;
+        }
+        await applyZoom(1, viewportCenter());
+    }
+
+    async function zoomFit(): Promise<void> {
+        if (isEmptyModel || !scrollEl) {
+            return;
+        }
+        const fit = fitZoom(layoutSize.w, layoutSize.h, scrollEl.clientWidth, scrollEl.clientHeight);
+        await applyZoom(fit);
+        if (scrollEl) {
+            scrollEl.scrollLeft = 0;
+            scrollEl.scrollTop = 0;
+        }
+        showToast(tf("zoomFitToast", { pct: zoomPercent(zoom) }), 1800);
+    }
+
+    function onCanvasWheel(event: WheelEvent): void {
+        if (!(event.ctrlKey || event.metaKey)) {
+            return;
+        }
+        event.preventDefault();
+        if (isEmptyModel) {
+            return;
+        }
+        const nowMs = Date.now();
+        if (nowMs - lastWheelAt < 40) {
+            return;
+        }
+        lastWheelAt = nowMs;
+        zoomWheelStep(event.deltaY < 0 ? 1 : -1, { x: event.clientX, y: event.clientY });
     }
 
     function setSelection(next: Selection | null): void {
@@ -239,6 +361,7 @@
     function doLoadSample(): void {
         store.replaceModel(createSampleModel());
         selection = null;
+        zoom = 1;
         showToast(t("toastSampleLoaded"));
     }
 
@@ -253,6 +376,7 @@
     function doClearModel(): void {
         store.replaceModel(createEmptyModel());
         selection = null;
+        zoom = 1;
         showToast(t("toastCleared"));
     }
 
@@ -456,7 +580,12 @@
         if (consumeExportRequest()) {
             handleExportClick();
         }
-        return unsubscribe;
+        // Wheel listeners need { passive: false } so Ctrl/⌘ + wheel can preventDefault and zoom.
+        scrollEl?.addEventListener("wheel", onCanvasWheel, { passive: false });
+        return () => {
+            unsubscribe();
+            scrollEl?.removeEventListener("wheel", onCanvasWheel);
+        };
     });
 </script>
 
@@ -540,9 +669,52 @@
                 <span id="uml-canvas-caption" data-testid="canvas-caption">
                     {isEmptyModel ? t("canvasCaptionEmpty") : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })}
                 </span>
-                <span class="uml-cap-hint">{t("canvasHint")}</span>
+                <div class="uml-cap-right">
+                    <span class="uml-cap-hint">{t("canvasHint")}</span>
+                    <div class="uml-zoom-tools" role="toolbar" aria-label={t("zoomToolbarAria")}>
+                        <button
+                            id="uml-zoom-out"
+                            class="uml-zoom-btn"
+                            type="button"
+                            disabled={isEmptyModel || zoomAtMin}
+                            title={t("zoomOutTitle")}
+                            aria-label={t("zoomOut")}
+                            onclick={() => void zoomStep(-1)}>−</button
+                        >
+                        <button
+                            id="uml-zoom-pct"
+                            class="uml-zoom-pct"
+                            type="button"
+                            data-testid="zoom-pct"
+                            disabled={isEmptyModel}
+                            title={t("zoomResetTitle")}
+                            aria-label={tf("zoomPctAria", { pct: zoomPct })}
+                            onclick={() => void zoomReset100()}>{zoomPct}</button
+                        >
+                        <button
+                            id="uml-zoom-in"
+                            class="uml-zoom-btn"
+                            type="button"
+                            disabled={isEmptyModel || zoomAtMax}
+                            title={t("zoomInTitle")}
+                            aria-label={t("zoomIn")}
+                            onclick={() => void zoomStep(1)}>＋</button
+                        >
+                        <button
+                            id="uml-zoom-fit"
+                            class="uml-btn ghost sm"
+                            type="button"
+                            disabled={isEmptyModel}
+                            title={t("zoomFitTitle")}
+                            onclick={() => void zoomFit()}>{t("zoomFit")}</button
+                        >
+                        <button id="uml-reset-layout" class="uml-btn ghost sm" type="button" disabled title={t("resetLayoutTitle")}>
+                            {t("resetLayout")}
+                        </button>
+                    </div>
+                </div>
             </div>
-            <div class="uml-canvas-scroll">
+            <div class="uml-canvas-scroll" bind:this={scrollEl}>
                 <div class="uml-canvas-stage">
                     {#if isEmptyModel}
                         <div class="uml-empty-state" data-testid="empty-state">
@@ -562,6 +734,7 @@
                         <ClassPreview
                             {model}
                             {selection}
+                            {zoom}
                             interactive={!confirmState && !helpOpen && !exportState}
                             onSelect={setSelection}
                             onLink={onLink}

@@ -15,6 +15,7 @@
     import type { Model, RelationKind } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
     import { localizeReason } from "./reasonI18n";
+    import { clientToViewPoint } from "./zoom";
 
     let {
         model,
@@ -22,7 +23,8 @@
         interactive,
         onSelect,
         onLink,
-        onToast
+        onToast,
+        zoom = 1
     }: {
         model: Model;
         selection: Selection | null;
@@ -30,6 +32,8 @@
         onSelect: (selection: Selection | null) => void;
         onLink: (fromId: string, toId: string) => void;
         onToast: (message: string) => void;
+        /** Pure view zoom factor (1 = 100%); never persisted or exported. */
+        zoom?: number;
     } = $props();
 
     const english = isEnglish();
@@ -56,12 +60,7 @@
         if (!svgEl) {
             return { x: 0, y: 0 };
         }
-        const rect = svgEl.getBoundingClientRect();
-        if (rect.width <= 0 || layout.width <= 0) {
-            return { x: 0, y: 0 };
-        }
-        const scale = rect.width / layout.width;
-        return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+        return clientToViewPoint(svgEl.getBoundingClientRect(), zoom, layout.width, clientX, clientY);
     }
 
     function nodeCenter(id: string): { x: number; y: number } {
@@ -277,8 +276,9 @@
     role="img"
     aria-label={t("previewAria")}
     viewBox={`0 0 ${layout.width} ${layout.height}`}
-    width={layout.width}
-    height={layout.height}
+    width={Math.round(layout.width * zoom)}
+    height={Math.round(layout.height * zoom)}
+    style={`width:${Math.round(layout.width * zoom)}px;height:${Math.round(layout.height * zoom)}px`}
     onpointerdown={onPointerDown}
     ondragstart={(event) => event.preventDefault()}
 >
