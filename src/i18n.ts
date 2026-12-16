@@ -20,6 +20,19 @@ export function tf(key: string, values: Record<string, string | number>): string
     });
 }
 
+/**
+ * Picks the singular or plural form of a `"one|many"` message for `count`.
+ * Locales without a plural distinction store the same word on both sides.
+ */
+export function noun(key: string, count: number): string {
+    const value = t(key);
+    const separator = value.indexOf("|");
+    if (separator < 0) {
+        return value;
+    }
+    return count === 1 ? value.slice(0, separator) : value.slice(separator + 1);
+}
+
 /** True when a dictionary key exists (used for optional/dynamic keys). */
 export function hasMessage(key: string): boolean {
     return key in messages;

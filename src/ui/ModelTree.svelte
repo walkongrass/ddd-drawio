@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { t, tf } from "@/i18n";
+    import { noun, t, tf } from "@/i18n";
     import type { Selection } from "@/model/uml/operations";
     import { modelCounts } from "@/model/uml/sample";
     import type { ClassifierKind, Model, PackageNode } from "@/model/uml/types";
@@ -102,7 +102,7 @@
 <aside class="uml-pane uml-tree-pane" aria-label={t("treeAria")}>
     <div class="uml-pane-head">
         <span class="uml-pane-title">{t("paneTitleTree")}</span>
-        <span class="uml-pane-sub" data-testid="tree-counts">{tf("treeCounts", { pkgs: counts.packages, classes: counts.classes, interfaces: counts.interfaces })}</span>
+        <span class="uml-pane-sub" data-testid="tree-counts">{tf("treeCounts", { pkgs: counts.packages, classes: counts.classes, interfaces: counts.interfaces, pkgsNoun: noun("treeNounPackage", counts.packages), classesNoun: noun("treeNounClass", counts.classes), interfacesNoun: noun("treeNounInterface", counts.interfaces) })}</span>
     </div>
     <div class="uml-tree-tools">
         <button class="uml-btn sm" type="button" title={t("addPackageTitle")} data-testid="add-package" onclick={onAddPackage}>{t("addPackage")}</button>

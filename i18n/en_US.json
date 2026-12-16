@@ -31,7 +31,7 @@
   "retry": "Retry",
   "treeAria": "Model structure",
   "paneTitleTree": "Model structure",
-  "treeCounts": "{pkgs} packages · {classes} classes · {interfaces} interfaces",
+  "treeCounts": "{pkgs} {pkgsNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun}",
   "addPackage": "＋ Package",
   "addClass": "＋ Class",
   "addInterface": "＋ Interface",
@@ -243,7 +243,7 @@
   "exportTitle": "Export .drawio",
   "exportSummaryTitle": "The following page will be exported",
   "exportPageName": "Class Diagram",
-  "exportCounts": "{packages} packages · {classes} classes · {interfaces} interfaces · {attributes} attributes · {methods} methods · {relations} relations",
+  "exportCounts": "{packages} {packagesNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun} · {attributes} {attributesNoun} · {methods} {methodsNoun} · {relations} {relationsNoun}",
   "exportFileName": "File name",
   "exportPageSize": "Page size",
   "exportSaveMode": "Save method",
@@ -268,5 +268,14 @@
   "duplicateSuffix": " copy",
   "duplicateBase": "Untitled",
   "conflictNotice": "The model was changed in another window and has been overwritten by this window; reload if unexpected",
-  "dismissAria": "Dismiss"
+  "dismissAria": "Dismiss",
+  "treeNounPackage": "package|packages",
+  "treeNounClass": "class|classes",
+  "treeNounInterface": "interface|interfaces",
+  "exportNounPackage": "package|packages",
+  "exportNounClass": "class|classes",
+  "exportNounInterface": "interface|interfaces",
+  "exportNounAttribute": "attribute|attributes",
+  "exportNounMethod": "method|methods",
+  "exportNounRelation": "relation|relations"
 }

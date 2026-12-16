@@ -112,6 +112,29 @@ describe("Export dialog (AC-20)", () => {
         expect(byTestId(container, "export-counts").textContent?.trim()).toBe("4 个包 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系");
         expect(byTestId(container, "export-page-size").textContent).not.toBe("1029 × 394");
     });
+
+    it("uses singular English nouns for counts of one in the tree and the export dialog", async () => {
+        const singular = makeModel({
+            name: "Singleton",
+            packages: [pkg("p1", "Only")],
+            classifiers: [
+                cls("c1", "OnlyClass", "class", "p1", {
+                    attributes: [{ id: "a1", text: "- id: UUID" }],
+                    methods: [{ id: "m1", text: "+ run(): void" }]
+                }),
+                cls("i1", "OnlyInterface", "interface", "p1")
+            ],
+            relations: [rel("e1", "REALIZATION", "c1", "i1")]
+        });
+        const { container } = await mountPanel({ model: singular, lang: "en_US" });
+        expect(byTestId(container, "tree-counts").textContent).toBe(
+            "1 package · 1 class · 1 interface"
+        );
+        await openExport(container);
+        expect(byTestId(container, "export-counts").textContent?.trim()).toBe(
+            "1 package · 1 class · 1 interface · 1 attribute · 1 method · 1 relation"
+        );
+    });
 });
 
 describe("Export save flow (AC-20, AC-24, AC-25)", () => {
@@ -134,7 +157,7 @@ describe("Export save flow (AC-20, AC-24, AC-25)", () => {
         const dialog = byTestId(container, "export-dialog");
         expect(dialog.querySelector("h4")?.textContent).toBe("Export .drawio");
         expect(dialog.textContent).toContain("The following page will be exported");
-        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 packages · 5 classes · 1 interfaces · 12 attributes · 9 methods · 5 relations");
+        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 packages · 5 classes · 1 interface · 12 attributes · 9 methods · 5 relations");
         expect(dialog.textContent).toContain("System “Save As” dialog");
         await fireEvent.click(byTestId(container, "export-confirm"));
         await waitFor(() => expect(records).toHaveLength(1));

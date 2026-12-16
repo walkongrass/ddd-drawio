@@ -31,7 +31,7 @@
   "retry": "重试",
   "treeAria": "模型结构",
   "paneTitleTree": "模型结构",
-  "treeCounts": "{pkgs} 包 · {classes} 类 · {interfaces} 接口",
+  "treeCounts": "{pkgs} {pkgsNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun}",
   "addPackage": "＋ 包",
   "addClass": "＋ 类",
   "addInterface": "＋ 接口",
@@ -243,7 +243,7 @@
   "exportTitle": "导出 .drawio",
   "exportSummaryTitle": "将导出以下页面",
   "exportPageName": "类图",
-  "exportCounts": "{packages} 个包 · {classes} 个类 · {interfaces} 个接口 · {attributes} 条属性 · {methods} 条方法 · {relations} 条关系",
+  "exportCounts": "{packages} {packagesNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun} · {attributes} {attributesNoun} · {methods} {methodsNoun} · {relations} {relationsNoun}",
   "exportFileName": "文件名",
   "exportPageSize": "页面尺寸",
   "exportSaveMode": "保存方式",
@@ -268,5 +268,14 @@
   "duplicateSuffix": " 副本",
   "duplicateBase": "未命名",
   "conflictNotice": "模型已被其他窗口修改，已以本窗口内容覆盖；如非预期请重新加载",
-  "dismissAria": "关闭提示"
+  "dismissAria": "关闭提示",
+  "treeNounPackage": "包|包",
+  "treeNounClass": "类|类",
+  "treeNounInterface": "接口|接口",
+  "exportNounPackage": "个包|个包",
+  "exportNounClass": "个类|个类",
+  "exportNounInterface": "个接口|个接口",
+  "exportNounAttribute": "条属性|条属性",
+  "exportNounMethod": "条方法|条方法",
+  "exportNounRelation": "条关系|条关系"
 }

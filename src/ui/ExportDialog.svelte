@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { t, tf } from "@/i18n";
+    import { noun, t, tf } from "@/i18n";
     import type { ClassExportResult } from "@/model/drawio/classExport";
 
     let {
@@ -57,7 +57,13 @@
                             interfaces: result.counts.interfaces,
                             attributes: result.counts.attributes,
                             methods: result.counts.methods,
-                            relations: result.counts.relations
+                            relations: result.counts.relations,
+                            packagesNoun: noun("exportNounPackage", result.counts.packages),
+                            classesNoun: noun("exportNounClass", result.counts.classes),
+                            interfacesNoun: noun("exportNounInterface", result.counts.interfaces),
+                            attributesNoun: noun("exportNounAttribute", result.counts.attributes),
+                            methodsNoun: noun("exportNounMethod", result.counts.methods),
+                            relationsNoun: noun("exportNounRelation", result.counts.relations)
                         })}
                     </span>
                 </div>

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { noun, setMessages } from "@/i18n";
 
 const zh = JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")) as Record<string, string>;
 const en = JSON.parse(readFileSync("i18n/en_US.json", "utf8")) as Record<string, string>;
@@ -98,5 +99,24 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
         }
         expect(zh.openPanel).toBe("打开 UML 类图面板");
         expect(zh.exportDrawio).toBe("导出 Draw.io (.drawio)");
+    });
+
+    it("resolves one|many noun forms: English inflects, Chinese keeps the same word", () => {
+        try {
+            setMessages(en, "en_US");
+            expect(noun("treeNounInterface", 0)).toBe("interfaces");
+            expect(noun("treeNounInterface", 1)).toBe("interface");
+            expect(noun("treeNounInterface", 3)).toBe("interfaces");
+            expect(noun("exportNounPackage", 1)).toBe("package");
+            expect(noun("exportNounAttribute", 12)).toBe("attributes");
+
+            setMessages(zh, "zh_CN");
+            expect(noun("treeNounPackage", 1)).toBe("包");
+            expect(noun("treeNounPackage", 3)).toBe("包");
+            expect(noun("exportNounInterface", 1)).toBe("个接口");
+            expect(noun("exportNounInterface", 2)).toBe("个接口");
+        } finally {
+            setMessages({}, "");
+        }
     });
 });

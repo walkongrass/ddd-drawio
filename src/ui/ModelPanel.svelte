@@ -473,6 +473,7 @@
 </script>
 
 <div class="uml-model-panel" data-diagram={diagram}>
+    <div class="uml-topbar-shell">
     <header class="uml-topbar">
         <div class="uml-brand">
             <span class="uml-brand-ico" aria-hidden="true">
@@ -569,6 +570,7 @@
             </button>
         </div>
     </header>
+    </div>
 
     {#if noticeText && !noticeDismissed}
         <div class="uml-notice" role="status" data-testid="notice-bar">
