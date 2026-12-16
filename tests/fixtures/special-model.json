@@ -1,0 +1,144 @@
+{
+  "name": "风控 & \"合规\" <v2>",
+  "description": "特殊字符与回退规则测试模型",
+  "contexts": [
+    {
+      "id": "c-order",
+      "name": "订单's 上下文",
+      "code": "Ordering & Co",
+      "type": "CORE"
+    },
+    {
+      "id": "c-risk",
+      "name": "风控 & \"合规\" <v2>",
+      "code": "Risk<2>",
+      "type": "GENERIC"
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r-acl",
+      "fromContextId": "c-order",
+      "toContextId": "c-risk",
+      "pattern": "ANTICORRUPTION_LAYER",
+      "label": "ACL · 运单 & 轨迹回传"
+    }
+  ],
+  "aggregates": [
+    {
+      "id": "a-rule",
+      "contextId": "c-order",
+      "name": "优惠规则 \"满减 & 折扣\" <Rule>",
+      "attributes": ["id: RuleId"],
+      "methods": ["apply(order): Money"],
+      "entities": [
+        {
+          "id": "ent-line",
+          "name": "订单行 <Line> & 'item'",
+          "attributes": ["qty: int"],
+          "methods": []
+        }
+      ],
+      "valueObjects": [
+        {
+          "id": "vo-money",
+          "name": "金额 \"Money\"",
+          "attributes": [],
+          "methods": ["add(other): Money"]
+        }
+      ],
+      "events": [
+        {
+          "id": "ev-logistics",
+          "name": "对接外部物流's 轨迹与面单 & 回传"
+        }
+      ],
+      "repository": {
+        "name": "Order's Repo & <R>"
+      },
+      "invariants": [
+        "订单金额 = Σ 订单行成交价 − 优惠金额",
+        "优惠 & \"折扣\" <max>"
+      ]
+    },
+    {
+      "id": "a-mid",
+      "contextId": "c-order",
+      "name": "中间聚合",
+      "entities": [],
+      "valueObjects": [],
+      "events": [
+        {
+          "id": "ev-mid",
+          "name": "长度超过两行的领域事件名称用于验证省略号截断行为与换行高度计算"
+        }
+      ],
+      "repository": null,
+      "invariants": []
+    },
+    {
+      "id": "a-tail",
+      "contextId": "c-order",
+      "name": "尾部聚合",
+      "entities": [],
+      "valueObjects": [],
+      "events": [],
+      "repository": null,
+      "invariants": []
+    },
+    {
+      "id": "a-risk",
+      "contextId": "c-risk",
+      "name": "风控规则",
+      "entities": [],
+      "valueObjects": [],
+      "events": [{ "id": "ev-risk", "name": "风控命中" }],
+      "repository": { "name": "风控仓储" },
+      "invariants": ["风险评分 ≥ 0"]
+    }
+  ],
+  "domainServices": [
+    {
+      "id": "svc-check",
+      "contextId": "c-risk",
+      "name": "风控检查服务",
+      "uses": ["a-risk"]
+    },
+    {
+      "id": "svc-loose",
+      "contextId": "c-risk",
+      "name": "无锚点服务",
+      "uses": []
+    }
+  ],
+  "aggregateReferences": [
+    {
+      "id": "ref-nonadj",
+      "contextId": "c-order",
+      "fromAggregateId": "a-rule",
+      "toAggregateId": "a-tail",
+      "label": "skuId"
+    },
+    {
+      "id": "ref-nonadj-2",
+      "contextId": "c-order",
+      "fromAggregateId": "a-rule",
+      "toAggregateId": "a-tail",
+      "label": "tailId"
+    },
+    {
+      "id": "ref-rev",
+      "contextId": "c-order",
+      "fromAggregateId": "a-tail",
+      "toAggregateId": "a-rule",
+      "label": ""
+    },
+    {
+      "id": "ref-risk-selfcontext",
+      "contextId": "c-risk",
+      "fromAggregateId": "a-risk",
+      "toAggregateId": "a-risk",
+      "label": "self"
+    }
+  ]
+}
