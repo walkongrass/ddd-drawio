@@ -71,6 +71,17 @@ export function memberFontStyle(parsed: Pick<ParsedMember, "isStatic" | "isAbstr
     return { italic: false, underline: parsed.isStatic };
 }
 
+/**
+ * draw.io / SVG fontStyle code for a member line: 0 plain, 2 italic
+ * ({abstract}), 4 underline ({static}); abstract wins when both are present.
+ */
+export function memberFontStyleCode(parsed: Pick<ParsedMember, "isStatic" | "isAbstract">): 0 | 2 | 4 {
+    if (parsed.isAbstract) {
+        return 2;
+    }
+    return parsed.isStatic ? 4 : 0;
+}
+
 /** True when a line has no visible content left after parsing (only markers / whitespace). */
 export function isEmptyParsedMember(parsed: ParsedMember): boolean {
     return parsed.display.trim() === "";

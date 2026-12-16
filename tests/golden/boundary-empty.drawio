@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="class-diagram" name="类图">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="406" pageHeight="240" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="pkg-p-empty" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="206" y="28" width="172" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-empty" value="«package» 空包" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-empty">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-empty" value="空类" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="28" y="28" width="152" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-empty-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-empty">
+          <mxGeometry x="0" y="44" width="152" height="1.1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

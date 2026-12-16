@@ -249,14 +249,11 @@ export function validateModel(model: Model): ValidationIssue[] {
         if (charLength(relation.label ?? "") > LIMITS.label) {
             error("relation.label.tooLong", `${path}.label`, `关系标签不能超过 ${LIMITS.label} 个字符`, "relation", relation.id);
         }
-        if (charLength(relation.fromMultiplicity ?? "") > LIMITS.multiplicity || charLength(relation.toMultiplicity ?? "") > LIMITS.multiplicity) {
-            error(
-                "relation.multiplicity.tooLong",
-                `${path}.fromMultiplicity`,
-                `多重度不能超过 ${LIMITS.multiplicity} 个字符`,
-                "relation",
-                relation.id
-            );
+        if (charLength(relation.fromMultiplicity ?? "") > LIMITS.multiplicity) {
+            error("relation.multiplicity.tooLong", `${path}.fromMultiplicity`, `多重度不能超过 ${LIMITS.multiplicity} 个字符`, "relation", relation.id);
+        }
+        if (charLength(relation.toMultiplicity ?? "") > LIMITS.multiplicity) {
+            error("relation.multiplicity.tooLong", `${path}.toMultiplicity`, `多重度不能超过 ${LIMITS.multiplicity} 个字符`, "relation", relation.id);
         }
     });
 

@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="class-diagram" name="类图">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="835" pageHeight="724" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="pkg-p-platform" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="277" y="28" width="332" height="668" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-platform" value="«package» 平台" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-platform">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-p-order" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="pkg-p-platform">
+          <mxGeometry x="16" y="34" width="300" height="536" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-order" value="«package» 订单域" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="0" y="0" width="121" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-p-aggregate" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="16" y="34" width="268" height="262" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-aggregate" value="«package» 聚合" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-aggregate">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-p-empty" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="635" y="28" width="172" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-empty" value="«package» 空包" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-empty">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order" value="订单 Order" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-aggregate">
+          <mxGeometry x="16" y="34" width="236" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a1" value="- id: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="30" width="236" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a2" value="- status: OrderStatus" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="48" width="236" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="66" width="236" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m1" value="+ total(): Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="66" width="236" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m2" value="+ addItem(item: OrderItem): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="84" width="236" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item" value="订单行 OrderItem" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-aggregate">
+          <mxGeometry x="16" y="166" width="152" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-a-m-order-item-a1" value="- productId: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-a-m-order-item-a2" value="- quantity: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="48" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-item-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-order-item">
+          <mxGeometry x="0" y="66" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-repo" value="&lt;div style=&quot;line-height:1.2&quot;&gt;&lt;span style=&quot;font-size:10.5px;font-weight:600;color:#2f5d27&quot;&gt;«interface»&lt;/span&gt;&lt;br&gt;&lt;b&gt;仓储 Repository&amp;lt;T&amp;gt;&lt;/b&gt;&lt;/div&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=44;horizontal=1;rounded=0;fillColor=#d5e8d4;swimlaneFillColor=#ffffff;strokeColor=#82b366;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="48" y="312" width="178" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-repo-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#82b366;strokeColor=none;" vertex="1" parent="node-n-repo">
+          <mxGeometry x="0" y="58" width="178" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-repo-m-m-repo-m1" value="+ save(entity: T): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-repo">
+          <mxGeometry x="0" y="58" width="178" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-repo-m-m-repo-m2" value="+ findById(id: UUID): T" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-repo">
+          <mxGeometry x="0" y="76" width="178" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-entity" value="抽象实体 Entity" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=3;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-platform">
+          <mxGeometry x="84" y="586" width="165" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-entity-a-m-entity-a1" value="- id: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-entity">
+          <mxGeometry x="0" y="30" width="165" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-entity-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-entity">
+          <mxGeometry x="0" y="48" width="165" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-entity-m-m-entity-m1" value="+ validate(): boolean" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=2;" vertex="1" parent="node-n-entity">
+          <mxGeometry x="0" y="48" width="165" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-util" value="工具 Util" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="28" y="28" width="223" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-util-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-util">
+          <mxGeometry x="0" y="44" width="223" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-util-m-m-util-m1" value="+ format(money: Money): String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=4;" vertex="1" parent="node-n-util">
+          <mxGeometry x="0" y="44" width="223" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-service" value="订单服务 OrderService" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="48" y="436" width="204" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-service-a-m-service-a1" value="- repo: Repository&amp;lt;Order&amp;gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-service">
+          <mxGeometry x="0" y="30" width="204" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-service-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-service">
+          <mxGeometry x="0" y="48" width="204" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-service-m-m-service-m1" value="+ place(order: Order): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-service">
+          <mxGeometry x="0" y="48" width="204" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-service-m-m-service-m2" value="+ cancel(id: UUID): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-service">
+          <mxGeometry x="0" y="66" width="204" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-inherit" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=block;endFill=0;endSize=10;" edge="1" parent="1" source="node-n-order" target="node-n-entity">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="587" y="181" />
+              <mxPoint x="587" y="647" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-r-realize" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=block;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-service" target="node-n-repo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-assoc" value="记录" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=none;endArrow=none;" edge="1" parent="1" source="node-n-order" target="node-n-util">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-assoc" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="235.4" y="79.8" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-aggregate" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=diamondThin;startFill=0;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-order-item">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-compose" value="包含" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-service">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="599" y="181" />
+              <mxPoint x="599" y="540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-mf-r-compose" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="577" y="161" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-compose" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="552" y="520" width="34" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-depend" value="调用" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-service" target="node-n-util">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="595" y="540" />
+              <mxPoint x="595" y="59" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-r-depend-rev" value="读取" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-repo" target="node-n-order">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="623" y="421" />
+              <mxPoint x="623" y="181" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
