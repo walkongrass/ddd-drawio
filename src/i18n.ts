@@ -20,6 +20,11 @@ export function tf(key: string, values: Record<string, string | number>): string
     });
 }
 
+/** True when a dictionary key exists (used for optional/dynamic keys). */
+export function hasMessage(key: string): boolean {
+    return key in messages;
+}
+
 /** The plugin UI locale (normalized), or the browser's when none was set. */
 export function getLocale(): string {
     if (locale !== "") {
@@ -29,4 +34,14 @@ export function getLocale(): string {
         return navigator.language;
     }
     return "zh-CN";
+}
+
+/** True for English locales (en, en-US, en_US, …). */
+export function isEnglish(): boolean {
+    return /^en\b|^en-/i.test(getLocale().replace(/_/g, "-"));
+}
+
+/** Export / preview language: labels inside the diagram follow the UI language. */
+export function currentExportLang(): "zh" | "en" {
+    return isEnglish() ? "en" : "zh";
 }

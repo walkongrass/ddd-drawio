@@ -1,16 +1,14 @@
 import { writable, type Readable } from "svelte/store";
-import type { Model, ModelFile } from "@/model/ddd/types";
+import type { Model, ModelFile } from "@/model/uml/types";
 import {
     createEmptyModelFile,
     loadModelFile,
     nextModelFile,
-    parseImportedModelJson,
     saveModelFile,
-    serializeModelFile,
     type LoadResult,
     type PluginLike,
     type TimeoutOptions
-} from "@/model/storage";
+} from "@/model/uml/storage";
 
 /** Autosave debounce: edits settle for 600ms before writing model.json. */
 export const SAVE_DEBOUNCE_MS = 600;
@@ -26,6 +24,8 @@ export interface ModelState {
     error: string;
     /** Warning from loading (e.g. a corrupted file was reset to empty). */
     loadWarning: string;
+    /** One-time non-blocking notice from loading (legacy DDD model backed up). */
+    notice: string;
     /** Set when a save detected a newer rev on disk (last-write-wins applied). */
     conflict: string;
 }
@@ -46,10 +46,6 @@ export interface ModelStore {
     replaceModel(model: Model): void;
     /** Cancels the pending debounce timer and writes now (serialized). */
     flush(): Promise<boolean>;
-    /** Imports a JSON backup: replaces the model and saves immediately. */
-    importJson(text: string): Promise<boolean>;
-    /** Serializes the current file as a JSON backup. */
-    exportJson(): string;
     /** Clears pending timers (call flush() first when unloading). */
     dispose(): void;
 }
@@ -63,6 +59,7 @@ function initialState(): ModelState {
         savedAt: "",
         error: "",
         loadWarning: "",
+        notice: "",
         conflict: ""
     };
 }
@@ -76,7 +73,7 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Shared model state with debounced autosave (technical plan §3.2):
+ * Shared model state with debounced autosave (spec §2.6):
  * - every edit schedules a save 600ms later; flush() writes immediately
  *   (window blur / tab switch / unload call it);
  * - saves are serialized and never overlap;
@@ -140,9 +137,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             // An unreadable disk must not block saving this window's edits.
         }
         const conflict = diskRev !== null && diskRev > state.file.rev;
-        const conflictMessage = conflict
-            ? "模型已被其他窗口修改，已以本窗口内容覆盖；如非预期请重新加载"
-            : "";
+        const conflictMessage = conflict ? "conflict" : "";
 
         const nextFile = nextModelFile(state.file, snapshotModel, now(), diskRev ?? state.file.rev);
         publish({ ...state, saving: true, error: "" });
@@ -190,6 +185,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     savedAt: result.file.updatedAt,
                     error: "",
                     loadWarning: result.warning ?? "",
+                    notice: result.notice ?? "",
                     conflict: ""
                 });
                 return result;
@@ -203,6 +199,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     savedAt: "",
                     error: errorMessage(error),
                     loadWarning: "",
+                    notice: "",
                     conflict: ""
                 });
                 return null;
@@ -227,31 +224,6 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
         flush(): Promise<boolean> {
             cancelTimer();
             return enqueueSave();
-        },
-
-        async importJson(text: string): Promise<boolean> {
-            let imported: ModelFile;
-            try {
-                imported = parseImportedModelJson(text);
-            } catch (error) {
-                publish({ ...state, error: errorMessage(error) });
-                return false;
-            }
-            cancelTimer();
-            revision += 1;
-            publish({
-                ...state,
-                file: { ...state.file, model: imported.model },
-                dirty: true,
-                error: "",
-                loadWarning: "",
-                conflict: ""
-            });
-            return enqueueSave();
-        },
-
-        exportJson(): string {
-            return serializeModelFile(state.file);
         },
 
         dispose(): void {

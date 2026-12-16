@@ -1,0 +1,60 @@
+<script lang="ts">
+    import { t } from "@/i18n";
+
+    let { onClose }: { onClose: () => void } = $props();
+
+    let modalEl: HTMLDivElement | undefined = $state();
+    $effect(() => {
+        modalEl?.focus();
+    });
+
+    function onMaskClick(event: MouseEvent): void {
+        if (event.target === event.currentTarget) {
+            onClose();
+        }
+    }
+
+    const panelKeys = ["helpPanel1", "helpPanel2", "helpPanel3", "helpPanel4", "helpPanel5"];
+    const outKeys = ["helpOut1", "helpOut2", "helpOut3", "helpOut4"];
+    const confKeys = ["helpConf1", "helpConf2", "helpConf3", "helpConf4"];
+    const futureKeys = ["helpFuture1", "helpFuture2"];
+</script>
+
+<div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
+    <div class="uml-modal uml-modal-wide" role="dialog" aria-modal="true" aria-labelledby="uml-help-title" tabindex="-1" bind:this={modalEl} data-testid="help-dialog">
+        <div class="uml-pmhead">
+            <h4 id="uml-help-title">{t("helpTitle")}</h4>
+            <button class="uml-x-btn" type="button" aria-label={t("closeAria")} onclick={onClose}>✕</button>
+        </div>
+        <div class="uml-pmbody uml-help-body">
+            <p class="uml-help-lead">{t("helpLead")}</p>
+            <div class="uml-help-grid">
+                <section>
+                    <h5>{t("helpH5Panel")}</h5>
+                    <ul>
+                        {#each panelKeys as key (key)}<li>{t(key)}</li>{/each}
+                    </ul>
+                </section>
+                <section>
+                    <h5>{t("helpH5Out")}</h5>
+                    <ul>
+                        {#each outKeys as key (key)}<li>{t(key)}</li>{/each}
+                    </ul>
+                </section>
+            </div>
+            <h5 class="uml-help-sec">{t("helpH5Confirmed")}</h5>
+            <ol class="uml-help-list">
+                {#each confKeys as key (key)}<li>{t(key)}</li>{/each}
+            </ol>
+            <h5 class="uml-help-sec">{t("helpH5Future")}</h5>
+            <ul class="uml-help-list">
+                {#each futureKeys as key (key)}<li>{t(key)}</li>{/each}
+            </ul>
+            <p class="uml-help-foot">{t("helpFoot1")}</p>
+            <p class="uml-help-foot">{t("helpFoot2")}</p>
+        </div>
+        <div class="uml-pmfoot">
+            <button class="uml-btn primary" type="button" data-testid="help-ok" onclick={onClose}>{t("helpGotIt")}</button>
+        </div>
+    </div>
+</div>

@@ -1,17 +1,21 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
     openTab: vi.fn((..._args: unknown[]) => Promise.resolve()),
     commands: new Map<string, () => void>(),
-    topBarCallbacks: [] as (() => void)[]
+    topBarCallbacks: [] as (() => void)[],
+    icons: [] as string[]
 }));
 
 vi.mock("siyuan", () => {
     class Plugin {
         app = { appId: "test" };
         name = "ddd-drawio";
-        i18n: Record<string, string> = {};
-        addIcons(): void {}
+        i18n: Record<string, string> = JSON.parse(readFileSync("i18n/zh_CN.json", "utf8")) as Record<string, string>;
+        addIcons(svg: string): void {
+            hoisted.icons.push(svg);
+        }
         addTopBar(options: { callback: () => void }): void {
             hoisted.topBarCallbacks.push(options.callback);
         }
@@ -34,25 +38,26 @@ vi.mock("@/stores/modelStore", () => ({
 vi.mock("@/ui/ModelPanel.svelte", () => ({ default: {} }));
 vi.mock("@/index.scss", () => ({}));
 
-import DddDrawioPlugin from "@/index";
+import UmlClassDiagramPlugin from "@/index";
 import { consumeExportRequest, resetExportBus } from "@/stores/exportBus";
 
 const PANEL_CUSTOM = {
-    id: "ddd-drawiodddDrawioPanel",
-    icon: "iconDdd",
-    title: "DDD 建模",
+    id: "ddd-drawioumlClassPanel",
+    icon: "iconUmlClass",
+    title: "UML 类图",
     data: {}
 };
 
 describe("plugin entries", () => {
-    let plugin: DddDrawioPlugin;
+    let plugin: UmlClassDiagramPlugin;
 
     beforeEach(async () => {
         hoisted.openTab.mockClear();
         hoisted.commands.clear();
         hoisted.topBarCallbacks.length = 0;
+        hoisted.icons.length = 0;
         resetExportBus();
-        plugin = new DddDrawioPlugin({} as never);
+        plugin = new UmlClassDiagramPlugin({} as never);
         await plugin.onload();
     });
 
@@ -63,6 +68,8 @@ describe("plugin entries", () => {
     it("registers the open + export commands and the top bar entry", () => {
         expect([...hoisted.commands.keys()]).toEqual(["openPanel", "exportDrawio"]);
         expect(hoisted.topBarCallbacks).toHaveLength(1);
+        expect(hoisted.icons).toHaveLength(1);
+        expect(hoisted.icons[0]).toContain('id="iconUmlClass"');
     });
 
     it("top bar and openPanel command open the unique panel tab with custom.data = {}", () => {

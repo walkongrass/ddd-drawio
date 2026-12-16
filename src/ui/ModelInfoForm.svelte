@@ -1,68 +1,52 @@
 <script lang="ts">
     import { t, tf } from "@/i18n";
-    import { LIMITS, type Model } from "@/model/ddd/types";
-    import { nameIssue } from "@/ui/formErrors";
+    import { modelCounts } from "@/model/uml/sample";
+    import type { Model } from "@/model/uml/types";
 
     let {
         model,
-        update
+        onModelName,
+        onLoadSample,
+        onClear
     }: {
         model: Model;
-        update: (mutator: (draft: Model) => void) => void;
+        onModelName: (value: string) => void;
+        onLoadSample: () => void;
+        onClear: () => void;
     } = $props();
 
-    const nameError = $derived.by(() => {
-        const issue = nameIssue(model.name, LIMITS.modelName);
-        if (issue === "required") {
-            return t("modelNameRequired", "模型名称不能为空");
-        }
-        if (issue === "tooLong") {
-            return tf("modelNameTooLong", { max: LIMITS.modelName });
-        }
-        return "";
-    });
-
-    function setName(value: string): void {
-        update((draft) => {
-            draft.name = value;
-        });
-    }
-
-    function setDescription(value: string): void {
-        update((draft) => {
-            draft.description = value;
-        });
-    }
+    const counts = $derived(modelCounts(model));
 </script>
 
-<div class="ddd-form-body" data-testid="form-model">
-    <label class="ddd-fld">
-        <span class="ddd-flabel">{t("modelName", "模型名称")} <i class="ddd-req" aria-hidden="true">*</i></span>
+<div class="uml-form-empty">
+    <div class="uml-fe-ico" aria-hidden="true">◧</div>
+    <p>{t("formHintModelInfo")}</p>
+</div>
+<div class="uml-fbody">
+    <div class="uml-fsec-title">{t("fsecModelInfo")}</div>
+    <label class="uml-fld">
+        <span class="uml-flabel">{t("modelNameFieldLabel")}</span>
         <input
-            class="ddd-fin"
-            data-testid="model-info-name"
-            type="text"
-            maxlength={LIMITS.modelName}
-            placeholder={t("modelNamePlaceholder", "未命名模型")}
-            aria-required="true"
-            aria-invalid={nameError !== "" ? "true" : undefined}
+            class="uml-finput"
+            data-bind="model.name"
             value={model.name}
-            oninput={(event) => setName(event.currentTarget.value)}
+            maxlength="60"
+            placeholder={t("modelNamePlaceholder")}
+            autocomplete="off"
+            oninput={(event) => onModelName(event.currentTarget.value)}
         />
+        <div class="uml-ferr" data-testid="model-name-error" hidden={(model.name ?? "").trim() !== ""}>{t("modelNameRequired")}</div>
     </label>
-    {#if nameError}
-        <div class="ddd-ferr" role="alert" data-testid="model-name-error">{nameError}</div>
-    {/if}
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">{t("modelDescription", "模型描述")}</span>
-        <textarea
-            class="ddd-fta"
-            data-testid="model-info-description"
-            rows="3"
-            placeholder={t("modelDescriptionPlaceholder", "可选：一句话说明这个模型的范围……")}
-            value={model.description ?? ""}
-            oninput={(event) => setDescription(event.currentTarget.value)}
-        ></textarea>
-    </label>
+    <div class="uml-fstat" data-testid="model-info-stats">
+        {tf("modelInfoStats", {
+            pkgs: counts.packages,
+            classes: counts.classes,
+            interfaces: counts.interfaces,
+            relations: counts.relations
+        })}
+    </div>
+    <div class="uml-ffoot">
+        <button class="uml-btn sm" type="button" data-act="sample" onclick={onLoadSample}>{t("loadSampleModel")}</button>
+        <button class="uml-btn sm danger" type="button" data-act="clear-model" onclick={onClear}>{t("clearModel")}</button>
+    </div>
 </div>

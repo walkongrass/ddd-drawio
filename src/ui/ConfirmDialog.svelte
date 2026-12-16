@@ -31,22 +31,22 @@
     }
 </script>
 
-<div class="ddd-mask" role="presentation" onclick={onMaskClick}>
-    <div class="ddd-modal is-small" role="dialog" aria-modal="true" aria-labelledby="ddd-confirm-title" data-testid="confirm-dialog">
-        <div class="ddd-pmhead">
-            <h4 id="ddd-confirm-title">{title}</h4>
+<div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
+    <div class="uml-modal is-small" role="dialog" aria-modal="true" aria-labelledby="uml-confirm-title" data-testid="confirm-dialog">
+        <div class="uml-pmhead">
+            <h4 id="uml-confirm-title">{title}</h4>
         </div>
-        <div class="ddd-pmbody">
+        <div class="uml-pmbody">
             {#each lines as line, index (index)}
                 <p data-testid="confirm-line">{line}</p>
             {/each}
         </div>
-        <div class="ddd-pmfoot">
-            <button class="ddd-btn" type="button" data-testid="confirm-cancel" bind:this={cancelEl} onclick={onCancel}>
-                {cancelLabel ?? t("confirmCancel", "取消")}
+        <div class="uml-pmfoot">
+            <button class="uml-btn" type="button" data-testid="confirm-cancel" bind:this={cancelEl} onclick={onCancel}>
+                {cancelLabel ?? t("confirmCancel")}
             </button>
-            <button class="ddd-btn danger-solid" type="button" data-testid="confirm-ok" onclick={onConfirm}>
-                {confirmLabel ?? t("confirmDelete", "删除")}
+            <button class="uml-btn danger-solid" type="button" data-testid="confirm-ok" onclick={onConfirm}>
+                {confirmLabel ?? t("confirmDelete")}
             </button>
         </div>
     </div>

@@ -295,18 +295,24 @@ export function truncateCodePoints(value: string, max: number): string {
  * to 40 code points; members are copied with fresh ids; the copy is inserted
  * right after the original and relations are not copied.
  */
-export function duplicateClassifier(model: Model, id: string, newId?: string): Classifier | null {
+export function duplicateClassifier(
+    model: Model,
+    id: string,
+    newId?: string,
+    options: { suffix?: string; unnamed?: string } = {}
+): Classifier | null {
     const index = model.classifiers.findIndex((classifier) => classifier.id === id);
     if (index < 0) {
         return null;
     }
     const original = model.classifiers[index];
-    const base = original.name.trim() || "未命名";
+    const base = original.name.trim() || options.unnamed || "未命名";
+    const suffix = options.suffix ?? " 副本";
     const copy: Classifier = {
         id: newId ?? createId("n", collectIds(model)),
         kind: original.kind,
         packageId: original.packageId,
-        name: truncateCodePoints(`${base} 副本`, LIMITS.classifierName),
+        name: truncateCodePoints(`${base}${suffix}`, LIMITS.classifierName),
         abstract: original.kind === "class" ? original.abstract : false,
         attributes: [],
         methods: []

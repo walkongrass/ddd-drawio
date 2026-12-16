@@ -1,478 +1,410 @@
-import { fireEvent, within } from "@testing-library/svelte";
-import { tick } from "svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSampleModel } from "@/model/ddd/sample";
-import { createEmptyModel, type Model } from "@/model/ddd/types";
-import ModelPanel from "@/ui/ModelPanel.svelte";
-import { flush, mountPanel, useEn, useZh } from "./helpers";
+import { fireEvent, waitFor, within } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import { createSampleModel } from "@/model/uml/sample";
+import { byTestId, mountPanel, queryByTestId, svgTexts, wait } from "./helpers";
 
-function previewSvg(container: HTMLElement): SVGSVGElement {
-    const svg = container.querySelector('[data-testid="preview-svg"] svg');
-    if (!svg) {
-        throw new Error("preview svg not rendered");
-    }
-    return svg as unknown as SVGSVGElement;
+const sample = createSampleModel;
+
+async function flushSave(ms = 25): Promise<void> {
+    await wait(ms);
 }
 
-function previewText(container: HTMLElement): string {
-    const svg = container.querySelector('[data-testid="preview-svg"] svg');
-    return svg?.textContent ?? "";
-}
-
-function treeText(container: HTMLElement): string {
-    return container.querySelector('[data-testid="model-tree"]')?.textContent ?? "";
-}
-
-function statusEl(container: HTMLElement): HTMLElement {
-    return container.querySelector('[data-testid="save-status"]') as HTMLElement;
-}
-
-function sortable(container: HTMLElement, selector: string): string[] {
-    return Array.from(container.querySelectorAll(selector)).map((el) => el.textContent?.trim() ?? "");
-}
-
-function treeNames(container: HTMLElement, testId: string): string[] {
-    return Array.from(container.querySelectorAll(`[data-testid="${testId}"] .ddd-tname`)).map(
-        (el) => el.textContent?.trim() ?? ""
-    );
-}
-
-function treeSubs(container: HTMLElement, testId: string): string[] {
-    return Array.from(container.querySelectorAll(`[data-testid="${testId}"] .ddd-tsub`)).map(
-        (el) => el.textContent?.trim() ?? ""
-    );
-}
-
-/** Two-context model used by several tests. */
-function twoContextModel(): Model {
-    const model = createEmptyModel("两上下文");
-    model.contexts = [
-        { id: "a", name: "订单", code: "Ordering", type: "CORE" },
-        { id: "b", name: "库存", code: "Inventory", type: "SUPPORTING" },
-        { id: "c", name: "支付", code: "Payment", type: "GENERIC" }
-    ];
-    model.relationships = [{ id: "r-ab", fromContextId: "a", toContextId: "c", pattern: "CUSTOMER_SUPPLIER", label: "下单" }];
-    return model;
-}
-
-describe("ModelPanel · empty state and sample model", () => {
-    beforeEach(() => useZh());
-
-    it("shows the onboarding card for an empty workspace and disables export", async () => {
-        const { store, rendered } = await mountPanel();
-        const { container } = rendered;
-        expect(container.querySelector('[data-testid="empty-state"]')?.textContent).toContain("还没有模型内容");
-        expect(container.querySelector('[data-testid="empty-add-context"]')?.textContent).toContain("新建第一个上下文");
-        expect(container.querySelector('[data-testid="empty-load-sample"]')?.textContent).toContain("加载示例模型");
-        expect(container.querySelector('[data-testid="preview-svg"]')).toBeNull();
-
-        const exportButton = container.querySelector('[data-testid="export-button"]') as HTMLButtonElement;
-        expect(exportButton.disabled).toBe(true);
-        expect(exportButton.getAttribute("title")).toBe("先添加至少 1 个限界上下文");
-
-        // model info form is reachable when nothing is selected
-        expect(container.querySelector('[data-testid="form-model"]')).not.toBeNull();
-        expect(container.querySelector('[data-testid="model-name-error"]')?.textContent).toBe("模型名称不能为空");
-        expect(container.querySelector('[data-testid="tree-context"]')).toBeNull();
-        expect((container.querySelector('[data-testid="add-relationship"]') as HTMLButtonElement).disabled).toBe(true);
-        expect(statusEl(container).textContent).toBe("尚未保存");
-        expect(store.getState().loaded).toBe(true);
+describe("ModelPanel — empty state and sample model", () => {
+    it("shows the empty state, tree empty text, counts and required model-name error", async () => {
+        const { container } = await mountPanel();
+        expect(queryByTestId(container, "empty-state")).not.toBeNull();
+        expect(queryByTestId(container, "tree-empty")).not.toBeNull();
+        expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
+        expect(byTestId(container, "canvas-caption").textContent).toContain("实时预览 · 类图（与导出 .drawio 同布局）");
+        expect(container.querySelector(".uml-diagram")).toBeNull();
+        // Model info form: red bar until a name is entered.
+        const err = byTestId(container, "model-name-error");
+        expect(err.hidden).toBe(false);
+        expect(err.textContent).toBe("模型名称不能为空");
+        // Default tab = class diagram.
+        const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+        expect(tabs.map((tab) => tab.id)).toEqual(["uml-tab-class", "uml-tab-activity", "uml-tab-sequence"]);
+        expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+        expect(tabs[1].getAttribute("aria-selected")).toBe("false");
     });
 
-    it("loads the sample model: 4 contexts, 4 relationships, 5 aggregates, 2 services, 1 reference", async () => {
-        const { store, rendered } = await mountPanel();
-        const { container } = rendered;
+    it("loads the sample model from the empty state (AC-01)", async () => {
+        const { container, store } = await mountPanel();
+        await fireEvent.click(byTestId(container, "empty-sample"));
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(queryByTestId(container, "empty-state")).toBeNull();
+        expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
+        expect(store.getState().file.model.name).toBe("电商订单系统");
+        expect((container.querySelector("#uml-model-name") as HTMLInputElement).value).toBe("电商订单系统");
 
-        await fireEvent.click(container.querySelector('[data-testid="empty-load-sample"]') as HTMLElement);
-        await flush();
-
-        const model = store.getState().file.model;
-        expect(model.name).toBe("电商订单系统");
-        expect(model.contexts).toHaveLength(4);
-        expect(model.relationships).toHaveLength(4);
-        expect(model.aggregates).toHaveLength(5);
-        expect(model.domainServices).toHaveLength(2);
-        expect(model.aggregateReferences).toHaveLength(1);
-
-        // map view tree + preview
-        expect(container.querySelectorAll('[data-testid="tree-context"]')).toHaveLength(4);
-        expect(container.querySelectorAll('[data-testid="tree-relationship"]')).toHaveLength(4);
-        expect(container.querySelector('[data-testid="empty-state"]')).toBeNull();
-        expect(container.querySelector('[data-testid="preview-caption"]')?.textContent).toBe(
-            "实时预览 · 上下文映射（与导出第 1 页一致）"
+        const diagram = container.querySelector(".uml-diagram") as SVGElement;
+        expect(diagram).not.toBeNull();
+        expect(diagram.querySelectorAll(".uml-pkg-frame")).toHaveLength(3);
+        expect(diagram.querySelectorAll(".uml-node")).toHaveLength(6);
+        expect(diagram.querySelectorAll(".uml-edge-group")).toHaveLength(5);
+        expect(byTestId(container, "canvas-caption").textContent).toContain("1029×394");
+        expect(svgTexts(container)).toEqual(
+            expect.arrayContaining(["«package» 订单", "«package» 商品", "«package» 支付", "订单项", "0..*", "1", "发起支付"])
         );
-        const mapText = previewText(container);
-        for (const expected of ["订单", "商品目录", "库存", "支付", "核心域", "customer", "query"].slice(0, 5)) {
-            expect(mapText).toContain(expected);
-        }
-        expect(container.querySelectorAll('[data-testid="preview-svg"] g[data-node]')).toHaveLength(4);
-        expect(container.querySelector('[data-testid="toast"]')?.textContent).toContain("已加载示例模型");
-        // first context selected after loading, form shows 订单
-        expect(container.querySelector('[data-testid="form-context"] [data-testid="form-title"]')?.textContent).toBe("订单");
+        // Model info form stats.
+        expect(byTestId(container, "model-info-stats").textContent).toBe("3 个包 · 5 个类 · 1 个接口 · 5 条关系");
+    });
 
-        // domain view
-        await fireEvent.click(container.querySelector('[data-testid="view-domain"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="domain-context-select"]') && (container.querySelector('[data-testid="domain-context-select"]') as HTMLSelectElement).value).toBe("ctx-order");
-        expect(container.querySelectorAll('[data-testid="tree-aggregate"]')).toHaveLength(2);
-        expect(container.querySelectorAll('[data-testid="tree-reference"]')).toHaveLength(1);
-        expect(container.querySelectorAll('[data-testid="tree-service"]')).toHaveLength(1);
-        expect(container.querySelector('[data-testid="preview-caption"]')?.textContent).toContain("领域模型 — 订单");
-        expect(previewText(container)).toContain("◆ 订单 Order");
-        expect(previewText(container)).toContain("引用 · customerId");
+    it("asks for confirmation before replacing a non-empty model with the sample", async () => {
+        const { container } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
+        const dialog = byTestId(container, "confirm-dialog");
+        expect(dialog.textContent).toContain("加载示例模型");
+        expect(within(dialog).getAllByTestId("confirm-line")[0].textContent).toBe("将把当前模型替换为示例模型，当前内容会被覆盖。");
+        // Cancel keeps the model.
+        await fireEvent.click(byTestId(container, "confirm-cancel"));
+        expect(queryByTestId(container, "confirm-dialog")).toBeNull();
+        expect(byTestId(container, "toast").textContent).toBe("");
+        // Confirm loads a fresh copy (edits discarded).
+        await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+    });
 
-        // switching context shows that context's aggregates only
-        await fireEvent.change(container.querySelector('[data-testid="domain-context-select"]') as HTMLElement, {
-            target: { value: "ctx-payment" }
-        });
-        await flush();
-        expect(treeNames(container, "tree-aggregate")).toEqual(["支付单 Payment"]);
-        expect(previewText(container)).toContain("◆ 支付单 Payment");
-        expect(previewText(container)).not.toContain("订单定价服务");
-        // fallback selection is the first aggregate of the new context
-        expect(container.querySelector('[data-testid="form-aggregate"] [data-testid="form-title"]')?.textContent).toBe("支付单 Payment");
+    it("clears the model after confirmation", async () => {
+        const { container } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-act="clear-model"]') as HTMLElement);
+        expect(byTestId(container, "confirm-dialog").textContent).toContain("清空模型");
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(byTestId(container, "toast").textContent).toBe("已清空模型");
+        expect(queryByTestId(container, "empty-state")).not.toBeNull();
+        expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
     });
 });
 
-describe("ModelPanel · autosave status and model info", () => {
-    beforeEach(() => useZh());
-
-    it("creates contexts with focus in the name field, updates tree + preview, and autosaves", async () => {
-        const { store, plugin, rendered } = await mountPanel({ debounceMs: 50 });
-        const { container } = rendered;
-
-        await fireEvent.click(container.querySelector('[data-testid="empty-add-context"]') as HTMLElement);
-        await flush();
-        const model = store.getState().file.model;
-        expect(model.contexts).toHaveLength(1);
-        expect(model.contexts[0].name).toBe("新上下文");
-        expect(model.contexts[0].type).toBe("SUPPORTING");
-        expect(container.querySelector('[data-testid="empty-state"]')).toBeNull();
-
-        // the name input is focused (and selected) right after creating
-        const nameInput = container.querySelector('[data-testid="form-context"] [data-testid="field-name"]') as HTMLInputElement;
+describe("ModelPanel — tree, package and classifier CRUD", () => {
+    it("shows the tree in the spec order and respects the package context for add buttons", async () => {
+        const { container } = await mountPanel({ model: sample() });
+        const rows = Array.from(container.querySelectorAll(".uml-tree [data-sel]")).map((el) => el.getAttribute("data-sel"));
+        expect(rows).toEqual([
+            "package:pkg-order",
+            "classifier:n-order-item",
+            "classifier:n-order",
+            "package:pkg-product",
+            "classifier:n-product",
+            "package:pkg-pay",
+            "classifier:n-channel",
+            "classifier:n-card",
+            "classifier:n-alipay"
+        ]);
+        // Select package 商品 → ＋类 creates inside it and focuses the name field.
+        await fireEvent.click(container.querySelector('[data-sel="package:pkg-product"]') as HTMLElement);
+        expect(byTestId(container, "form-title").textContent).toBe("商品");
+        await fireEvent.click(byTestId(container, "add-class"));
+        expect(byTestId(container, "form-title").textContent).toBe("新类");
+        const nameInput = container.querySelector('input[data-bind="node.name"]') as HTMLInputElement;
         expect(document.activeElement).toBe(nameInput);
-        expect(nameInput.value).toBe("新上下文");
-
-        // typing in the form updates the tree and the live preview in the same frame
-        await fireEvent.input(nameInput, { target: { value: "订单 <核心>" } });
-        await flush();
-        expect(treeText(container)).toContain("订单 <核心>");
-        expect(previewText(container)).toContain("订单 <核心>");
-        // escaped in the SVG source
-        expect(container.querySelector('[data-testid="preview-svg"]')?.innerHTML).toContain("订单 &lt;核心&gt;");
-
-        // status shows saving while dirty and saved HH:mm after the debounce
-        expect(statusEl(container).textContent).toBe("保存中…");
-        expect(statusEl(container).dataset.state).toBe("saving");
-
-        // Poll instead of sleeping a fixed time: under load the debounce timer
-        // may fire late and a fixed setTimeout would make this test flaky.
-        await vi.waitFor(
-            () => {
-                expect(statusEl(container).dataset.state).toBe("saved");
-                expect(statusEl(container).textContent).toMatch(/^已保存 \d{2}:\d{2}$/);
-            },
-            { timeout: 3000, interval: 20 }
-        );
-        await flush();
-        const saved = plugin.files["model.json"] as { rev: number; model: Model; updatedAt: string };
-        expect(saved.model.contexts[0].name).toBe("订单 <核心>");
-        expect(saved.rev).toBe(1);
-        expect(plugin.saveCalls).toBe(1);
-
-        // no manual save button exists
-        const buttons = Array.from(container.querySelectorAll("button")).map((button) => button.textContent?.trim() ?? "");
-        expect(buttons).not.toContain("立即保存");
-        expect(buttons).not.toContain("保存");
+        const selectedRow = container.querySelector(".uml-tree [data-sel].on");
+        expect(selectedRow?.textContent).toContain("新类");
+        // It is created under 商品 (the 4th child row after 商品 package).
+        const treeRows = Array.from(container.querySelectorAll(".uml-tree [data-sel]"));
+        const productIdx = treeRows.findIndex((el) => el.getAttribute("data-sel") === "package:pkg-product");
+        expect(treeRows[productIdx + 1].getAttribute("data-sel")?.startsWith("classifier:")).toBe(true);
     });
 
-    it("edits the model name and description from the top bar / model info form and saves again", async () => {
-        const { store, plugin, rendered } = await mountPanel({ model: twoContextModel(), debounceMs: 5 });
-        const { container } = rendered;
+    it("creates top-level packages and nested sub-packages, focusing the name input", async () => {
+        const { container, store } = await mountPanel();
+        await fireEvent.click(byTestId(container, "add-package"));
+        expect(byTestId(container, "form-title").textContent).toBe("新包");
+        const pkgInput = container.querySelector('input[data-bind="pkg.name"]') as HTMLInputElement;
+        expect(document.activeElement).toBe(pkgInput);
+        await fireEvent.input(pkgInput, { target: { value: "订单" } });
+        expect(byTestId(container, "form-title").textContent).toBe("订单");
+        // Sub-package via the package form.
+        await fireEvent.click(container.querySelector('[data-act="add-subpkg"]') as HTMLElement);
+        expect(byTestId(container, "form-title").textContent).toBe("新子包");
+        expect(store.getState().file.model.packages).toHaveLength(2);
+        const child = store.getState().file.model.packages[1];
+        expect(child.parentId).toBe(store.getState().file.model.packages[0].id);
+        // Parent select excludes itself and descendants: only top-level parent available.
+        const parentSelect = container.querySelector('select[data-bind-change="pkg.parentId"]') as HTMLSelectElement;
+        const optionValues = Array.from(parentSelect.querySelectorAll("option")).map((o) => o.value);
+        expect(optionValues).toEqual(["", store.getState().file.model.packages[0].id]);
+    });
 
-        // with contexts present, map view selects the first context: the model info form is under the empty selection.
-        // Switch to an empty domain context to reach it, or clear selection via domain view with a context without aggregates.
-        await fireEvent.click(container.querySelector('[data-testid="view-domain"]') as HTMLElement);
-        await flush();
+    it("renames packages live in tree and preview, and moves them via the parent select", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="package:pkg-product"]') as HTMLElement);
+        const pkgInput = container.querySelector('input[data-bind="pkg.name"]') as HTMLInputElement;
+        await fireEvent.input(pkgInput, { target: { value: "商品目录" } });
+        expect(container.querySelector('[data-sel="package:pkg-product"] .uml-t-name')?.textContent).toBe("商品目录");
+        expect(svgTexts(container)).toContain("«package» 商品目录");
+        // Move 商品目录 under 支付.
+        const parentSelect = container.querySelector('select[data-bind-change="pkg.parentId"]') as HTMLSelectElement;
+        await fireEvent.change(parentSelect, { target: { value: "pkg-pay" } });
+        expect(store.getState().file.model.packages.find((p) => p.id === "pkg-product")?.parentId).toBe("pkg-pay");
+        // The tree nests it (indent padding grows).
+        const row = container.querySelector('[data-sel="package:pkg-product"]') as HTMLElement;
+        expect(row.getAttribute("style")).toContain("padding-left: 20px");
+    });
 
-        // top bar name input
-        const topName = container.querySelector('[data-testid="model-name"]') as HTMLInputElement;
-        expect(topName.value).toBe("两上下文");
-        await fireEvent.input(topName, { target: { value: "新模型名" } });
-        await flush();
-        expect(store.getState().file.model.name).toBe("新模型名");
+    it("deletes a package after confirmation listing the cascade counts", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="package:pkg-pay"]') as HTMLElement);
+        await fireEvent.click(container.querySelector('[data-act="del-pkg"]') as HTMLElement);
+        const dialog = byTestId(container, "confirm-dialog");
+        const lines = within(dialog).getAllByTestId("confirm-line").map((el) => el.textContent);
+        expect(lines).toEqual(["删除包「支付」？", "其下 0 个子包、2 个类、1 个接口、3 条关系将一并删除。"]);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(byTestId(container, "toast").textContent).toBe("已删除包");
+        expect(store.getState().file.model.packages.map((p) => p.id)).toEqual(["pkg-order", "pkg-product"]);
+        expect(store.getState().file.model.classifiers).toHaveLength(3);
+        expect(store.getState().file.model.relations.map((r) => r.id)).toEqual(["e-order-items", "e-item-product"]);
+        // Selection cleared → model info form.
+        expect(queryByTestId(container, "model-name-error")).not.toBeNull();
+    });
 
-        // model info form becomes reachable when the current context has no aggregates:
-        // add a context in the map view, then switch the domain view to it.
-        await fireEvent.click(container.querySelector('[data-testid="view-map"]') as HTMLElement);
-        await flush();
-        await fireEvent.click(container.querySelector('[data-testid="add-context"]') as HTMLElement);
-        await flush();
-        const newCtxId = store.getState().file.model.contexts[3].id;
-        await fireEvent.click(container.querySelector('[data-testid="view-domain"]') as HTMLElement);
-        await flush();
-        await fireEvent.change(container.querySelector('[data-testid="domain-context-select"]') as HTMLElement, {
-            target: { value: newCtxId }
-        });
-        await flush();
-        expect(container.querySelector('[data-testid="form-model"]')).not.toBeNull();
-        const infoName = container.querySelector('[data-testid="model-info-name"]') as HTMLInputElement;
-        expect(infoName.value).toBe("新模型名");
-        await fireEvent.input(infoName, { target: { value: "第三版模型" } });
-        await fireEvent.input(container.querySelector('[data-testid="model-info-description"]') as HTMLElement, {
-            target: { value: "模型描述文本" }
-        });
-        await flush();
-        expect(store.getState().file.model.name).toBe("第三版模型");
-        expect(store.getState().file.model.description).toBe("模型描述文本");
-        expect((container.querySelector('[data-testid="model-name"]') as HTMLInputElement).value).toBe("第三版模型");
+    it("edits classifier name, package and abstract flag; interfaces have no abstract checkbox", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-product"]') as HTMLElement);
+        expect(byTestId(container, "form-title").textContent).toBe("商品 Product");
+        const nameInput = container.querySelector('input[data-bind="node.name"]') as HTMLInputElement;
+        await fireEvent.input(nameInput, { target: { value: "商品 Item" } });
+        expect(container.querySelector('[data-sel="classifier:n-product"] .uml-t-name')?.textContent).toBe("商品 Item");
+        expect(svgTexts(container)).toContain("商品 Item");
+        // Clear → error visible, title placeholder.
+        await fireEvent.input(nameInput, { target: { value: "  " } });
+        expect(byTestId(container, "name-error").hidden).toBe(false);
+        expect(byTestId(container, "form-title").textContent).toBe("未命名类");
+        await fireEvent.input(nameInput, { target: { value: "商品 Product" } });
+        // Abstract checkbox.
+        const abstract = container.querySelector('input[data-bind-change="node.isAbstract"]') as HTMLInputElement;
+        expect(abstract.checked).toBe(false);
+        await fireEvent.click(abstract);
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.abstract).toBe(true);
+        // Move to 支付 package.
+        const pkgSelect = container.querySelector('select[data-bind-change="node.packageId"]') as HTMLSelectElement;
+        await fireEvent.change(pkgSelect, { target: { value: "pkg-pay" } });
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.packageId).toBe("pkg-pay");
+        // Interface has no abstract checkbox.
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-channel"]') as HTMLElement);
+        expect(container.querySelector('input[data-bind-change="node.isAbstract"]')).toBeNull();
+        expect(container.querySelector(".uml-fkind")?.textContent).toContain("接口");
+    });
 
-        // empty model name shows a readable error
-        await fireEvent.input(infoName, { target: { value: "   " } });
-        await flush();
-        expect(container.querySelector('[data-testid="model-name-error"]')?.textContent).toBe("模型名称不能为空");
+    it("duplicates a classifier after the original and selects it", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-order-item"]') as HTMLElement);
+        await fireEvent.click(container.querySelector('[data-act="dup-node"]') as HTMLElement);
+        expect(byTestId(container, "toast").textContent).toBe("已复制");
+        expect(byTestId(container, "form-title").textContent).toBe("订单行 OrderItem 副本");
+        const model = store.getState().file.model;
+        const idx = model.classifiers.findIndex((c) => c.id === "n-order-item");
+        expect(model.classifiers[idx + 1].name).toBe("订单行 OrderItem 副本");
+        expect(model.classifiers[idx + 1].attributes.map((a) => a.text)).toEqual(["- productId: UUID", "- quantity: int", "- unitPrice: Money"]);
+        expect(model.relations).toHaveLength(5);
+    });
 
-        await vi.waitFor(
-            () => {
-                expect((plugin.files["model.json"] as { model: Model } | undefined)?.model.name).toBe("   ");
-            },
-            { timeout: 3000, interval: 20 }
-        );
-        await flush();
+    it("deletes a classifier after confirmation listing its relations", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-channel"]') as HTMLElement);
+        await fireEvent.click(container.querySelector('[data-act="del-node"]') as HTMLElement);
+        const lines = within(byTestId(container, "confirm-dialog")).getAllByTestId("confirm-line").map((el) => el.textContent);
+        expect(lines).toEqual(["删除接口「支付渠道 PaymentChannel」？", "与它相连的 3 条关系将一并删除。"]);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(byTestId(container, "toast").textContent).toBe("已删除接口");
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-channel")).toBeUndefined();
+        expect(store.getState().file.model.relations.map((r) => r.id)).toEqual(["e-order-items", "e-item-product"]);
     });
 });
 
-describe("ModelPanel · context and relationship CRUD (map view)", () => {
-    beforeEach(() => useZh());
-
-    it("renames, changes type, duplicates, reorders and deletes contexts", async () => {
-        const { store, rendered } = await mountPanel({ model: twoContextModel(), debounceMs: 5 });
-        const { container } = rendered;
-        expect(treeNames(container, "tree-context")).toEqual(["订单", "库存", "支付"]);
-        expect(treeSubs(container, "tree-context")).toEqual(["Ordering", "Inventory", "Payment"]);
-
-        // select the second context from the tree
-        await fireEvent.click(container.querySelectorAll('[data-testid="tree-context"] .ddd-tmain')[1] as HTMLElement);
-        await flush();
-        const nameInput = container.querySelector('[data-testid="form-context"] [data-testid="field-name"]') as HTMLInputElement;
-        expect(nameInput.value).toBe("库存");
-
-        // optional fields + type radio
-        await fireEvent.input(nameInput, { target: { value: "库存中心" } });
-        await fireEvent.input(container.querySelector('[data-testid="field-code"]') as HTMLElement, { target: { value: "Stock" } });
-        await fireEvent.input(container.querySelector('[data-testid="field-responsibility"]') as HTMLElement, {
-            target: { value: "管理可售库存" }
-        });
-        await fireEvent.input(container.querySelector('[data-testid="field-team"]') as HTMLElement, { target: { value: "供应链" } });
-        await fireEvent.click(container.querySelector('[data-testid="field-type-CORE"]') as HTMLElement);
-        await flush();
-
-        let stored = store.getState().file.model.contexts[1];
-        expect(stored).toMatchObject({
-            id: "b",
-            name: "库存中心",
-            code: "Stock",
-            type: "CORE",
-            responsibility: "管理可售库存",
-            team: "供应链"
-        });
-        expect(treeText(container)).toContain("库存中心");
-        expect(previewText(container)).toContain("库存中心");
-        expect(previewText(container)).toContain("Stock");
-
-        // stats line
-        expect(container.querySelector('[data-testid="context-stats"]')?.textContent).toBe("聚合 0 · 领域服务 0 · 关联关系 0");
-
-        // duplicate the selected context
-        await fireEvent.click(container.querySelector('[data-testid="form-context"] [data-testid="duplicate"]') as HTMLElement);
-        await flush();
-        const afterDup = store.getState().file.model.contexts;
-        expect(afterDup).toHaveLength(4);
-        expect(afterDup[3]).toMatchObject({ name: "库存中心 副本", code: "StockCopy", type: "CORE" });
-        expect(afterDup[3].id).not.toBe("b");
-        expect(container.querySelector('[data-testid="form-context"] [data-testid="field-name"]')).toHaveProperty("value", "库存中心 副本");
-        expect(treeNames(container, "tree-context").at(-1)).toBe("库存中心 副本");
-        expect(treeSubs(container, "tree-context").at(-1)).toBe("StockCopy");
-
-        // reorder: move the copy (last) up once
-        const copyId = afterDup[3].id;
-        const lastRow = container.querySelectorAll('[data-testid="tree-context"]')[3] as HTMLElement;
-        const upButton = within(lastRow).getByTitle("上移");
-        await fireEvent.click(upButton);
-        await flush();
-        expect(store.getState().file.model.contexts.map((context) => context.id)).toEqual(["a", "b", copyId, "c"]);
-        expect(treeNames(container, "tree-context")).toEqual(["订单", "库存中心", "库存中心 副本", "支付"]);
-        expect(treeSubs(container, "tree-context")).toEqual(["Ordering", "Stock", "StockCopy", "Payment"]);
-
-        // first row's up button and last row's down button are disabled
-        const rows = container.querySelectorAll('[data-testid="tree-context"]');
-        expect((within(rows[0] as HTMLElement).getByTitle("上移") as HTMLButtonElement).disabled).toBe(true);
-        expect((within(rows[3] as HTMLElement).getByTitle("下移") as HTMLButtonElement).disabled).toBe(true);
-
-        // delete the copy → confirmation → cancel keeps it
-        await fireEvent.click(container.querySelector('[data-testid="form-context"] [data-testid="delete"]') as HTMLElement);
-        await flush();
-        const dialog = container.querySelector('[data-testid="confirm-dialog"]') as HTMLElement;
-        expect(dialog).not.toBeNull();
-        expect(dialog.textContent).toContain("删除上下文「库存中心 副本」？");
-        expect(dialog.textContent).toContain("其下 0 个聚合、0 个领域服务、0 条关联关系将一并删除。");
-        // focus starts on the safe (cancel) button
-        expect(document.activeElement).toBe(container.querySelector('[data-testid="confirm-cancel"]'));
-
-        await fireEvent.click(container.querySelector('[data-testid="confirm-cancel"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="confirm-dialog"]')).toBeNull();
-        expect(store.getState().file.model.contexts).toHaveLength(4);
-
-        // Escape closes the dialog too
-        await fireEvent.click(container.querySelector('[data-testid="form-context"] [data-testid="delete"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="confirm-dialog"]')).not.toBeNull();
-        await fireEvent.keyDown(window, { key: "Escape" });
-        await flush();
-        expect(container.querySelector('[data-testid="confirm-dialog"]')).toBeNull();
-        expect(store.getState().file.model.contexts).toHaveLength(4);
-
-        // confirm the delete
-        await fireEvent.click(container.querySelector('[data-testid="form-context"] [data-testid="delete"]') as HTMLElement);
-        await flush();
-        await fireEvent.click(container.querySelector('[data-testid="confirm-ok"]') as HTMLElement);
-        await flush();
-        stored = store.getState().file.model.contexts.find((context) => context.id === copyId)!;
-        expect(stored).toBeUndefined();
-        expect(store.getState().file.model.contexts.map((context) => context.id)).toEqual(["a", "b", "c"]);
-        expect(container.querySelector('[data-testid="confirm-dialog"]')).toBeNull();
+describe("ModelPanel — model name and save status", () => {
+    it("keeps the top bar name and the model info form in sync and shows the required error", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        const topInput = container.querySelector("#uml-model-name") as HTMLInputElement;
+        expect(topInput.value).toBe("电商订单系统");
+        await fireEvent.input(topInput, { target: { value: "订单系统" } });
+        const formInput = container.querySelector('input[data-bind="model.name"]') as HTMLInputElement;
+        expect(formInput.value).toBe("订单系统");
+        await fireEvent.input(formInput, { target: { value: "" } });
+        expect(topInput.value).toBe("");
+        expect(byTestId(container, "model-name-error").hidden).toBe(false);
+        expect(store.getState().file.model.name).toBe("");
     });
 
-    it("deleting the last context returns to the empty state", async () => {
-        const model = createEmptyModel("只有一个");
-        model.contexts = [{ id: "only", name: "唯一", type: "CORE" }];
-        const { store, rendered } = await mountPanel({ model });
-        const { container } = rendered;
-        await fireEvent.click(container.querySelector('[data-testid="form-context"] [data-testid="delete"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="confirm-dialog"]')?.textContent).toContain("删除上下文「唯一」？");
-        await fireEvent.click(container.querySelector('[data-testid="confirm-ok"]') as HTMLElement);
-        await flush();
-        expect(store.getState().file.model.contexts).toHaveLength(0);
-        expect(container.querySelector('[data-testid="empty-state"]')).not.toBeNull();
-        expect(container.querySelector('[data-testid="export-button"]')).toHaveProperty("disabled", true);
+    it("autosaves edits and shows the saved time", async () => {
+        const { container, plugin, store } = await mountPanel({ model: sample() });
+        await fireEvent.input(container.querySelector("#uml-model-name") as HTMLInputElement, { target: { value: "改名" } });
+        await flushSave();
+        expect((plugin.files["model.json"] as { model: { name: string } }).model.name).toBe("改名");
+        expect(byTestId(container, "save-status").getAttribute("data-state")).toBe("saved");
+        expect(byTestId(container, "save-status").textContent).toContain("已保存");
+        expect(store.getState().dirty).toBe(false);
     });
 
-    it("creates a relationship on the first free pair, blocks duplicates, edits pattern/ends/label/note and deletes", async () => {
-        const { store, rendered } = await mountPanel({ model: twoContextModel(), debounceMs: 5 });
-        const { container } = rendered;
-        // existing: a(订单) → c(支付) C/S. free pairs: a→b, b→c (and reverses)
-        expect(container.querySelectorAll('[data-testid="tree-relationship"]')).toHaveLength(1);
-
-        await fireEvent.click(container.querySelector('[data-testid="add-relationship"]') as HTMLElement);
-        await flush();
-        let model = store.getState().file.model;
-        expect(model.relationships).toHaveLength(2);
-        expect(model.relationships[1]).toMatchObject({
-            fromContextId: "a",
-            toContextId: "b",
-            pattern: "CUSTOMER_SUPPLIER",
-            label: ""
-        });
-        const newId = model.relationships[1].id;
-        const relForm = container.querySelector('[data-testid="form-relationship"]') as HTMLElement;
-        expect(relForm.querySelector('[data-testid="form-title"]')?.textContent).toBe("客户-供应商 C/S");
-        expect(container.querySelectorAll('[data-testid="tree-relationship"]')).toHaveLength(2);
-        expect(sortable(container, '[data-testid="tree-relationship"] .ddd-tsub')).toEqual(["客户-供应商 C/S", "客户-供应商 C/S"]);
-
-        // pattern → CONFORMIST updates form direction labels and preview
-        await fireEvent.change(container.querySelector('[data-testid="field-pattern"]') as HTMLElement, {
-            target: { value: "CONFORMIST" }
-        });
-        await flush();
-        model = store.getState().file.model;
-        expect(model.relationships.find((rel) => rel.id === newId)?.pattern).toBe("CONFORMIST");
-        expect(previewText(container)).toContain("跟随者 CF");
-        expect(relForm.textContent).toContain("下游（消费方 / 依赖方）");
-        expect(relForm.textContent).toContain("上游（供应方 / 被依赖方）");
-
-        // pattern → PARTNERSHIP (symmetric) switches the form to participant A/B
-        await fireEvent.change(container.querySelector('[data-testid="field-pattern"]') as HTMLElement, {
-            target: { value: "PARTNERSHIP" }
-        });
-        await flush();
-        expect(relForm.textContent).toContain("参与方 A");
-        expect(relForm.textContent).toContain("参与方 B");
-        expect(relForm.textContent).not.toContain("下游（消费方 / 依赖方）");
-        expect(relForm.textContent).toContain("对称关系：两端为平等的参与方（不画单向箭头）");
-
-        // set both ends to the same context → red error and the edge is not drawn
-        const linesBefore = previewSvg(container).querySelectorAll("line").length;
-        await fireEvent.change(container.querySelector('[data-testid="field-to"]') as HTMLElement, { target: { value: "a" } });
-        await flush();
-        expect(container.querySelector('[data-testid="relation-same-error"]')?.textContent).toBe("两端不能是同一个上下文。");
-        // the preview skips the invalid relationship (one fewer edge line)
-        expect(previewSvg(container).querySelectorAll("line").length).toBe(linesBefore - 1);
-
-        // point it at b again → error disappears; now make it duplicate the existing a→c pair
-        await fireEvent.change(container.querySelector('[data-testid="field-to"]') as HTMLElement, { target: { value: "b" } });
-        await flush();
-        expect(container.querySelector('[data-testid="relation-same-error"]')).toBeNull();
-        // existing relation a→c; change its to=b gives duplicate too. Use the other: set new relation from=b, to=c → b–c free; then...
-        // simplest duplicate: select the first relationship (a→c) and change its to to b while new one is a→b
-        await fireEvent.click(container.querySelectorAll('[data-testid="tree-relationship"] .ddd-tmain')[0] as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="form-title"]')?.textContent).toBe("客户-供应商 C/S");
-        await fireEvent.change(container.querySelector('[data-testid="field-to"]') as HTMLElement, { target: { value: "b" } });
-        await flush();
-        expect(container.querySelector('[data-testid="relation-dup-error"]')?.textContent).toBe(
-            "这两个上下文之间已存在另一条关系（每对上下文仅允许 1 条）。"
-        );
-        // restore
-        await fireEvent.change(container.querySelector('[data-testid="field-to"]') as HTMLElement, { target: { value: "c" } });
-        await flush();
-        expect(container.querySelector('[data-testid="relation-dup-error"]')).toBeNull();
-
-        // label + note
-        await fireEvent.input(container.querySelector('[data-testid="field-label"]') as HTMLElement, { target: { value: "查询价格" } });
-        await fireEvent.input(container.querySelector('[data-testid="field-note"]') as HTMLElement, { target: { value: "仅记录" } });
-        await flush();
-        model = store.getState().file.model;
-        expect(model.relationships.find((rel) => rel.id === "r-ab")?.label).toBe("查询价格");
-        expect(model.relationships.find((rel) => rel.id === "r-ab")?.note).toBe("仅记录");
-        expect(previewText(container)).toContain("查询价格");
-        expect(previewText(container)).not.toContain("仅记录");
-        expect(container.querySelector('[data-testid="toast"]')?.textContent).toBe("");
-
-        // delete the relationship with confirmation
-        await fireEvent.click(container.querySelector('[data-testid="form-relationship"] [data-testid="delete"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="confirm-dialog"]')?.textContent).toContain("删除「订单 → 支付」这条映射关系？");
-        await fireEvent.click(container.querySelector('[data-testid="confirm-ok"]') as HTMLElement);
-        await flush();
-        expect(store.getState().file.model.relationships.map((rel) => rel.id)).toEqual([newId]);
+    it("shows a save failure with a retry button", async () => {
+        const { container, plugin, store } = await mountPanel({ model: sample() });
+        plugin.failSave = true;
+        await fireEvent.input(container.querySelector("#uml-model-name") as HTMLInputElement, { target: { value: "失败" } });
+        await flushSave();
+        expect(byTestId(container, "save-status").getAttribute("data-state")).toBe("error");
+        expect(byTestId(container, "save-status").textContent).toContain("保存失败");
+        expect(byTestId(container, "save-retry")).toBeTruthy();
+        plugin.failSave = false;
+        await fireEvent.click(byTestId(container, "save-retry"));
+        await waitFor(() => expect(byTestId(container, "save-status").getAttribute("data-state")).toBe("saved"));
+        expect(store.getState().error).toBe("");
     });
 
-    it("toasts when every context pair is already connected", async () => {
-        const model = createEmptyModel("m");
-        model.contexts = [
-            { id: "a", name: "A", type: "CORE" },
-            { id: "b", name: "B", type: "SUPPORTING" }
-        ];
-        model.relationships = [{ id: "r1", fromContextId: "b", toContextId: "a", pattern: "PARTNERSHIP" }];
-        const { store, rendered } = await mountPanel({ model });
-        const { container } = rendered;
-        await fireEvent.click(container.querySelector('[data-testid="add-relationship"]') as HTMLElement);
-        await flush();
-        expect(container.querySelector('[data-testid="toast"]')?.textContent).toContain("每对上下文之间仅允许 1 条关系");
-        expect(store.getState().file.model.relationships).toHaveLength(1);
-        // symmetric relationship renders with ↔ in the tree
-        expect(treeText(container)).toContain("↔");
+    it("shows the legacy DDD backup notice once and lets it be dismissed", async () => {
+        const legacy = {
+            schemaVersion: 1,
+            rev: 1,
+            updatedAt: "",
+            model: { name: "旧", contexts: [{ id: "c" }], relationships: [], aggregates: [], domainServices: [] }
+        };
+        const { container, plugin } = await mountPanel({ plugin: (await import("./helpers")).fakePlugin({ "model.json": legacy }) });
+        const notice = byTestId(container, "notice-bar");
+        expect(notice.textContent).toContain("旧版 DDD 模型已备份到 model.v1.backup.json，当前为空模型");
+        expect(plugin.files["model.v1.backup.json"]).toEqual(legacy);
+        await fireEvent.click(notice.querySelector(".uml-x-btn") as HTMLElement);
+        expect(queryByTestId(container, "notice-bar")).toBeNull();
+    });
+});
+
+describe("ModelPanel — member line editor", () => {
+    it("adds lines with Enter, keeps focus on the quick input, and updates counts/preview", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-product"]') as HTMLElement);
+        const quick = container.querySelector('[data-role="quick"][data-list="attributes"]') as HTMLInputElement;
+        expect(quick.placeholder).toBe("- id: UUID");
+        await fireEvent.input(quick, { target: { value: "- stock: int" } });
+        await fireEvent.keyDown(quick, { key: "Enter" });
+        expect(quick.value).toBe("");
+        expect(document.activeElement).toBe(quick);
+        expect(byTestId(container, "toast").textContent).toBe("已添加");
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.attributes.map((a) => a.text)).toEqual([
+            "- id: UUID",
+            "- name: String",
+            "- price: Money",
+            "- stock: int"
+        ]);
+        expect(container.querySelector('[data-count="attributes"]')?.textContent).toBe("4");
+        expect(svgTexts(container)).toContain("- stock: int");
+        // Empty Enter is a no-op and keeps focus.
+        await fireEvent.keyDown(quick, { key: "Enter" });
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.attributes).toHaveLength(4);
+        expect(document.activeElement).toBe(quick);
+        // The ＋ button behaves the same.
+        await fireEvent.input(quick, { target: { value: "- tag: String" } });
+        await fireEvent.click(quick.parentElement?.querySelector(".uml-ibtn") as HTMLElement);
+        expect(byTestId(container, "toast").textContent).toBe("已添加");
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.attributes).toHaveLength(5);
     });
 
-    it("disables new relationship with fewer than 2 contexts and explains why", async () => {
-        const model = createEmptyModel("m");
-        model.contexts = [{ id: "a", name: "A", type: "CORE" }];
-        const { rendered } = await mountPanel({ model });
-        const button = rendered.container.querySelector('[data-testid="add-relationship"]') as HTMLButtonElement;
-        expect(button.disabled).toBe(true);
-        expect(button.getAttribute("title")).toBe("至少需要 2 个上下文");
+    it("adds several lines at once from multi-line paste, merging the typed prefix", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-product"]') as HTMLElement);
+        const quick = container.querySelector('[data-role="quick"][data-list="attributes"]') as HTMLInputElement;
+        await fireEvent.input(quick, { target: { value: "- prefix: int" } });
+        await fireEvent.paste(quick, { clipboardData: { getData: () => "- one: int\n\n  - two: int  \r\n- three: int\n" } });
+        expect(quick.value).toBe("");
+        expect(byTestId(container, "toast").textContent).toBe("已添加 4 条");
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.attributes.slice(3).map((a) => a.text)).toEqual([
+            "- prefix: int",
+            "- one: int",
+            "- two: int",
+            "- three: int"
+        ]);
+        // Single-line paste is left to the normal input path (no preventDefault / no batch add).
+        await fireEvent.paste(quick, { clipboardData: { getData: () => "- single: int" } });
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")?.attributes).toHaveLength(7);
+    });
+
+    it("supports inline edit, Enter-to-insert blank line, Backspace-to-remove, reorder and delete", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-order-item"]') as HTMLElement);
+        const getAttrs = () => store.getState().file.model.classifiers.find((c) => c.id === "n-order-item")?.attributes ?? [];
+        const inlineInputs = () => Array.from(container.querySelectorAll('input[data-role="inline"][data-list="attributes"]')) as HTMLInputElement[];
+        expect(inlineInputs()).toHaveLength(3);
+        // Inline edit updates model + preview.
+        await fireEvent.input(inlineInputs()[0], { target: { value: "- productId: String" } });
+        expect(getAttrs()[0].text).toBe("- productId: String");
+        expect(svgTexts(container)).toContain("- productId: String");
+
+        // Enter on a non-empty row inserts a blank line after it and focuses it.
+        const first = inlineInputs()[0];
+        first.value = "- productId: String";
+        await fireEvent.keyDown(first, { key: "Enter" });
+        await wait(0);
+        expect(getAttrs().map((a) => a.text)).toEqual(["- productId: String", "", "- quantity: int", "- unitPrice: Money"]);
+        const afterInsert = inlineInputs();
+        expect(afterInsert).toHaveLength(4);
+        expect(document.activeElement).toBe(afterInsert[1]);
+        expect(byTestId(container, "toast").textContent).toBe("");
+
+        // Enter on an empty row does nothing.
+        afterInsert[1].value = "";
+        await fireEvent.keyDown(afterInsert[1], { key: "Enter" });
+        expect(getAttrs()).toHaveLength(4);
+
+        // Backspace on an empty row removes it and focuses the previous row.
+        await fireEvent.keyDown(afterInsert[1], { key: "Backspace" });
+        await wait(0);
+        expect(getAttrs().map((a) => a.text)).toEqual(["- productId: String", "- quantity: int", "- unitPrice: Money"]);
+        expect(document.activeElement).toBe(inlineInputs()[0]);
+
+        // Move down / up and delete.
+        const attrList = () => container.querySelector('.uml-ilist[data-list="attributes"]') as HTMLElement;
+        const rowButtons = () => Array.from(attrList().querySelectorAll(".uml-irow .uml-ibtn")) as HTMLButtonElement[];
+        // First row: up disabled; last row: down disabled.
+        expect(rowButtons()[0].disabled).toBe(true);
+        expect(rowButtons()[2].disabled).toBe(false);
+        // Down on first row (buttons: [up, down, del] per row).
+        await fireEvent.click(rowButtons()[1]);
+        expect(getAttrs().map((a) => a.text)).toEqual(["- quantity: int", "- productId: String", "- unitPrice: Money"]);
+        // Up on the row now at index 1.
+        await fireEvent.click(rowButtons()[3]);
+        expect(getAttrs().map((a) => a.text)).toEqual(["- productId: String", "- quantity: int", "- unitPrice: Money"]);
+        // Last row's down is disabled.
+        expect(rowButtons()[7].disabled).toBe(true);
+        // Delete second row.
+        await fireEvent.click(rowButtons()[5]);
+        expect(getAttrs().map((a) => a.text)).toEqual(["- productId: String", "- unitPrice: Money"]);
+    });
+
+    it("parses visibility, {static} and {abstract} markers in the preview and keeps raw text in the model", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-product"]') as HTMLElement);
+        const quick = container.querySelector('[data-role="quick"][data-list="methods"]') as HTMLInputElement;
+        await fireEvent.input(quick, { target: { value: "{static} + make(): Product" } });
+        await fireEvent.keyDown(quick, { key: "Enter" });
+        await fireEvent.input(quick, { target: { value: "{ABSTRACT} + check(): boolean" } });
+        await fireEvent.keyDown(quick, { key: "Enter" });
+        await fireEvent.input(quick, { target: { value: "- items: List<OrderItem>" } });
+        // Add the generic line as an attribute instead: switch field.
+        const attrQuick = container.querySelector('[data-role="quick"][data-list="attributes"]') as HTMLInputElement;
+        await fireEvent.input(attrQuick, { target: { value: "- items: List<OrderItem>" } });
+        await fireEvent.keyDown(attrQuick, { key: "Enter" });
+
+        const product = store.getState().file.model.classifiers.find((c) => c.id === "n-product");
+        // Raw text (with markers) is stored verbatim.
+        expect(product?.methods.slice(-2).map((m) => m.text)).toEqual(["{static} + make(): Product", "{ABSTRACT} + check(): boolean"]);
+        expect(product?.attributes.slice(-1)[0].text).toBe("- items: List<OrderItem>");
+
+        const texts = svgTexts(container);
+        expect(texts).toContain("+ make(): Product");
+        expect(texts).toContain("+ check(): boolean");
+        expect(texts).toContain("- items: List<OrderItem>");
+        expect(texts.join("\n")).not.toContain("{static}");
+        expect(texts.join("\n")).not.toContain("{ABSTRACT}");
+        const staticEl = Array.from(container.querySelectorAll(".uml-diagram text")).find((el) => el.textContent?.includes("+ make(): Product"));
+        const abstractEl = Array.from(container.querySelectorAll(".uml-diagram text")).find((el) => el.textContent?.includes("+ check(): boolean"));
+        expect(staticEl?.getAttribute("style")).toContain("underline");
+        expect(abstractEl?.getAttribute("style")).toContain("italic");
+    });
+
+    it("uses interface-specific placeholders", async () => {
+        const { container } = await mountPanel({ model: sample() });
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-channel"]') as HTMLElement);
+        expect((container.querySelector('[data-role="quick"][data-list="attributes"]') as HTMLInputElement).placeholder).toBe("- timeout: int");
+        expect((container.querySelector('[data-role="quick"][data-list="methods"]') as HTMLInputElement).placeholder).toBe("+ pay(amount: Money): Result");
+        expect(container.querySelectorAll('input[data-role="quick"]')).toHaveLength(2);
     });
 });

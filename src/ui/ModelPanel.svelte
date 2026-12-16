@@ -1,974 +1,546 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
-    import { getLocale, t, tf } from "@/i18n";
+    import { tick } from "svelte";
+    import { isEnglish, t, tf } from "@/i18n";
+    import { computeClassLayout } from "@/model/drawio/classLayout";
     import {
-        addAggregate,
-        addContext,
-        addMember,
-        addReference,
-        addRelationship,
-        addRepository,
-        addService,
-        deleteSelection,
-        duplicateAggregate,
-        duplicateContext,
-        findEventOwner,
-        findRelationship,
-        getDeleteImpact,
-        moveEntry,
-        resolveSelection,
-        selectionKey,
-        type MovableList,
-        type PanelView,
+        addClassifier,
+        addPackage,
+        addRelation,
+        classifierDeleteImpact,
+        contextPackageId,
+        deleteClassifier,
+        deletePackage,
+        deleteRelation,
+        duplicateClassifier,
+        packageStats,
+        type RelationResult,
         type Selection
-    } from "@/model/ddd/operations";
-    import { createSampleModel } from "@/model/ddd/sample";
-    import { LIMITS, type Model, type RelationPattern } from "@/model/ddd/types";
-    import type { ValidationIssue } from "@/model/ddd/validate";
-    import { getLabels } from "@/model/drawio/labels";
-    import { previewSelectionKey } from "@/model/drawio/preview";
-    import { patternStyle } from "@/model/drawio/styles";
-    import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
+    } from "@/model/uml/operations";
+    import { createSampleModel } from "@/model/uml/sample";
+    import { createEmptyModel } from "@/model/uml/types";
     import type { ModelStore } from "@/stores/modelStore";
+    import ClassifierForm from "@/ui/ClassifierForm.svelte";
+    import ClassPreview from "@/ui/ClassPreview.svelte";
     import ConfirmDialog from "@/ui/ConfirmDialog.svelte";
-    import ExportDialog from "@/ui/ExportDialog.svelte";
-    import {
-        buildExportDocument,
-        contextIdForSelection,
-        firstBlockingIssue,
-        selectionForIssue,
-        viewForSelection
-    } from "@/ui/exportFlow";
-    import LinkPopover from "@/ui/LinkPopover.svelte";
+    import DiagramPlaceholder from "@/ui/DiagramPlaceholder.svelte";
+    import HelpDialog from "@/ui/HelpDialog.svelte";
+    import ModelInfoForm from "@/ui/ModelInfoForm.svelte";
     import ModelTree from "@/ui/ModelTree.svelte";
-    import PreviewSvg from "@/ui/PreviewSvg.svelte";
-    import PropertyForm from "@/ui/PropertyForm.svelte";
-    import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
-    import {
-        DEFAULT_LINK_PATTERN,
-        canLink,
-        parseNodeKey,
-        performLink,
-        popoverTargetExists,
-        setLinkLabel,
-        setRelationshipPattern,
-        swapLinkEnds,
-        undoLink,
-        type LinkCheck,
-        type LinkCreation,
-        type LinkDropPoint,
-        type LinkNode,
-        type LinkPopoverState
-    } from "@/ui/linkDrag";
+    import PackageForm from "@/ui/PackageForm.svelte";
+    import RelationForm from "@/ui/RelationForm.svelte";
+    import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
+    import { localizeReason } from "@/ui/reasonI18n";
 
-    let {
-        store,
-        lang,
-        saveDeps,
-        now
-    }: {
-        store: ModelStore;
-        /** SiYuan UI locale (e.g. "zh_CN" / "en_US"); defaults to the i18n locale. */
-        lang?: string;
-        /** Test seams for the save channel (Electron anchor download / browser picker). */
-        saveDeps?: SaveDeps;
-        /** Injectable clock for the mxfile@modified timestamp (tests). */
-        now?: () => Date;
-    } = $props();
+    let { store }: { store: ModelStore; lang?: string } = $props();
 
     let storeState = $derived($store);
     const model = $derived(storeState.file.model);
-    const labels = $derived(getLabels(lang ?? getLocale()));
+    const english = isEnglish();
 
-    // ---- Panel-local state (never persisted) ----
-    let view = $state<PanelView>("map");
-    let mapSel = $state<Selection | null>(null);
-    let domainSel = $state<Selection | null>(null);
-    let domainCtxId = $state("");
-    let lastPattern = $state<RelationPattern>(DEFAULT_LINK_PATTERN);
-    let popover = $state<LinkPopoverState | null>(null);
-    let confirm = $state<{ target: Selection; lines: string[] } | null>(null);
-    let toast = $state<{ id: number; message: string } | null>(null);
-
-    // ---- Export dialog state ----
-    let exportOpen = $state(false);
-    let exportLegend = $state(true);
-    let exportBusy = $state(false);
-    let exportError = $state("");
-    /** XML of the last successful generation; kept for the "copy XML" fallback after a save failure. */
-    let exportXml = $state<string | null>(null);
-
+    let selection = $state<Selection | null>(null);
+    let diagram = $state<"class" | "activity" | "sequence">("class");
+    let confirmState = $state<{ title: string; lines: string[]; onConfirm: () => void } | null>(null);
+    let helpOpen = $state(false);
+    let noticeDismissed = $state(false);
+    let toastMsg = $state("");
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
-    let toastSeq = 0;
+    let packageForm: any = $state();
+    let classifierForm: any = $state();
 
-    let canvasEl: HTMLElement | undefined = $state();
-    let canvasWidth = $state(0);
-    let canvasHeight = $state(0);
-    let formHostEl: HTMLElement | undefined = $state();
-
-    const resolved = $derived(resolveSelection(model, mapSel, domainSel, domainCtxId));
-    const activeSel = $derived(view === "map" ? resolved.mapSel : resolved.domainSel);
-    const activeCtxId = $derived(resolved.domainCtxId);
-    const selKey = $derived(selectionKey(activeSel));
-    const selectedNodeKey = $derived(
-        view === "map"
-            ? previewSelectionKey("map", resolved.mapSel)
-            : previewSelectionKey("domain", resolved.domainSel)
+    const selectedPackage = $derived(selection?.type === "package" ? model.packages.find((item) => item.id === selection?.id) ?? null : null);
+    const selectedClassifier = $derived(
+        selection?.type === "classifier" ? model.classifiers.find((item) => item.id === selection?.id) ?? null : null
     );
+    const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
+    const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
+    const syncActive = $derived(diagram === "class");
+    const futureKind = $derived<"activity" | "sequence">(diagram === "sequence" ? "sequence" : "activity");
+    const futureName = $derived(futureKind === "activity" ? t("tabActivity") : t("tabSequence"));
 
-    const previewStrings = $derived({
-        unnamedContext: t("unnamedContext", "未命名上下文"),
-        emptyDomainHint: t("emptyDomainHint", "还没有聚合 —— 在左侧「聚合」中新建")
+    const layoutSize = $derived.by(() => {
+        const layout = computeClassLayout(model, english ? "en" : "zh");
+        return { w: layout.width, h: layout.height };
     });
 
-    const caption = $derived.by(() => {
-        if (view === "map") {
-            return t("previewCaptionMap", "实时预览 · 上下文映射（与导出第 1 页一致）");
+    const noticeText = $derived(storeState.loadWarning || storeState.notice || (storeState.conflict ? t("conflictNotice") : ""));
+
+    const saveState = $derived(storeState.error ? "error" : storeState.saving ? "saving" : storeState.savedAt ? "saved" : storeState.dirty ? "dirty" : "idle");
+    const saveText = $derived.by(() => {
+        if (storeState.error) {
+            return t("saveFailedShort");
         }
-        const context = model.contexts.find((item) => item.id === activeCtxId);
-        const name = (context?.name ?? "").trim() || t("unnamedContext", "未命名上下文");
-        return tf("previewCaptionDomain", { name });
+        if (storeState.saving) {
+            return t("saving");
+        }
+        if (storeState.savedAt) {
+            return tf("savedAt", { time: formatTime(storeState.savedAt) });
+        }
+        if (storeState.dirty) {
+            return t("unsaved");
+        }
+        return t("notSavedYet");
     });
 
-    const saveStatus = $derived.by(() => {
-        if (storeState.error !== "") {
-            return {
-                text: t("saveFailedShort", "保存失败"),
-                saving: false,
-                error: true,
-                state: "error"
-            };
-        }
-        if (storeState.saving || storeState.dirty) {
-            return {
-                text: t("saving", "保存中…"),
-                saving: true,
-                error: false,
-                state: "saving"
-            };
-        }
-        if (storeState.savedAt !== "") {
-            return {
-                text: tf("savedAt", { time: formatClock(storeState.savedAt) }),
-                saving: false,
-                error: false,
-                state: "saved"
-            };
-        }
-        return {
-            text: t("notSavedYet", "尚未保存"),
-            saving: false,
-            error: false,
-            state: "idle"
-        };
-    });
-
-    function formatClock(iso: string): string {
+    function formatTime(iso: string): string {
         const date = new Date(iso);
         if (Number.isNaN(date.getTime())) {
-            return iso;
+            return "";
         }
         const pad = (value: number): string => String(value).padStart(2, "0");
         return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
     }
 
-    function update(mutator: (draft: Model) => void): void {
-        store.update(mutator);
-    }
-
-    // ---- Toast ----
-
-    function showToast(message: string, duration = 2600): void {
-        toastSeq += 1;
-        const id = toastSeq;
-        toast = { id, message };
+    function showToast(message: string, ms = 2600): void {
+        toastMsg = message;
         if (toastTimer !== null) {
             clearTimeout(toastTimer);
         }
         toastTimer = setTimeout(() => {
-            if (toast && toast.id === id) {
-                toast = null;
-            }
+            toastMsg = "";
             toastTimer = null;
-        }, duration);
+        }, ms);
     }
 
-    // ---- Popover / confirm / selection helpers ----
-
-    function closePopover(): void {
-        if (popover !== null) {
-            popover = null;
-        }
+    function askConfirm(title: string, lines: string[], onConfirm: () => void): void {
+        confirmState = { title, lines, onConfirm };
     }
 
-    function select(sel: Selection): void {
-        closePopover();
-        if (view === "map") {
-            mapSel = sel;
-        } else {
-            domainSel = sel;
-        }
+    function onConfirmOk(): void {
+        const pending = confirmState;
+        confirmState = null;
+        pending?.onConfirm();
     }
 
-    function handleViewChange(next: PanelView): void {
-        if (view === next) {
-            return;
-        }
-        closePopover();
-        confirm = null;
-        view = next;
+    function onConfirmCancel(): void {
+        confirmState = null;
     }
-
-    function handleContextChange(id: string): void {
-        closePopover();
-        domainCtxId = id;
-        domainSel = null;
-    }
-
-    async function focusFormName(): Promise<void> {
-        await tick();
-        const input = formHostEl?.querySelector<HTMLInputElement>(".ddd-fin");
-        if (input) {
-            input.focus();
-            input.select?.();
-        }
-    }
-
-    // ---- Model tree actions ----
-
-    function handleModelName(value: string): void {
-        update((draft) => {
-            draft.name = value;
-        });
-    }
-
-    async function handleAddContext(): Promise<void> {
-        closePopover();
-        const out: { id: string | null } = { id: null };
-        update((draft) => {
-            out.id = addContext(draft, t("newContextName", "新上下文")).id;
-        });
-        if (out.id !== null) {
-            mapSel = { kind: "context", id: out.id };
-            void focusFormName();
-        }
-    }
-
-    function handleAddRelationship(): void {
-        closePopover();
-        const out: { id: string | null } = { id: null };
-        update((draft) => {
-            out.id = addRelationship(draft)?.id ?? null;
-        });
-        if (out.id !== null) {
-            mapSel = { kind: "relationship", id: out.id };
-        } else {
-            showToast(t("toastAllConnected", "每对上下文之间仅允许 1 条关系，已全部连接"));
-        }
-    }
-
-    async function handleAddAggregate(): Promise<void> {
-        closePopover();
-        const ctxId = activeCtxId;
-        if (ctxId === "") {
-            return;
-        }
-        const out: { id: string | null } = { id: null };
-        update((draft) => {
-            out.id = addAggregate(draft, ctxId, t("newAggregateName", "新聚合")).id;
-        });
-        if (out.id !== null) {
-            domainSel = { kind: "aggregate", id: out.id };
-            void focusFormName();
-        }
-    }
-
-    async function handleAddMember(aggId: string, kind: "entity" | "vo" | "event"): Promise<void> {
-        closePopover();
-        const name =
-            kind === "entity"
-                ? t("newEntityName", "新实体")
-                : kind === "vo"
-                  ? t("newValueObjectName", "新值对象")
-                  : t("newEventName", "新领域事件");
-        const out: { sel: Selection | null } = { sel: null };
-        update((draft) => {
-            out.sel = addMember(draft, aggId, kind, name);
-        });
-        if (out.sel !== null) {
-            domainSel = out.sel;
-            void focusFormName();
-        }
-    }
-
-    async function handleAddRepository(aggId: string): Promise<void> {
-        closePopover();
-        const out = { ok: false };
-        update((draft) => {
-            out.ok = addRepository(draft, aggId, t("newRepositoryName", "新仓储"));
-        });
-        if (out.ok) {
-            domainSel = { kind: "repo", id: "repo", agg: aggId };
-            void focusFormName();
-        }
-    }
-
-    async function handleAddService(): Promise<void> {
-        closePopover();
-        const ctxId = activeCtxId;
-        if (ctxId === "") {
-            return;
-        }
-        const out: { id: string | null } = { id: null };
-        update((draft) => {
-            out.id = addService(draft, ctxId, t("newServiceName", "新领域服务")).id;
-        });
-        if (out.id !== null) {
-            domainSel = { kind: "service", id: out.id };
-            void focusFormName();
-        }
-    }
-
-    function handleAddReference(): void {
-        closePopover();
-        const ctxId = activeCtxId;
-        if (ctxId === "") {
-            return;
-        }
-        const out: { id: string | null } = { id: null };
-        update((draft) => {
-            out.id = addReference(draft, ctxId)?.id ?? null;
-        });
-        if (out.id !== null) {
-            domainSel = { kind: "reference", id: out.id };
-        } else {
-            showToast(t("toastAllReferencePairs", "已有引用覆盖了所有聚合对"));
-        }
-    }
-
-    function handleMove(list: MovableList, id: string, dir: -1 | 1, aggId?: string): void {
-        closePopover();
-        update((draft) => {
-            moveEntry(draft, activeCtxId, list, id, dir, aggId);
-        });
-    }
-
-    function handleDuplicate(kind: "context" | "aggregate", id: string): void {
-        closePopover();
-        const out: { id: string | null } = { id: null };
-        if (kind === "context") {
-            update((draft) => {
-                out.id = duplicateContext(draft, id, {
-                    nameSuffix: t("copySuffix", " 副本"),
-                    codeSuffix: t("codeCopySuffix", "Copy"),
-                    fallbackName: t("unnamed", "未命名")
-                });
-            });
-            if (out.id !== null) {
-                mapSel = { kind: "context", id: out.id };
-            }
-        } else {
-            update((draft) => {
-                out.id = duplicateAggregate(draft, id, {
-                    nameSuffix: t("copySuffix", " 副本"),
-                    fallbackName: t("unnamedAggregate", "未命名聚合")
-                });
-            });
-            if (out.id !== null) {
-                domainSel = { kind: "aggregate", id: out.id };
-            }
-        }
-    }
-
-    // ---- Delete confirmation ----
-
-    function buildConfirmLines(sel: Selection): string[] {
-        const impact = getDeleteImpact(model, sel);
-        const unnamed = t("unnamed", "未命名");
-        const name = impact.name.trim() || unnamed;
-        switch (sel.kind) {
-            case "context":
-                return [
-                    tf("deleteContextQ", { name }),
-                    tf("deleteContextDetail", {
-                        aggregates: impact.aggregates,
-                        services: impact.services,
-                        relationships: impact.relationships
-                    })
-                ];
-            case "relationship": {
-                const relationship = findRelationship(model, sel.id);
-                const arrow = patternStyle(relationship?.pattern ?? "").directed ? "→" : "↔";
-                return [
-                    tf("deleteRelationshipQ", {
-                        from: (impact.fromName ?? "").trim() || unnamed,
-                        to: (impact.toName ?? "").trim() || unnamed,
-                        arrow
-                    })
-                ];
-            }
-            case "aggregate": {
-                const repo = impact.hasRepository ? t("deleteAggregateRepo", "、仓储") : "";
-                return [
-                    tf("deleteAggregateQ", { name }),
-                    tf("deleteAggregateDetail", {
-                        entities: impact.entities,
-                        valueObjects: impact.valueObjects,
-                        events: impact.events,
-                        repo
-                    })
-                ];
-            }
-            case "entity":
-                return [tf("deleteEntityQ", { name })];
-            case "vo":
-                return [tf("deleteValueObjectQ", { name })];
-            case "event":
-                return [tf("deleteEventQ", { name })];
-            case "repo":
-                return [tf("deleteRepositoryQ", { name })];
-            case "service":
-                return [tf("deleteServiceQ", { name })];
-            case "reference": {
-                const lines = [t("deleteReferenceQ", "删除这条聚合间引用？")];
-                if ((impact.fromName ?? "") !== "" || (impact.toName ?? "") !== "") {
-                    lines.push(
-                        tf("deleteReferenceDetail", {
-                            from: (impact.fromName ?? "").trim() || t("unnamedAggregate", "未命名聚合"),
-                            to: (impact.toName ?? "").trim() || t("unnamedAggregate", "未命名聚合")
-                        })
-                    );
-                }
-                return lines;
-            }
-        }
-    }
-
-    function handleRequestDelete(sel: Selection): void {
-        closePopover();
-        confirm = { target: sel, lines: buildConfirmLines(sel) };
-    }
-
-    function handleConfirmDelete(): void {
-        if (!confirm) {
-            return;
-        }
-        const target = confirm.target;
-        confirm = null;
-        update((draft) => {
-            deleteSelection(draft, target);
-        });
-        if (popover && !popoverTargetExists(store.getState().file.model, popover)) {
-            popover = null;
-        }
-    }
-
-    function handleConfirmCancel(): void {
-        confirm = null;
-    }
-
-    function handleLoadSample(): void {
-        closePopover();
-        store.replaceModel(createSampleModel());
-        domainCtxId = "ctx-order";
-        mapSel = { kind: "context", id: "ctx-order" };
-        domainSel = { kind: "aggregate", id: "agg-order" };
-        showToast(t("toastSampleLoaded", "已加载示例模型"));
-    }
-
-    // ---- Preview interactions ----
-
-    function checkLink(source: LinkNode, target: LinkNode): LinkCheck {
-        return canLink(view, source, target, model, activeCtxId);
-    }
-
-    function handlePreviewNodeSelect(key: string): void {
-        const node = parseNodeKey(key);
-        if (!node) {
-            return;
-        }
-        closePopover();
-        if (node.type === "ctx") {
-            mapSel = { kind: "context", id: node.id };
-            return;
-        }
-        if (node.type === "agg") {
-            domainSel = { kind: "aggregate", id: node.id };
-            return;
-        }
-        if (node.type === "svc") {
-            domainSel = { kind: "service", id: node.id };
-            return;
-        }
-        const owner = findEventOwner(model, node.id);
-        if (owner) {
-            domainSel = { kind: "event", id: node.id, agg: owner.id };
-        }
-    }
-
-    function handleLinkDrop(source: LinkNode, target: LinkNode | null, drop: LinkDropPoint): void {
-        if (!target) {
-            showToast(t("toastLinkDropBlank", "拖到另一个节点上松开即可连线"));
-            return;
-        }
-        const check = canLink(view, source, target, model, activeCtxId);
-        if (!check.ok) {
-            showToast(t(`linkError.${check.code}`, check.reason));
-            return;
-        }
-        const rect = canvasEl?.getBoundingClientRect();
-        const x = rect ? drop.clientX - rect.left : 0;
-        const y = rect ? drop.clientY - rect.top : 0;
-        const out: { creation: LinkCreation | null } = { creation: null };
-        update((draft) => {
-            out.creation = performLink(draft, check, { lastPattern, target: { x, y } });
-        });
-        const creation = out.creation;
-        if (!creation) {
-            return;
-        }
-        const info = creation.toast;
-        if (creation.popover.kind === "relationship") {
-            mapSel = creation.selection;
-            showToast(
-                tf("toastLinkRelationship", {
-                    from: info.fromName || t("unnamedContext", "未命名上下文"),
-                    to: info.toName || t("unnamedContext", "未命名上下文")
-                })
-            );
-        } else if (creation.popover.kind === "reference") {
-            domainSel = creation.selection;
-            showToast(
-                tf("toastLinkReference", {
-                    from: info.fromName || t("unnamedAggregate", "未命名聚合"),
-                    to: info.toName || t("unnamedAggregate", "未命名聚合")
-                })
-            );
-        } else {
-            domainSel = creation.selection;
-            if (info.anchored) {
-                showToast(
-                    tf("toastLinkUse", {
-                        service: info.fromName || t("lpServiceFallback", "领域服务"),
-                        aggregate: info.toName || t("lpAggregateFallback", "聚合")
-                    })
-                );
-            } else {
-                showToast(
-                    tf("toastLinkUseNonAnchor", {
-                        anchor: info.anchorName || t("lpAggregateFallback", "聚合")
-                    })
-                );
-            }
-        }
-        popover = creation.popover;
-    }
-
-    function handlePopoverPattern(pattern: RelationPattern): void {
-        if (!popover) {
-            return;
-        }
-        const current = popover;
-        lastPattern = pattern;
-        update((draft) => {
-            setRelationshipPattern(draft, current.id, pattern);
-        });
-    }
-
-    function handlePopoverSwap(): void {
-        if (!popover) {
-            return;
-        }
-        const current = popover;
-        update((draft) => {
-            swapLinkEnds(draft, current);
-        });
-    }
-
-    function handlePopoverLabel(value: string): void {
-        if (!popover) {
-            return;
-        }
-        const current = popover;
-        update((draft) => {
-            setLinkLabel(draft, current, value);
-        });
-    }
-
-    function handlePopoverUndo(): void {
-        if (!popover) {
-            return;
-        }
-        const current = popover;
-        popover = null;
-        update((draft) => {
-            undoLink(draft, current);
-        });
-        showToast(t("toastLinkUndone", "已撤销这条连线"));
-    }
-
-    function handlePopoverDone(): void {
-        closePopover();
-    }
-
-    // ---- Export flow (product plan v4 §4 / technical plan v1.5 §4.5) ----
-
-    /** Selects the model object behind a validation issue (switching view / context when needed). */
-    function locateIssue(issue: ValidationIssue): void {
-        const target = selectionForIssue(model, issue);
-        if (!target) {
-            return;
-        }
-        const nextView = viewForSelection(target);
-        view = nextView;
-        confirm = null;
-        popover = null;
-        if (nextView === "map") {
-            mapSel = target;
-            return;
-        }
-        const ctxId = contextIdForSelection(model, target);
-        if (ctxId !== null) {
-            domainCtxId = ctxId;
-        }
-        domainSel = target;
-    }
-
-    function openExportDialog(): void {
-        closePopover();
-        confirm = null;
-        if (model.contexts.length === 0) {
-            showToast(t("exportDisabledNoContext", "先添加至少 1 个限界上下文"));
-            return;
-        }
-        // Export gate: hard validation errors block the export and locate the first one.
-        const firstIssue = firstBlockingIssue(model);
-        if (firstIssue) {
-            locateIssue(firstIssue);
-            showToast(tf("exportBlockedErrors", { message: firstIssue.message }));
-            return;
-        }
-        exportError = "";
-        exportXml = null;
-        exportLegend = true; // legend is on by default each time the dialog opens
-        exportOpen = true;
-    }
-
-    function handleExportRequest(): void {
-        openExportDialog();
-    }
-
-    function handleExportClose(): void {
-        if (exportBusy) {
-            return;
-        }
-        exportOpen = false;
-        exportError = "";
-    }
-
-    async function handleRunExport(): Promise<void> {
-        if (exportBusy) {
-            return;
-        }
-        exportError = "";
-        exportBusy = true;
-        try {
-            const built = buildExportDocument(model, {
-                includeLegend: exportLegend,
-                lang: labels.lang,
-                now: now?.()
-            });
-            if (!built.ok) {
-                exportBusy = false;
-                if (built.code === "INVALID_MODEL" && built.firstIssue) {
-                    exportOpen = false;
-                    locateIssue(built.firstIssue);
-                    showToast(tf("exportBlockedErrors", { message: built.message }));
-                    return;
-                }
-                exportError = built.message;
-                return;
-            }
-            exportXml = built.xml;
-            const blob = new Blob([built.xml], { type: "application/xml;charset=utf-8" });
-            const result = await saveBlobFile(
-                built.fileName,
-                blob,
-                { mimeType: "application/xml;charset=utf-8", extension: ".drawio", description: "Draw.io" },
-                saveDeps
-            );
-            exportBusy = false;
-            if (result === "saved") {
-                exportOpen = false;
-                showToast(labels.toastExported(built.fileName, built.pageCount), 4000);
-            }
-            // "cancelled" (browser picker): treated as not exported — no error, model unchanged, dialog stays open.
-        } catch (error) {
-            exportBusy = false;
-            exportError = error instanceof Error ? error.message : String(error);
-        }
-    }
-
-    async function handleCopyXml(): Promise<void> {
-        if (exportXml === null) {
-            return;
-        }
-        const copied = await copyTextToClipboard(exportXml);
-        showToast(
-            copied
-                ? t("exportCopiedXml", "已复制 XML，可粘贴保存为 .drawio")
-                : t("exportCopyFailed", "复制失败，请手动复制")
-        );
-    }
-
-    // ---- Global keys / cleanup ----
 
     function onWindowKeydown(event: KeyboardEvent): void {
         if (event.key !== "Escape") {
             return;
         }
-        if (exportOpen) {
-            if (!exportBusy) {
-                event.preventDefault();
-                exportOpen = false;
-                exportError = "";
-            }
+        if (confirmState) {
+            event.preventDefault();
+            confirmState = null;
             return;
         }
-        if (confirm) {
+        if (helpOpen) {
             event.preventDefault();
-            confirm = null;
-            return;
-        }
-        if (popover) {
-            event.preventDefault();
-            popover = null;
+            helpOpen = false;
         }
     }
 
-    onMount(() => {
-        window.addEventListener("keydown", onWindowKeydown);
-        const unsubscribeExport = subscribeExportRequest(() => {
-            if (consumeExportRequest()) {
-                handleExportRequest();
+    function setSelection(next: Selection | null): void {
+        selection = next;
+    }
+
+    function setDiagram(next: "class" | "activity" | "sequence"): void {
+        diagram = next;
+    }
+
+    function onModelName(value: string): void {
+        store.update((m) => {
+            m.name = value;
+        });
+    }
+
+    async function focusFormName(kind: "package" | "classifier"): Promise<void> {
+        await tick();
+        if (kind === "package") {
+            packageForm?.focusName?.();
+        } else {
+            classifierForm?.focusName?.();
+        }
+    }
+
+    function addTopPackage(): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addPackage(m, null, t("newPackageName"));
+            if (created) {
+                box.id = created.id;
             }
         });
-        // A request issued before the panel mounted (command → openTab) is picked up here.
-        if (consumeExportRequest()) {
-            handleExportRequest();
+        if (box.id === "") {
+            return;
         }
-        return () => {
-            unsubscribeExport();
-            window.removeEventListener("keydown", onWindowKeydown);
-            if (toastTimer !== null) {
-                clearTimeout(toastTimer);
-                toastTimer = null;
+        selection = { type: "package", id: box.id };
+        void focusFormName("package");
+    }
+
+    function createClassifierIn(packageId: string | null, kind: "class" | "interface"): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addClassifier(m, kind, packageId, kind === "interface" ? t("newInterfaceName") : t("newClassName"));
+            if (created) {
+                box.id = created.id;
             }
-        };
-    });
+        });
+        if (box.id === "") {
+            return;
+        }
+        selection = { type: "classifier", id: box.id };
+        void focusFormName("classifier");
+    }
+
+    function addClassInContext(): void {
+        createClassifierIn(contextPackageId(model, selection), "class");
+    }
+
+    function addInterfaceInContext(): void {
+        createClassifierIn(contextPackageId(model, selection), "interface");
+    }
+
+    function addFirstClass(): void {
+        createClassifierIn(null, "class");
+    }
+
+    function onPackageAddChild(kind: "class" | "interface" | "package"): void {
+        if (!selectedPackage) {
+            return;
+        }
+        if (kind === "package") {
+            const parentId = selectedPackage.id;
+            const box: { id: string } = { id: "" };
+            store.update((m) => {
+                const created = addPackage(m, parentId, t("newSubpackageName"));
+                if (created) {
+                    box.id = created.id;
+                }
+            });
+            if (box.id !== "") {
+                selection = { type: "package", id: box.id };
+                void focusFormName("package");
+            }
+            return;
+        }
+        createClassifierIn(selectedPackage.id, kind);
+    }
+
+    function doLoadSample(): void {
+        store.replaceModel(createSampleModel());
+        selection = null;
+        showToast(t("toastSampleLoaded"));
+    }
+
+    function requestLoadSample(): void {
+        if (isEmptyModel) {
+            doLoadSample();
+            return;
+        }
+        askConfirm(t("sampleConfirmTitle"), [t("sampleConfirmLine")], doLoadSample);
+    }
+
+    function doClearModel(): void {
+        store.replaceModel(createEmptyModel());
+        selection = null;
+        showToast(t("toastCleared"));
+    }
+
+    function requestClearModel(): void {
+        askConfirm(t("clearModelTitle"), [t("clearModelLine")], doClearModel);
+    }
+
+    function requestDeletePackage(): void {
+        const pkg = selectedPackage;
+        if (!pkg) {
+            return;
+        }
+        const stats = packageStats(model, pkg.id);
+        const lines = [
+            tf("deletePackageQuestion", { name: packageTreeName(pkg) }),
+            tf("deletePackageImpact", { pkgs: stats.packages, classes: stats.classes, interfaces: stats.interfaces, relations: stats.relations })
+        ];
+        const id = pkg.id;
+        askConfirm(t("deletePackageTitle"), lines, () => {
+            store.update((m) => {
+                deletePackage(m, id);
+            });
+            selection = null;
+            showToast(t("toastDeletedPackage"));
+        });
+    }
+
+    function requestDeleteClassifier(): void {
+        const classifier = selectedClassifier;
+        if (!classifier) {
+            return;
+        }
+        const impact = classifierDeleteImpact(model, classifier.id);
+        const isIface = classifier.kind === "interface";
+        const kindLabel = isIface ? t("kindInterface") : t("kindClass");
+        const lines = [tf("deleteClassifierQuestion", { kind: kindLabel, name: classifierTreeName(classifier) })];
+        if (impact.relations > 0) {
+            lines.push(tf("deleteClassifierImpact", { n: impact.relations }));
+        }
+        const id = classifier.id;
+        askConfirm(isIface ? t("deleteInterfaceTitle") : t("deleteClassTitle"), lines, () => {
+            store.update((m) => {
+                deleteClassifier(m, id);
+            });
+            selection = null;
+            showToast(isIface ? t("toastDeletedInterface") : t("toastDeletedClass"));
+        });
+    }
+
+    function requestDeleteRelation(): void {
+        const relation = selectedRelation;
+        if (!relation) {
+            return;
+        }
+        const from = model.classifiers.find((item) => item.id === relation.fromId);
+        const to = model.classifiers.find((item) => item.id === relation.toId);
+        const lines = [tf("deleteRelationQuestion", { kind: relShort(relation.kind), from: classifierChipName(from), to: classifierChipName(to) })];
+        const id = relation.id;
+        askConfirm(t("deleteRelationTitle"), lines, () => {
+            store.update((m) => {
+                deleteRelation(m, id);
+            });
+            selection = null;
+            showToast(t("toastDeletedRelation"));
+        });
+    }
+
+    function onDuplicateClassifier(): void {
+        const classifier = selectedClassifier;
+        if (!classifier) {
+            return;
+        }
+        const box: { id: string } = { id: "" };
+        const options = english ? { suffix: t("duplicateSuffix"), unnamed: t("duplicateBase") } : undefined;
+        store.update((m) => {
+            const copy = duplicateClassifier(m, classifier.id, undefined, options);
+            if (copy) {
+                box.id = copy.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        selection = { type: "classifier", id: box.id };
+        void focusFormName("classifier");
+        showToast(t("toastDuplicated"));
+    }
+
+    function onLink(fromId: string, toId: string): void {
+        const box: { result?: RelationResult } = {};
+        store.update((m) => {
+            box.result = addRelation(m, { kind: "ASSOCIATION", fromId, toId });
+        });
+        const result = box.result;
+        if (!result) {
+            return;
+        }
+        if (!result.ok) {
+            showToast(tf("toastLinkFailed", { reason: localizeReason(result.reason, english) }));
+            return;
+        }
+        const from = model.classifiers.find((item) => item.id === fromId);
+        const to = model.classifiers.find((item) => item.id === toId);
+        selection = { type: "relation", id: result.relation.id };
+        showToast(tf("toastLinkCreated", { from: classifierChipName(from), to: classifierChipName(to) }), 3400);
+    }
+
+    function onSelectRelation(relationId: string): void {
+        selection = { type: "relation", id: relationId };
+    }
 </script>
 
-<div class="ddd-model-panel" data-testid="model-panel" data-view={view}>
-    <header class="ddd-pbar">
-        <div class="ddd-pbrand">
-            <span class="ddd-pappicon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="16" height="16">
-                    <path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-                    <circle cx="12" cy="12" r="2.4" fill="currentColor" />
-                    <path d="M12 9.6V5.6M14 13.2l3.4 2M10 13.2l-3.4 2" stroke="currentColor" stroke-width="1.4" fill="none" />
+<div class="uml-model-panel" data-diagram={diagram}>
+    <header class="uml-topbar">
+        <div class="uml-brand">
+            <span class="uml-brand-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18">
+                    <rect x="2.5" y="4" width="19" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                    <path d="M2.5 9h19M2.5 14.5h19" stroke="currentColor" stroke-width="1.5" />
                 </svg>
             </span>
-            <span class="ddd-pappname">{t("panelTitle", "DDD 建模")}</span>
-            <span class="ddd-psep" aria-hidden="true">/</span>
-            <input
-                class="ddd-pmodel"
-                data-testid="model-name"
-                type="text"
-                maxlength={LIMITS.modelName}
-                value={model.name}
-                placeholder={t("modelNamePlaceholder", "未命名模型")}
-                title={t("modelNameAria", "模型名称（也是导出文件名）")}
-                aria-label={t("modelNameAria", "模型名称（也是导出文件名）")}
-                oninput={(event) => handleModelName(event.currentTarget.value)}
-            />
+            <span class="uml-brand-name">{t("brandName")}</span>
         </div>
-        <div class="ddd-pseg" role="tablist" aria-label={t("viewsAria", "视图")}>
+        <div class="uml-diagram-tabs" role="tablist" aria-label={t("diagramTabsAria")}>
             <button
-                class="ddd-psegbtn"
-                class:on={view === "map"}
+                class="uml-dt-tab"
+                class:is-active={diagram === "class"}
                 type="button"
                 role="tab"
-                aria-selected={view === "map"}
-                data-testid="view-map"
-                onclick={() => handleViewChange("map")}
-            >{t("viewMap", "上下文映射")}</button>
+                id="uml-tab-class"
+                aria-selected={diagram === "class"}
+                aria-controls="uml-workspace"
+                data-diagram="class"
+                title={t("tabClassTitle")}
+                onclick={() => setDiagram("class")}>{t("tabClass")}</button
+            >
             <button
-                class="ddd-psegbtn"
-                class:on={view === "domain"}
+                class="uml-dt-tab is-future"
+                class:is-active={diagram === "activity"}
                 type="button"
                 role="tab"
-                aria-selected={view === "domain"}
-                data-testid="view-domain"
-                onclick={() => handleViewChange("domain")}
-            >{t("viewDomain", "领域模型")}</button>
-        </div>
-        <div class="ddd-pright">
-            <span
-                class="ddd-psave"
-                class:is-saving={saveStatus.saving}
-                class:is-error={saveStatus.error}
-                data-testid="save-status"
-                data-state={saveStatus.state}
-                title={saveStatus.error ? storeState.error : undefined}
-            >{saveStatus.text}</span>
+                id="uml-tab-activity"
+                aria-selected={diagram === "activity"}
+                aria-controls="uml-future-view"
+                data-diagram="activity"
+                title={t("tabActivityTitle")}
+                onclick={() => setDiagram("activity")}>{t("tabActivity")}<span class="uml-dt-soon">{t("tabSoon")}</span></button
+            >
             <button
-                class="ddd-btn primary ddd-export-btn"
-                data-testid="export-button"
+                class="uml-dt-tab is-future"
+                class:is-active={diagram === "sequence"}
                 type="button"
-                disabled={model.contexts.length === 0}
-                title={model.contexts.length === 0 ? t("exportDisabledNoContext", "先添加至少 1 个限界上下文") : undefined}
-                onclick={openExportDialog}
-            >{t("exportButton", "导出 .drawio")}</button>
+                role="tab"
+                id="uml-tab-sequence"
+                aria-selected={diagram === "sequence"}
+                aria-controls="uml-future-view"
+                data-diagram="sequence"
+                title={t("tabSequenceTitle")}
+                onclick={() => setDiagram("sequence")}>{t("tabSequence")}<span class="uml-dt-soon">{t("tabSoon")}</span></button
+            >
+        </div>
+        <div class="uml-top-mid">
+            <label class="uml-model-name-wrap" title={t("modelNameAria")}>
+                <span class="uml-model-name-label">{t("modelNameLabel")}</span>
+                <input
+                    id="uml-model-name"
+                    class="uml-model-name"
+                    type="text"
+                    maxlength="60"
+                    placeholder={t("modelNamePlaceholder")}
+                    autocomplete="off"
+                    aria-label={t("modelNameAria")}
+                    value={model.name}
+                    disabled={!syncActive}
+                    oninput={(event) => onModelName(event.currentTarget.value)}
+                />
+            </label>
+            <span class="uml-save" data-testid="save-status" data-state={saveState} title={storeState.error || ""}>
+                {saveText}
+                {#if storeState.error}
+                    <button class="uml-btn sm" type="button" data-testid="save-retry" onclick={() => void store.flush()}>{t("retry")}</button>
+                {/if}
+            </span>
+        </div>
+        <div class="uml-top-actions">
+            <button id="uml-btn-help" class="uml-btn ghost" type="button" onclick={() => (helpOpen = true)}>{t("btnHelp")}</button>
+            <button
+                id="uml-btn-sample"
+                class="uml-btn ghost"
+                type="button"
+                disabled={!syncActive}
+                title={!syncActive ? tf("futureDisabledSampleTitle", { name: futureName }) : ""}
+                onclick={requestLoadSample}>{t("btnSample")}</button
+            >
+            <button
+                id="uml-btn-export"
+                class="uml-btn primary"
+                type="button"
+                disabled={true}
+                title={!syncActive ? tf("futureDisabledExportTitle", { name: futureName }) : t("exportUnavailableTitle")}
+            >
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <path d="M12 3v12m0 0 4.5-4.5M12 15 7.5 10.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                {t("btnExport")}
+            </button>
         </div>
     </header>
 
-    {#if storeState.loadWarning !== "" || storeState.conflict !== "" || storeState.error !== ""}
-        <div class="ddd-banners">
-            {#if storeState.loadWarning !== ""}
-                <div class="ddd-banner is-warn" role="status" data-testid="banner-load-warning">{storeState.loadWarning}</div>
-            {/if}
-            {#if storeState.conflict !== ""}
-                <div class="ddd-banner is-warn" role="status" data-testid="banner-conflict">{storeState.conflict}</div>
-            {/if}
-            {#if storeState.error !== ""}
-                <div class="ddd-banner is-error" role="alert" data-testid="banner-save-error">{storeState.error}</div>
-            {/if}
+    {#if noticeText && !noticeDismissed}
+        <div class="uml-notice" role="status" data-testid="notice-bar">
+            <span>{noticeText}</span>
+            <button class="uml-x-btn" type="button" aria-label={t("dismissAria")} onclick={() => (noticeDismissed = true)}>✕</button>
         </div>
     {/if}
 
-    <div class="ddd-pbody">
+    <main id="uml-workspace" class="uml-workspace" hidden={!syncActive}>
         <ModelTree
             {model}
-            {view}
-            {labels}
-            mapSel={resolved.mapSel}
-            domainSel={resolved.domainSel}
-            domainCtxId={activeCtxId}
-            onSelect={select}
-            onMove={handleMove}
-            onAddContext={() => void handleAddContext()}
-            onAddRelationship={handleAddRelationship}
-            onAddAggregate={() => void handleAddAggregate()}
-            onAddMember={(aggId, kind) => void handleAddMember(aggId, kind)}
-            onAddRepository={(aggId) => void handleAddRepository(aggId)}
-            onAddReference={handleAddReference}
-            onAddService={() => void handleAddService()}
-            onDuplicate={handleDuplicate}
-            onRequestDelete={handleRequestDelete}
-            onContextChange={handleContextChange}
+            {selection}
+            onSelect={setSelection}
+            onAddPackage={addTopPackage}
+            onAddClass={addClassInContext}
+            onAddInterface={addInterfaceInContext}
         />
 
-        <main
-            class="ddd-canvas"
-            bind:this={canvasEl}
-            bind:clientWidth={canvasWidth}
-            bind:clientHeight={canvasHeight}
-            data-testid="canvas"
-        >
-            {#if model.contexts.length === 0}
-                <div class="ddd-ponboard" data-testid="empty-state">
-                    <div class="ddd-poicon" aria-hidden="true">✦</div>
-                    <h4>{t("emptyPreviewTitle", "还没有模型内容")}</h4>
-                    <p>{t("emptyPreviewText", "从第一个限界上下文开始，或加载示例模型看看导出效果。")}</p>
-                    <div class="ddd-poacts">
-                        <button class="ddd-btn primary" type="button" data-testid="empty-add-context" onclick={() => void handleAddContext()}>
-                            {t("emptyCreateContext", "＋ 新建第一个上下文")}
-                        </button>
-                        <button class="ddd-btn" type="button" data-testid="empty-load-sample" onclick={handleLoadSample}>
-                            {t("loadSample", "加载示例模型")}
-                        </button>
-                    </div>
-                </div>
-            {:else}
-                <div class="ddd-pcanvas-cap" data-testid="preview-caption">{caption}</div>
-                <PreviewSvg
-                    {model}
-                    {view}
-                    domainCtxId={activeCtxId}
-                    {labels}
-                    selectedKey={selectedNodeKey}
-                    {checkLink}
-                    onSelectNode={handlePreviewNodeSelect}
-                    onLinkDrop={handleLinkDrop}
-                    onBlankPointerDown={closePopover}
-                    strings={previewStrings}
-                />
-            {/if}
-
-            {#if popover}
-                <LinkPopover
-                    popover={popover}
-                    {model}
-                    {labels}
-                    {canvasWidth}
-                    {canvasHeight}
-                    onPattern={handlePopoverPattern}
-                    onSwap={handlePopoverSwap}
-                    onLabel={handlePopoverLabel}
-                    onUndo={handlePopoverUndo}
-                    onDone={handlePopoverDone}
-                />
-            {/if}
-
-            <div class="ddd-toast" class:show={toast !== null} role="status" aria-live="polite" data-testid="toast">
-                {toast?.message ?? ""}
+        <section class="uml-pane uml-canvas-pane" aria-label={t("canvasAria")}>
+            <div class="uml-canvas-cap">
+                <span id="uml-canvas-caption" data-testid="canvas-caption">
+                    {isEmptyModel ? t("canvasCaptionEmpty") : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })}
+                </span>
+                <span class="uml-cap-hint">{t("canvasHint")}</span>
             </div>
-        </main>
+            <div class="uml-canvas-scroll">
+                <div class="uml-canvas-stage">
+                    {#if isEmptyModel}
+                        <div class="uml-empty-state" data-testid="empty-state">
+                            <div class="uml-empty-ico" aria-hidden="true">✦</div>
+                            <h4>{t("emptyTitle")}</h4>
+                            <p>{t("emptyDesc")}</p>
+                            <div class="uml-empty-acts">
+                                <button id="uml-empty-add-class" class="uml-btn primary" type="button" data-testid="empty-add-class" onclick={addFirstClass}>
+                                    {t("emptyAddClass")}
+                                </button>
+                                <button id="uml-empty-sample" class="uml-btn" type="button" data-testid="empty-sample" onclick={requestLoadSample}>
+                                    {t("emptySample")}
+                                </button>
+                            </div>
+                        </div>
+                    {:else}
+                        <ClassPreview
+                            {model}
+                            {selection}
+                            interactive={syncActive && !confirmState && !helpOpen}
+                            onSelect={setSelection}
+                            onLink={onLink}
+                            onToast={showToast}
+                        />
+                    {/if}
+                </div>
+            </div>
+            <div class="uml-toast" class:show={toastMsg !== ""} role="status" aria-live="polite" data-testid="toast">{toastMsg}</div>
+        </section>
 
-        <aside
-            class="ddd-form"
-            bind:this={formHostEl}
-            aria-label={t("formAria", "属性表单")}
-            data-testid="form-host"
-            onpointerdown={closePopover}
-        >
-            {#key `${selKey}:${view}`}
-                <PropertyForm
-                    {model}
-                    sel={activeSel}
-                    {labels}
-                    update={update}
-                    onRequestDelete={handleRequestDelete}
-                    onDuplicate={handleDuplicate}
-                    onToast={showToast}
+        <aside id="uml-form" class="uml-pane uml-form-pane" aria-label={t("formAria")}>
+            {#if selectedPackage}
+                <PackageForm
+                    bind:this={packageForm}
+                    {store}
+                    packageId={selectedPackage.id}
+                    onAddChild={onPackageAddChild}
+                    onDelete={requestDeletePackage}
                 />
-            {/key}
+            {:else if selectedClassifier}
+                {#key selectedClassifier.id}
+                    <ClassifierForm
+                        bind:this={classifierForm}
+                        {store}
+                        classifierId={selectedClassifier.id}
+                        onToast={showToast}
+                        onSelectRelation={onSelectRelation}
+                        onDuplicate={onDuplicateClassifier}
+                        onDelete={requestDeleteClassifier}
+                    />
+                {/key}
+            {:else if selectedRelation}
+                {#key selectedRelation.id}
+                    <RelationForm {store} relationId={selectedRelation.id} onToast={showToast} onDelete={requestDeleteRelation} />
+                {/key}
+            {:else}
+                <ModelInfoForm {model} onModelName={onModelName} onLoadSample={requestLoadSample} onClear={requestClearModel} />
+            {/if}
         </aside>
-    </div>
+    </main>
 
-    {#if confirm}
-        <ConfirmDialog
-            title={t("confirmTitle", "确认删除")}
-            lines={confirm.lines}
-            onConfirm={handleConfirmDelete}
-            onCancel={handleConfirmCancel}
-        />
+    {#if !syncActive}
+        <DiagramPlaceholder kind={futureKind} onBack={() => setDiagram("class")} />
     {/if}
 
-    {#if exportOpen}
-        <ExportDialog
-            {model}
-            {labels}
-            includeLegend={exportLegend}
-            busy={exportBusy}
-            error={exportError}
-            canCopyXml={exportXml !== null}
-            onToggleLegend={(checked) => {
-                exportLegend = checked;
-            }}
-            onExport={() => void handleRunExport()}
-            onCopyXml={() => void handleCopyXml()}
-            onClose={handleExportClose}
-        />
+    {#if helpOpen}
+        <HelpDialog onClose={() => (helpOpen = false)} />
     {/if}
+
+    {#if confirmState}
+        <ConfirmDialog title={confirmState.title} lines={confirmState.lines} onConfirm={onConfirmOk} onCancel={onConfirmCancel} />
+    {/if}
+
 </div>
+
+<svelte:window onkeydown={onWindowKeydown} />

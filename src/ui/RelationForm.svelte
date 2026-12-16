@@ -1,143 +1,167 @@
 <script lang="ts">
-    import { t } from "@/i18n";
-    import { LIMITS, type BoundedContext, type ContextRelationship, type Model, type RelationPattern } from "@/model/ddd/types";
-    import type { DrawioLabels } from "@/model/drawio/labels";
-    import { PATTERN_ORDER, patternStyle } from "@/model/drawio/styles";
+    import { isEnglish, t, tf } from "@/i18n";
+    import { findRelation, updateRelation, type RelationUpdateResult } from "@/model/uml/operations";
+    import type { ClassRelation, RelationKind } from "@/model/uml/types";
+    import { allowedRelationKinds, canLink } from "@/model/uml/validate";
+    import type { ModelStore } from "@/stores/modelStore";
+    import { arrowGlyph, classifierChipName, classifierOptionLabel, relShort } from "./display";
+    import MultiplicityCombobox from "./MultiplicityCombobox.svelte";
+    import { localizeReason } from "./reasonI18n";
 
     let {
-        relationship,
-        model,
-        contexts,
-        labels,
-        update,
-        onRequestDelete
+        store,
+        relationId,
+        onToast,
+        onDelete
     }: {
-        relationship: ContextRelationship;
-        model: Model;
-        contexts: BoundedContext[];
-        labels: DrawioLabels;
-        update: (mutator: (draft: Model) => void) => void;
-        onRequestDelete: () => void;
+        store: ModelStore;
+        relationId: string;
+        onToast: (message: string) => void;
+        onDelete: () => void;
     } = $props();
 
-    const directed = $derived(patternStyle(relationship.pattern).directed);
-    const sameEnds = $derived(relationship.fromContextId === relationship.toContextId);
-    const duplicate = $derived(
-        model.relationships.some(
-            (other) =>
-                other.id !== relationship.id &&
-                ((other.fromContextId === relationship.fromContextId && other.toContextId === relationship.toContextId) ||
-                    (other.fromContextId === relationship.toContextId && other.toContextId === relationship.fromContextId))
-        )
-    );
-    const displayName = $derived(labels.patternLabel(relationship.pattern) || labels.patternLabel("CUSTOMER_SUPPLIER"));
+    const english = isEnglish();
+    let storeState = $derived($store);
+    const model = $derived(storeState.file.model);
+    const relation = $derived(model.relations.find((item) => item.id === relationId) ?? null);
+    const from = $derived(relation ? model.classifiers.find((item) => item.id === relation.fromId) ?? null : null);
+    const to = $derived(relation ? model.classifiers.find((item) => item.id === relation.toId) ?? null : null);
+    const kindOptions = $derived(from && to ? allowedRelationKinds(from.kind, to.kind) : []);
 
-    function optionLabel(context: BoundedContext): string {
-        const name = context.name.trim() || t("unnamedContext", "未命名上下文");
-        const code = (context.code ?? "").trim();
-        return code !== "" ? `${name} · ${code}` : name;
+    function patch(patchValue: Parameters<typeof updateRelation>[2]): { res: RelationUpdateResult } {
+        const box: { res?: RelationUpdateResult } = {};
+        store.update((m) => {
+            box.res = updateRelation(m, relationId, patchValue);
+        });
+        return { res: box.res as RelationUpdateResult };
     }
 
-    function patch(values: Partial<ContextRelationship>): void {
-        update((draft) => {
-            const target = draft.relationships.find((item) => item.id === relationship.id);
+    function onKindChange(event: Event): void {
+        const select = event.currentTarget as HTMLSelectElement;
+        const nextKind = select.value as RelationKind;
+        if (!relation) {
+            return;
+        }
+        const { res } = patch({ kind: nextKind });
+        if (!res.ok) {
+            onToast(tf("toastEdgeKindFailed", { reason: localizeReason(res.reason, english) }));
+            select.value = relation.kind;
+        }
+    }
+
+    function onEndpointChange(event: Event, which: "from" | "to"): void {
+        const select = event.currentTarget as HTMLSelectElement;
+        const nextId = select.value;
+        if (!relation || !from || !to) {
+            return;
+        }
+        const currentId = which === "from" ? relation.fromId : relation.toId;
+        if (nextId === currentId) {
+            return;
+        }
+        const nextFromId = which === "from" ? nextId : relation.fromId;
+        const nextToId = which === "to" ? nextId : relation.toId;
+        if (nextFromId === nextToId) {
+            onToast(tf("toastEdgeEndpointFailed", { reason: localizeReason("关系的起点和终点不能是同一个节点", english) }));
+            select.value = currentId;
+            return;
+        }
+        const { res } = patch(which === "from" ? { fromId: nextId } : { toId: nextId });
+        if (!res.ok) {
+            onToast(tf("toastEdgeEndpointFailed", { reason: localizeReason(res.reason, english) }));
+            select.value = currentId;
+            return;
+        }
+        if (res.autoSwitched) {
+            onToast(tf("toastAutoSwitched", { kind: relShort(res.autoSwitched.to) }));
+        }
+    }
+
+    function onLabelInput(value: string): void {
+        store.update((m) => {
+            const target = findRelation(m, relationId);
             if (target) {
-                Object.assign(target, values);
+                target.label = value;
             }
         });
     }
+
+    function onMultiplicityChange(field: "fromMultiplicity" | "toMultiplicity", value: string): void {
+        store.update((m) => {
+            const target = findRelation(m, relationId);
+            if (target) {
+                target[field] = value;
+            }
+        });
+    }
+
+    function descFor(rel: ClassRelation): string {
+        const ok = from && to && canLink(rel.kind, from, to);
+        return ok ? t(`relDesc.${rel.kind}`) : "";
+    }
 </script>
 
-<form class="ddd-form-body" data-testid="form-relationship" onsubmit={(event) => event.preventDefault()}>
-    <div class="ddd-fhead">
-        <div class="ddd-fkind">{t("kindRelationship", "映射关系")}</div>
-        <div class="ddd-ftitle" data-testid="form-title">{displayName}</div>
+{#if relation && from && to}
+    <div class="uml-fhead">
+        <div class="uml-fkind"><span class="uml-pill rel">{t("pillRelation")}</span> {relShort(relation.kind)}</div>
+        <div class="uml-ftitle" data-testid="form-title">{classifierChipName(from)} {arrowGlyph(relation.kind)} {classifierChipName(to)}</div>
     </div>
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">{t("relationPatternLabel", "关系模式")}</span>
-        <select
-            class="ddd-fsel"
-            data-testid="field-pattern"
-            value={relationship.pattern}
-            onchange={(event) => patch({ pattern: event.currentTarget.value as RelationPattern })}
-        >
-            {#each PATTERN_ORDER as pattern (pattern)}
-                <option value={pattern}>{labels.patternLabel(pattern)}</option>
-            {/each}
-        </select>
-    </label>
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">
-            {directed ? t("relationFromDir", "下游（消费方 / 依赖方）") : t("relationFromSym", "参与方 A")}
-            <i class="ddd-req" aria-hidden="true">*</i>
-        </span>
-        <select
-            class="ddd-fsel"
-            data-testid="field-from"
-            value={relationship.fromContextId}
-            onchange={(event) => patch({ fromContextId: event.currentTarget.value })}
-        >
-            {#each contexts as context (context.id)}
-                <option value={context.id}>{optionLabel(context)}</option>
-            {/each}
-        </select>
-    </label>
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">
-            {directed ? t("relationToDir", "上游（供应方 / 被依赖方）") : t("relationToSym", "参与方 B")}
-            <i class="ddd-req" aria-hidden="true">*</i>
-        </span>
-        <select
-            class="ddd-fsel"
-            data-testid="field-to"
-            value={relationship.toContextId}
-            onchange={(event) => patch({ toContextId: event.currentTarget.value })}
-        >
-            {#each contexts as context (context.id)}
-                <option value={context.id}>{optionLabel(context)}</option>
-            {/each}
-        </select>
-        <span class="ddd-fhint">
-            {directed ? t("relationDirHint", "箭头方向：下游 → 上游（依赖方向）") : t("relationSymHint", "对称关系：两端为平等的参与方（不画单向箭头）")}
-        </span>
-    </label>
-
-    {#if sameEnds}
-        <div class="ddd-ferr" role="alert" data-testid="relation-same-error">{t("relationSameError", "两端不能是同一个上下文。")}</div>
-    {/if}
-    {#if duplicate}
-        <div class="ddd-ferr" role="alert" data-testid="relation-dup-error">{t("relationDupError", "这两个上下文之间已存在另一条关系（每对上下文仅允许 1 条）。")}</div>
-    {/if}
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">{t("relationLabelLabel", "连线说明（可选）")}</span>
-        <input
-            class="ddd-fin"
-            data-testid="field-label"
-            type="text"
-            maxlength={LIMITS.label}
-            placeholder={t("relationLabelPlaceholder", "显示在连线第二行，如：查询商品与价格")}
-            value={relationship.label ?? ""}
-            oninput={(event) => patch({ label: event.currentTarget.value })}
+    <div class="uml-fbody">
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("relationKindLabel")}</span>
+            <select class="uml-fselect" data-bind-change="edge.kind" value={relation.kind} onchange={onKindChange}>
+                {#each kindOptions as kind (kind)}
+                    <option value={kind}>{t(`relLabel.${kind}`)}</option>
+                {/each}
+            </select>
+        </label>
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("relationFrom")}</span>
+            <select class="uml-fselect" data-bind-change="edge.from" value={relation.fromId} onchange={(event) => onEndpointChange(event, "from")}>
+                {#each model.classifiers as item (item.id)}
+                    <option value={item.id}>{classifierOptionLabel(item, model.packages)}</option>
+                {/each}
+            </select>
+        </label>
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("relationTo")}</span>
+            <select class="uml-fselect" data-bind-change="edge.to" value={relation.toId} onchange={(event) => onEndpointChange(event, "to")}>
+                {#each model.classifiers as item (item.id)}
+                    <option value={item.id}>{classifierOptionLabel(item, model.packages)}</option>
+                {/each}
+            </select>
+        </label>
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("relationLabel")}</span>
+            <input
+                class="uml-finput"
+                data-bind="edge.label"
+                value={relation.label}
+                maxlength="40"
+                placeholder={t("relationLabelPlaceholder")}
+                autocomplete="off"
+                oninput={(event) => onLabelInput(event.currentTarget.value)}
+            />
+        </label>
+        <MultiplicityCombobox
+            id="uml-mult-from"
+            label={t("multFromLabel")}
+            hint={t("multHint")}
+            placeholder={t("multFromPlaceholder")}
+            value={relation.fromMultiplicity}
+            onChange={(value) => onMultiplicityChange("fromMultiplicity", value)}
         />
-    </label>
-
-    <label class="ddd-fld">
-        <span class="ddd-flabel">{t("relationNoteLabel", "备注（仅记录，不进入图）")}</span>
-        <textarea
-            class="ddd-fta"
-            data-testid="field-note"
-            rows="2"
-            placeholder={t("optionalPlaceholder", "可选")}
-            value={relationship.note ?? ""}
-            oninput={(event) => patch({ note: event.currentTarget.value })}
-        ></textarea>
-    </label>
-
-    <div class="ddd-ffoot">
-        <button class="ddd-btn sm danger" type="button" data-testid="delete" onclick={onRequestDelete}>{t("deleteRelationship", "删除关系")}</button>
+        <MultiplicityCombobox
+            id="uml-mult-to"
+            label={t("multToLabel")}
+            hint={t("multHint")}
+            placeholder={t("multToPlaceholder")}
+            value={relation.toMultiplicity}
+            onChange={(value) => onMultiplicityChange("toMultiplicity", value)}
+        />
+        <div class="uml-fstat" data-testid="rel-desc">{descFor(relation)}</div>
+        <div class="uml-ffoot">
+            <button class="uml-btn sm danger" type="button" data-act="del-edge" onclick={onDelete}>{t("deleteRelation")}</button>
+        </div>
     </div>
-</form>
+{/if}

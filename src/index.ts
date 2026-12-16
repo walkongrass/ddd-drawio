@@ -6,19 +6,20 @@ import { requestExport } from "@/stores/exportBus";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
 
-const TAB_TYPE = "dddDrawioPanel";
-const ICON_SVG = `<symbol id="iconDdd" viewBox="0 0 32 32">
-<path fill="currentColor" d="M16 3.2 27.4 9.6v12.8L16 28.8 4.6 22.4V9.6L16 3.2zm0 2.3L7.1 10.6 16 15.6l8.9-5L16 5.5zm-9.2 7v9.4l8.4 4.7v-9.4l-8.4-4.7zm10.4 14.1 8.4-4.7v-9.4l-8.4 4.7v9.4z"/>
+const TAB_TYPE = "umlClassPanel";
+const ICON_SVG = `<symbol id="iconUmlClass" viewBox="0 0 32 32">
+<path fill="currentColor" d="M5 4h22a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 3v1h20V7H6zm-1 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V17a1 1 0 0 1 1-1zm1 3v1h9v-1H6zm0 4v1h9v-1H6zm15-7h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zm1 3v1h3v-1h-3z"/>
 </symbol>`;
 
 /**
- * DDD → Draw.io plugin.
+ * UML Class Diagram → Draw.io plugin.
  *
  * Loads model.json through the shared model store and mounts the modelling
- * panel (tree · live preview · property form) inside a single siyuan tab.
- * Entries: top bar icon + command palette ("open panel" / "export .drawio").
+ * panel (tree · live class diagram preview · property form) inside a single
+ * SiYuan tab. Entries: top bar icon + command palette ("open panel" /
+ * "export .drawio").
  */
-export default class DddDrawioPlugin extends Plugin {
+export default class UmlClassDiagramPlugin extends Plugin {
     private store!: ModelStore;
     private readonly mountedTabs = new Map<Custom, ReturnType<typeof mount>>();
 
@@ -44,8 +45,8 @@ export default class DddDrawioPlugin extends Plugin {
         this.addIcons(ICON_SVG);
         this.registerTab();
         this.addTopBar({
-            icon: "iconDdd",
-            title: t("topBarTitle", "DDD 建模"),
+            icon: "iconUmlClass",
+            title: t("topBarTitle", "UML 类图"),
             callback: () => this.openPanel()
         });
         this.addCommand({ langKey: "openPanel", callback: () => this.openPanel() });
@@ -76,8 +77,8 @@ export default class DddDrawioPlugin extends Plugin {
             app: this.app,
             custom: {
                 id: this.name + TAB_TYPE,
-                icon: "iconDdd",
-                title: t("panelTitle", "DDD 建模"),
+                icon: "iconUmlClass",
+                title: t("panelTitle", "UML 类图"),
                 // SiYuan matches an existing custom tab by deep-equality of
                 // custom.data (a restored tab's data is `{}`), so passing an
                 // empty object keeps panel opens single-instance; omitting

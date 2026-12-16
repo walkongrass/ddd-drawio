@@ -25,7 +25,7 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        expect(Object.keys(zh).length).toBeGreaterThan(100);
+        expect(Object.keys(zh).length).toBeGreaterThan(200);
     });
 
     it("have non-empty strings with matching placeholders", () => {
@@ -33,36 +33,70 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             expect(typeof zh[key], `zh ${key}`).toBe("string");
             expect(typeof en[key], `en ${key}`).toBe("string");
             expect(zh[key].trim(), `zh ${key}`).not.toBe("");
-            expect(en[key].trim(), `en ${key}`).not.toBe("");
+            // futureEn.* is intentionally empty in en_US (English UI shows futureSub.* only).
+            if (!(key.startsWith("futureEn.") && en[key] === "")) {
+                expect(en[key].trim(), `en ${key}`).not.toBe("");
+            }
             expect(placeholders(en[key]), `placeholders of ${key}`).toEqual(placeholders(zh[key]));
         }
     });
 
     it("covers every literal key used by the UI source", () => {
         const used = new Set<string>();
-        for (const file of sourceFiles("src")) {
-            const text = readFileSync(file, "utf8");
-            for (const match of text.matchAll(/\b(?:t|tf)\(\s*"([^"]+)"/g)) {
-                used.add(match[1]);
+        for (const dir of ["src/ui", "src/stores"]) {
+            for (const file of sourceFiles(dir)) {
+                const text = readFileSync(file, "utf8");
+                for (const match of text.matchAll(/\b(?:t|tf)\(\s*"([^"]+)"/g)) {
+                    used.add(match[1]);
+                }
             }
-        }
-        // dynamic link error keys: every failure code returned by canLink
-        for (const code of [
-            "node.missing",
-            "self",
-            "context.crossKind",
-            "relationship.duplicate",
-            "event.forbidden",
-            "reference.crossContext",
-            "reference.duplicate",
-            "use.crossContext",
-            "use.duplicate",
-            "unsupported"
-        ]) {
-            used.add(`linkError.${code}`);
         }
         const missing = [...used].filter((key) => !(key in zh)).sort();
         expect(missing).toEqual([]);
         expect(used.size).toBeGreaterThan(80);
+    });
+
+    it("covers dynamic relation / multiplicity / future keys", () => {
+        for (const kind of ["INHERITANCE", "REALIZATION", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]) {
+            for (const prefix of ["relLabel.", "relShort.", "relDesc."]) {
+                expect(zh[prefix + kind], prefix + kind).toBeTruthy();
+                expect(en[prefix + kind], "en " + prefix + kind).toBeTruthy();
+            }
+        }
+        for (const key of [
+            "multDescNone",
+            "multDesc1",
+            "multDesc01",
+            "multDesc0Star",
+            "multDesc1Star",
+            "multDescStar",
+            "multCustom",
+            "futureTitle.activity",
+            "futureTitle.sequence",
+            "futureSub.activity",
+            "futureSub.sequence",
+            "futureEn.activity",
+            "futureEn.sequence",
+            "futurePlan.activity.1",
+            "futurePlan.activity.2",
+            "futurePlan.activity.3",
+            "futurePlan.sequence.1",
+            "futurePlan.sequence.2",
+            "futurePlan.sequence.3",
+            "futureSketchAria.activity",
+            "futureSketchAria.sequence"
+        ]) {
+            expect(key in zh, `zh ${key}`).toBe(true);
+            expect(key in en, `en ${key}`).toBe(true);
+        }
+    });
+
+    it("includes the plugin entry / command keys read by SiYuan langKey lookup", () => {
+        for (const key of ["openPanel", "exportDrawio", "topBarTitle", "panelTitle"]) {
+            expect(zh[key], key).toBeTruthy();
+            expect(en[key], key).toBeTruthy();
+        }
+        expect(zh.openPanel).toBe("打开 UML 类图面板");
+        expect(zh.exportDrawio).toBe("导出 Draw.io (.drawio)");
     });
 });
