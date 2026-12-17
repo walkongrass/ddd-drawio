@@ -1,5 +1,5 @@
 import { mount, unmount } from "svelte";
-import { Plugin, openTab, type Custom } from "siyuan";
+import { Plugin, openTab, type Custom, type TPluginDataChangeReason } from "siyuan";
 import "./index.scss";
 import { setMessages, t } from "@/i18n";
 import { requestExport } from "@/stores/exportBus";
@@ -70,6 +70,34 @@ export default class UmlClassDiagramPlugin extends Plugin {
         // Best effort: plugin teardown has a 5s shared budget; never await here.
         void this.store?.flush();
         this.store?.dispose();
+    }
+
+    /**
+     * SiYuan 3.9: when a plugin's petal storage file changes, the kernel pushes
+     * `reloadPlugin` with `dataChangePlugins=[<name>]` to the other frontends
+     * (`overwrite`, from `putFile` / `removeFile`) or to every frontend (`sync`,
+     * after a sync merge). A plugin that does NOT override this hook is
+     * unloaded and loaded again to apply the change (`shouldReloadOnDataChange`
+     * checks `onDataChanged === Plugin.prototype.onDataChanged`); the reload
+     * tears the instance down while the already-mounted panel keeps its old
+     * store, whose `saveData` then fails with "Plugin lifecycle has ended".
+     * Overriding the hook makes SiYuan call it instead of reloading, so this
+     * instance and its panel stay alive.
+     *
+     * Semantics: deliberately a no-op. The writing frontend is excluded from
+     * its own `overwrite` push, so this only runs for changes made elsewhere
+     * (another window / browser tab, or a cross-device sync merge). Unsaved
+     * in-memory edits must never be discarded or overwritten by an external
+     * change, and reloading the workspace here could also yank this window to
+     * another window's active project. The data stays untouched; on the next
+     * save the store reacts on its own:
+     * - the active project file keeps its per-project rev chain (a newer rev on
+     *   disk is detected -> last-write-wins + the conflict notice);
+     * - index.json is always updated read-modify-write, so projects added,
+     *   renamed or activated by another window are preserved.
+     */
+    onDataChanged(_reason?: TPluginDataChangeReason): void {
+        // Intentional no-op; see the contract comment above.
     }
 
     private openPanel(): void {
