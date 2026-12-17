@@ -4,6 +4,7 @@
  * messages as-is. Unknown messages fall through unchanged.
  */
 
+import { UNNAMED_PROJECT_LABEL } from "@/model/uml/storage";
 import { RELATION_KINDS, type RelationKind } from "@/model/uml/types";
 import { RELATION_SHORT_ZH } from "@/model/uml/validate";
 
@@ -25,7 +26,7 @@ const FIXED: Record<string, string> = {
     "包名称不能为空": "Package name cannot be empty",
     "类名称不能为空": "Class name cannot be empty",
     "接口名称不能为空": "Interface name cannot be empty",
-    "模型名称不能为空": "Model name cannot be empty"
+    "工程名称不能为空": "Project name cannot be empty"
 };
 
 export const RELATION_SHORT_EN: Record<RelationKind, string> = {
@@ -61,7 +62,7 @@ export function localizeReason(reason: string, english: boolean): string {
     const tooLong = TOO_LONG_RE.exec(reason);
     if (tooLong) {
         const map: Record<string, string> = {
-            模型名称: "Model name",
+            工程名称: "Project name",
             包名称: "Package name",
             类名称: "Class name",
             接口名称: "Interface name",
@@ -71,4 +72,65 @@ export function localizeReason(reason: string, english: boolean): string {
         return `${map[tooLong[1]] ?? tooLong[1]} cannot exceed ${tooLong[2]} characters`;
     }
     return reason;
+}
+
+// ---- Storage notices / warnings (zh-CN strings from storage.ts → English UI) ----
+
+const NOTICE_REASONS: Record<string, string> = {
+    "model.json 内容不是有效的 JSON": "model.json is not valid JSON",
+    "model.json 格式无法识别": "model.json format not recognised",
+    "model.json 缺少模型数据": "model.json is missing model data",
+    "工程文件内容不是有效的 JSON": "Project file is not valid JSON",
+    "工程文件内容为空": "Project file is empty",
+    "工程文件格式无法识别": "Project file format not recognised",
+    "工程文件缺少模型数据": "Project file is missing model data",
+    "工程文件版本无法识别": "Project file version not recognised"
+};
+
+const MIGRATED_RE = /^已将原有模型迁移为工程「(.*)」$/;
+const DDD_BACKUP_FAILED_RE = /^旧版 DDD 模型备份失败（(.*)），已以空模型启动$/;
+const RESET_MODEL_SUFFIX = "，已重置为空模型";
+const RESET_PROJECT_SUFFIX = "，已重置为空工程";
+
+function localizeNoticePart(text: string): string {
+    if (text === "旧版 DDD 模型已备份到 model.v1.backup.json，当前为空模型") {
+        return "Legacy DDD model backed up to model.v1.backup.json; starting with an empty model";
+    }
+    if (text === "工程索引已从备份恢复") {
+        return "Project index restored from backup";
+    }
+    if (text === "工程文件缺失，已重置为空工程") {
+        return "Project file is missing; reset to an empty project";
+    }
+    const migrated = MIGRATED_RE.exec(text);
+    if (migrated) {
+        const name = migrated[1] === UNNAMED_PROJECT_LABEL ? "Untitled project" : migrated[1];
+        return `Existing model migrated to project "${name}"`;
+    }
+    const failed = DDD_BACKUP_FAILED_RE.exec(text);
+    if (failed) {
+        return `Legacy DDD model backup failed (${failed[1]}); started with an empty model`;
+    }
+    if (text.endsWith(RESET_MODEL_SUFFIX)) {
+        const mapped = NOTICE_REASONS[text.slice(0, -RESET_MODEL_SUFFIX.length)];
+        return mapped ? `${mapped}; reset to an empty model` : text;
+    }
+    if (text.endsWith(RESET_PROJECT_SUFFIX)) {
+        const mapped = NOTICE_REASONS[text.slice(0, -RESET_PROJECT_SUFFIX.length)];
+        return mapped ? `${mapped}; reset to an empty project` : text;
+    }
+    return text;
+}
+
+/**
+ * Localizes storage load notices / warnings (zh-CN strings from storage.ts) for
+ * the English UI: migration notice, index restored from backup, missing / corrupt
+ * project file, legacy DDD backup notice / warnings. Warnings combined with "；"
+ * are mapped part by part. Chinese UI and unknown messages pass through unchanged.
+ */
+export function localizeNotice(text: string, english: boolean): string {
+    if (!english || text === "") {
+        return text;
+    }
+    return text.split("；").map(localizeNoticePart).join("; ");
 }

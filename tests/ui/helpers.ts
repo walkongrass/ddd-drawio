@@ -28,7 +28,10 @@ export interface FakePlugin extends PluginLike {
     files: Record<string, unknown>;
     data: Record<string, unknown>;
     saveCalls: number;
-    failSave: boolean;
+    /** true fails every write; a function fails only the writes it matches (e.g. one path). */
+    failSave: boolean | ((name: string, content: unknown) => boolean);
+    /** Optional full override for a write (used to hold a save in flight in tests). */
+    saveImpl: ((name: string, content: unknown) => Promise<unknown>) | null;
 }
 
 export function fakePlugin(initial: Record<string, unknown> = {}): FakePlugin {
@@ -37,13 +40,18 @@ export function fakePlugin(initial: Record<string, unknown> = {}): FakePlugin {
         data: {},
         saveCalls: 0,
         failSave: false,
+        saveImpl: null,
         async loadData(name: string): Promise<unknown> {
             return structuredClone(plugin.files[name]);
         },
         async saveData(name: string, content: unknown): Promise<unknown> {
             plugin.saveCalls += 1;
-            if (plugin.failSave) {
+            const failed = typeof plugin.failSave === "function" ? plugin.failSave(name, content) : plugin.failSave;
+            if (failed) {
                 return { code: -1, msg: "disk full" };
+            }
+            if (plugin.saveImpl) {
+                return plugin.saveImpl(name, content);
             }
             plugin.files[name] = structuredClone(content);
             plugin.data[name] = structuredClone(content);

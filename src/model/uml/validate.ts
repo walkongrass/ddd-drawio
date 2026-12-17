@@ -150,12 +150,12 @@ export function validateModel(model: Model): ValidationIssue[] {
         errors.push(issue);
     };
 
-    // ---- Model name ----
+    // ---- Project name (= model.name, v0.2.0 §10.4; export validation stays on the name) ----
     const modelName = model.name ?? "";
     if (modelName.trim() === "") {
-        error("model.name.required", "name", "模型名称不能为空", "model");
+        error("model.name.required", "name", "工程名称不能为空", "model");
     } else if (charLength(modelName.trim()) > LIMITS.modelName) {
-        error("model.name.tooLong", "name", `模型名称不能超过 ${LIMITS.modelName} 个字符`, "model");
+        error("model.name.tooLong", "name", `工程名称不能超过 ${LIMITS.modelName} 个字符`, "model");
     }
 
     // ---- Packages ----

@@ -20,7 +20,7 @@ describe("ModelPanel — empty state and sample model", () => {
         // Model info form: red bar until a name is entered.
         const err = byTestId(container, "model-name-error");
         expect(err.hidden).toBe(false);
-        expect(err.textContent).toBe("模型名称不能为空");
+        expect(err.textContent).toBe("工程名称不能为空");
         // No diagram-type tabs: the panel is the class modeling workspace directly (AC-34).
         expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
         expect(container.querySelector('[role="tablist"]')).toBeNull();

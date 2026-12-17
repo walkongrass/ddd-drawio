@@ -40,9 +40,10 @@
     import ModelInfoForm from "@/ui/ModelInfoForm.svelte";
     import ModelTree from "@/ui/ModelTree.svelte";
     import PackageForm from "@/ui/PackageForm.svelte";
+    import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
-    import { localizeReason } from "@/ui/reasonI18n";
+    import { localizeNotice, localizeReason } from "@/ui/reasonI18n";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
     import { ZOOM_MAX, ZOOM_MIN, clampZoom, clientToViewPoint, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
 
@@ -74,6 +75,7 @@
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
     let packageForm: any = $state();
     let classifierForm: any = $state();
+    let switcher: any = $state();
     /** Pure view state: canvas zoom (default 100%), never written to the model or exported. */
     let zoom = $state(1);
     let scrollEl: HTMLDivElement | undefined = $state();
@@ -299,7 +301,16 @@
         };
     });
 
-    const noticeText = $derived(storeState.loadWarning || storeState.notice || (storeState.conflict ? t("conflictNotice") : ""));
+    const noticeText = $derived(
+        localizeNotice(storeState.loadWarning || storeState.notice, english) || (storeState.conflict ? t("conflictNotice") : "")
+    );
+    let lastNoticeText = "";
+    $effect(() => {
+        if (noticeText !== lastNoticeText) {
+            lastNoticeText = noticeText;
+            noticeDismissed = false;
+        }
+    });
 
     const saveState = $derived(storeState.error ? "error" : storeState.saving ? "saving" : storeState.savedAt ? "saved" : storeState.dirty ? "dirty" : "idle");
     const saveText = $derived.by(() => {
@@ -922,12 +933,13 @@
         if (renameUi || memberUi) {
             return;
         }
+        const projectMenuOpen = switcher?.isOpen?.() === true;
         if (event.key === "F2") {
             const target = event.target as HTMLElement | null;
             const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
             const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
             const sel = selection;
-            if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && sel) {
+            if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && sel) {
                 if (sel.type === "classifier" && model.classifiers.some((item) => item.id === sel.id)) {
                     event.preventDefault();
                     void openInlineRename("node", sel.id);
@@ -957,6 +969,11 @@
             if (createMenu) {
                 event.preventDefault();
                 closeCreateMenu();
+                return;
+            }
+            if (projectMenuOpen) {
+                event.preventDefault();
+                switcher?.closeMenu?.();
             }
             return;
         }
@@ -964,7 +981,7 @@
         if (!(event.ctrlKey || event.metaKey)) {
             return;
         }
-        if (confirmState || exportState || helpOpen || createMenu || isEmptyModel) {
+        if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || isEmptyModel) {
             return;
         }
         if (event.key === "=" || event.key === "+") {
@@ -1084,6 +1101,124 @@
         store.update((m) => {
             m.name = value;
         });
+    }
+
+    // ---- Project switcher (v0.2.0 §10.4, AC-63–66) ----
+
+    function projectDisplayName(name: string): string {
+        return name.trim() === "" ? t("modelNamePlaceholder") : name;
+    }
+
+    /** Pure view state never crosses projects: clear selection, reset zoom to 100%, scroll top-left, close menus. */
+    function resetProjectViewState(): void {
+        selection = null;
+        zoom = 1;
+        closeCreateMenu();
+        if (scrollEl) {
+            scrollEl.scrollLeft = 0;
+            scrollEl.scrollTop = 0;
+        }
+    }
+
+    function reportProjectOpError(result: { ok: boolean; error?: string }): void {
+        if (result.ok) {
+            return;
+        }
+        // A failed flush is already shown by the top-bar save status (save failed + retry).
+        if (result.error && store.getState().error === "") {
+            showToast(tf("saveFailed", { message: result.error }), 3200);
+        }
+    }
+
+    async function onProjectSwitch(id: string): Promise<void> {
+        if (store.getState().switching) {
+            return;
+        }
+        discardInlineEdits();
+        const result = await store.switchProject(id);
+        if (!result.ok) {
+            reportProjectOpError(result);
+            return;
+        }
+        resetProjectViewState();
+        const switched = store.getState().projects.find((project) => project.id === id);
+        showToast(tf("projSwitchToast", { name: projectDisplayName(switched?.name ?? "") }), 2200);
+    }
+
+    async function onProjectCreate(): Promise<void> {
+        if (store.getState().switching) {
+            return;
+        }
+        discardInlineEdits();
+        const result = await store.createProject();
+        if (!result.ok) {
+            reportProjectOpError(result);
+            return;
+        }
+        resetProjectViewState();
+        const created = store.getState().projects.find((project) => project.id === result.id);
+        showToast(tf("projNewToast", { name: projectDisplayName(created?.name ?? "") }));
+        await tick();
+        switcher?.focusName?.();
+    }
+
+    async function onProjectCopy(id: string): Promise<void> {
+        if (store.getState().switching) {
+            return;
+        }
+        discardInlineEdits();
+        const result = await store.copyProject(id);
+        if (!result.ok) {
+            reportProjectOpError(result);
+            return;
+        }
+        resetProjectViewState();
+        const created = store.getState().projects.find((project) => project.id === result.id);
+        showToast(tf("projCopyToast", { name: projectDisplayName(created?.name ?? "") }));
+        await tick();
+        switcher?.focusName?.();
+    }
+
+    async function onProjectRename(id: string, name: string): Promise<void> {
+        if (store.getState().switching) {
+            return;
+        }
+        const result = await store.renameProject(id, name);
+        reportProjectOpError(result);
+    }
+
+    function onProjectDeleteRequest(id: string): void {
+        const state = store.getState();
+        if (state.switching || state.projects.length <= 1) {
+            return;
+        }
+        const target = state.projects.find((project) => project.id === id);
+        if (!target) {
+            return;
+        }
+        const name = projectDisplayName(target.name);
+        askConfirm(
+            t("projDeleteTitle"),
+            [tf("projDeleteConfirmLine", { name })],
+            () => {
+                void doDeleteProject(id, name);
+            },
+            t("projDeleteTitle")
+        );
+    }
+
+    async function doDeleteProject(id: string, name: string): Promise<void> {
+        discardInlineEdits();
+        const wasActive = store.getState().activeProjectId === id;
+        const result = await store.deleteProject(id);
+        if (!result.ok) {
+            reportProjectOpError(result);
+            return;
+        }
+        if (wasActive) {
+            resetProjectViewState();
+        }
+        showToast(tf("projDeleteToast", { name }), 2400);
     }
 
     async function focusFormName(kind: "package" | "classifier"): Promise<void> {
@@ -1489,20 +1624,19 @@
             <span class="uml-brand-name">{t("brandName")}</span>
         </div>
         <div class="uml-top-mid">
-            <label class="uml-model-name-wrap" title={t("modelNameAria")}>
-                <span class="uml-model-name-label">{t("modelNameLabel")}</span>
-                <input
-                    id="uml-model-name"
-                    class="uml-model-name"
-                    type="text"
-                    maxlength="60"
-                    placeholder={t("modelNamePlaceholder")}
-                    autocomplete="off"
-                    aria-label={t("modelNameAria")}
-                    value={model.name}
-                    oninput={(event) => onModelName(event.currentTarget.value)}
-                />
-            </label>
+            <ProjectSwitcher
+                bind:this={switcher}
+                projects={storeState.projects}
+                activeProjectId={storeState.activeProjectId}
+                currentName={model.name}
+                switching={storeState.switching}
+                onNameInput={onModelName}
+                onSwitch={(id) => void onProjectSwitch(id)}
+                onRename={(id, name) => void onProjectRename(id, name)}
+                onCopy={(id) => void onProjectCopy(id)}
+                onDelete={onProjectDeleteRequest}
+                onCreate={() => void onProjectCreate()}
+            />
             <span class="uml-save" data-testid="save-status" data-state={saveState} title={storeState.error || ""}>
                 {saveText}
                 {#if storeState.error}

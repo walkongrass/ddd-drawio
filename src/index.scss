@@ -163,6 +163,203 @@
     cursor: not-allowed;
 }
 
+/* ---------- Project switcher (v0.2.0 §10.4) ---------- */
+
+.uml-proj-switcher {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 420px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.uml-proj-switcher .uml-model-name-wrap {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+}
+
+.uml-proj-toggle {
+    flex: none;
+    width: 28px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--uml-line);
+    border-radius: 6px;
+    background: var(--uml-panel-2);
+    color: var(--uml-ink-2);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+}
+
+.uml-proj-toggle:hover:not(:disabled) {
+    background: var(--uml-hover);
+    color: var(--uml-ink);
+}
+
+.uml-proj-toggle[aria-expanded="true"] {
+    border-color: var(--uml-accent-line);
+    background: var(--uml-accent-soft);
+    color: var(--uml-accent);
+}
+
+.uml-proj-toggle:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
+.uml-proj-toggle:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.uml-proj-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 40;
+    width: max(100%, 292px);
+    max-width: min(380px, calc(100vw - 24px));
+    padding: 6px;
+    background: var(--uml-panel);
+    color: var(--uml-ink);
+    border: 1px solid var(--uml-line);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+.uml-proj-list {
+    max-height: 300px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.uml-proj-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 30px;
+    border-radius: 6px;
+}
+
+.uml-proj-row:hover {
+    background: var(--uml-hover);
+}
+
+.uml-proj-row.is-active,
+.uml-proj-row.is-active:hover {
+    background: var(--uml-accent-soft);
+}
+
+.uml-proj-pick {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--uml-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.uml-proj-pick:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.uml-proj-check {
+    flex: none;
+    width: 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--uml-accent);
+    text-align: center;
+}
+
+.uml-proj-row-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.uml-proj-row-name.is-empty {
+    color: var(--uml-ink-3);
+    font-weight: 500;
+}
+
+.uml-proj-acts {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding-right: 4px;
+}
+
+.uml-proj-rename-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    margin: 1px 4px;
+    padding: 0 8px;
+    border: 1px solid var(--uml-accent);
+    border-radius: 5px;
+    background: var(--uml-panel);
+    color: var(--uml-ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.uml-proj-rename-input:focus {
+    outline: 2px solid var(--uml-accent-line);
+}
+
+.uml-proj-menu-foot {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--uml-line-soft);
+}
+
+.uml-proj-new {
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--uml-accent);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.uml-proj-new:hover:not(:disabled) {
+    background: var(--uml-accent-soft);
+}
+
+.uml-proj-new:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .uml-save {
     flex: none;
     font-size: 11px;
@@ -1739,6 +1936,10 @@
         max-width: none;
     }
 
+    .uml-proj-switcher {
+        max-width: none;
+    }
+
     .uml-top-actions {
         flex: 0 0 auto;
         flex-wrap: wrap;
@@ -1815,6 +2016,10 @@
     }
 
     .uml-model-name-wrap {
+        max-width: none;
+    }
+
+    .uml-proj-switcher {
         max-width: none;
     }
 

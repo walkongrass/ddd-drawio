@@ -46,16 +46,16 @@ describe("validateModel — baseline", () => {
     it("does not require a model name when the model is empty (empty-model message is later)", () => {
         const m = createEmptyModel();
         expect(codes(m)).toEqual(["model.name.required", "model.empty"]);
-        expect(firstErrorMessage(m)).toBe("模型名称不能为空");
+        expect(firstErrorMessage(m)).toBe("工程名称不能为空");
     });
 });
 
 describe("validateModel — names and limits", () => {
     it("rejects empty and over-long model names", () => {
-        expect(validateModel(model({ name: "   " }))[0]).toMatchObject({ code: "model.name.required", message: "模型名称不能为空" });
+        expect(validateModel(model({ name: "   " }))[0]).toMatchObject({ code: "model.name.required", message: "工程名称不能为空" });
         expect(validateModel(model({ name: "名".repeat(61) }))[0]).toMatchObject({
             code: "model.name.tooLong",
-            message: "模型名称不能超过 60 个字符"
+            message: "工程名称不能超过 60 个字符"
         });
         expect(validateModel(model({ name: "名".repeat(60), packages: [pkg("p1", "P")] }))).toEqual([]);
     });

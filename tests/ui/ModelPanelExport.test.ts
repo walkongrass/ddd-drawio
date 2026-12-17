@@ -273,7 +273,7 @@ describe("Export gate (AC-04, AC-12, AC-25)", () => {
         const unnamed = await mountPanel({ model: createEmptyModel("") });
         await openExport(unnamed.container);
         expect(queryByTestId(unnamed.container, "export-dialog")).toBeNull();
-        expect(byTestId(unnamed.container, "toast").textContent).toBe("无法导出：模型名称不能为空");
+        expect(byTestId(unnamed.container, "toast").textContent).toBe("无法导出：工程名称不能为空");
 
         const named = await mountPanel({ model: createEmptyModel("空模型") });
         await openExport(named.container);

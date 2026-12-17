@@ -114,7 +114,7 @@ describe("checkExportGate (spec §6.1)", () => {
         const unnamedModel = model({ name: " " });
         const gate1 = checkExportGate(unnamedModel);
         expect(gate1.ok).toBe(false);
-        expect(gate1.toast).toBe("无法导出：模型名称不能为空");
+        expect(gate1.toast).toBe("无法导出：工程名称不能为空");
         expect(gate1.first).toMatchObject({ code: "model.name.required", ownerKind: "model" });
 
         const empty = createEmptyModel("有名字");
