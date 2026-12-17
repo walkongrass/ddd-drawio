@@ -1,5 +1,5 @@
 import { collectIds, collectMemberIds, createId } from "./ids";
-import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN, LAYOUT_SIZE_MAX, LAYOUT_SIZE_MIN } from "./normalize";
+import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN, LAYOUT_SIZE_MAX, LAYOUT_SIZE_MIN } from "./normalize";
 import { singleLineText } from "./parseMember";
 import {
     DEFAULT_RELATION_KIND,
@@ -282,7 +282,12 @@ export function clearPackageOverride(model: Model, id: string): boolean {
     return true;
 }
 
-/** Sets a class / interface manual position override (spec v1.3 §2.9 / §5.7; x/y relative to its package frame, or world coordinates when unassigned). */
+/**
+ * Sets a class / interface manual position override (spec v1.3 §2.9 / §5.7; x/y relative to its
+ * package frame, or world coordinates when unassigned). v0.2.0 §10.10: optional w / h enlarge the
+ * box (clamped to [1, 100000]); when the patch omits them an existing size override is kept, so a
+ * node-move ({x, y}) preserves w / h and only changes the position.
+ */
 export function setClassifierLayoutOverride(model: Model, id: string, override: ClassifierLayoutOverride): boolean {
     if (!findClassifier(model, id)) {
         return false;
@@ -292,10 +297,18 @@ export function setClassifierLayoutOverride(model: Model, id: string, override: 
     if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
         return false;
     }
+    const prev = model.layout?.classifiers?.[id];
     const entry: ClassifierLayoutOverride = {
         x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
         y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
     };
+    for (const key of ["w", "h"] as const) {
+        const raw = override[key];
+        const size = typeof raw === "number" && Number.isFinite(raw) ? raw : prev?.[key];
+        if (typeof size === "number" && Number.isFinite(size)) {
+            entry[key] = Math.max(CLASSIFIER_SIZE_MIN, Math.min(CLASSIFIER_SIZE_MAX, Math.round(size)));
+        }
+    }
     model.layout = { ...(model.layout ?? {}), classifiers: { ...(model.layout?.classifiers ?? {}), [id]: entry } };
     return true;
 }

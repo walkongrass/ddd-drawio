@@ -85,9 +85,7 @@ function dropOk(container: HTMLElement): string[] {
     return Array.from(container.querySelectorAll(".uml-diagram .uml-pkg-frame.drop-ok")).map((el) => el.getAttribute("data-pkg") ?? "");
 }
 
-function clamp(v: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, v));
-}
+
 
 function freeClass(id = "n-free", name = "自由类"): Model["classifiers"][number] {
     return { id, kind: "class", packageId: null, name, abstract: false, attributes: [], methods: [] };
@@ -120,9 +118,10 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const dst = { x: 800, y: 100 }; // inside pkg-pay (world point 800,100)
         const topLeft = { x: srcBox.x + (dst.x - src.x), y: srcBox.y + (dst.y - src.y) };
         const expectedRel = {
-            x: clamp(Math.round(topLeft.x - pay.x), 16, Math.max(16, pay.w - 16 - srcBox.w)),
-            y: clamp(Math.round(topLeft.y - pay.y), 34, Math.max(34, pay.h - 16 - srcBox.h))
+            x: Math.max(16, Math.round(topLeft.x - pay.x)),
+            y: Math.max(34, Math.round(topLeft.y - pay.y))
         };
+        expect(expectedRel).toEqual({ x: 161, y: 62 });
 
         await dragNode(container, "n-product", src, dst);
 
@@ -276,23 +275,27 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         // Committed layout keeps the node at the dropped point.
         expect(computeClassLayout(state, "zh").boxes["n-free"]).toMatchObject({ x: 68, y: 48 });
 
-        // 2) Fresh model: drag the unassigned node into the package → assigned + clamped relative override.
+        // 2) Fresh model: drag the unassigned node into the package → assigned + relative override.
+        // v0.2.0 §10.6 / AC-71: the left / top padding (16 / 34) is kept; the drop point (82, 34) is not
+        // clamped at the package's right / bottom edge — the package expands to enclose the node (+16).
         const { container: c2, store: s2 } = await mountPanel({ model: base });
         mockSvgRect(c2.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
         await dragNode(c2, "n-free", { x: 40, y: 40 }, { x: 300, y: 55 });
         const pkg = layout.pkgBoxes["p1"];
         expect(chip(c2)).toEqual({ kind: "in", text: "移入「包」包", bg: "#2563eb" });
         expect(dropOk(c2)).toEqual(["p1"]);
-        // Clamped inside the target package frame: x ∈ [16, max(16, 172−16−152)] = 16, y = 34.
-        expect(nodePos(c2, "n-free")).toEqual({ x: pkg.x + 16, y: pkg.y + 34 });
+        expect(nodePos(c2, "n-free")).toEqual({ x: pkg.x + 82, y: pkg.y + 34 });
+        expect(pkgNums(c2, "p1")).toEqual({ x: pkg.x, y: pkg.y, w: 250, h: 108 });
         await fireEvent.pointerUp(window, { clientX: 300, clientY: 55 });
         state = s2.getState().file.model;
         expect(state.classifiers[0].packageId).toBe("p1");
-        expect(state.layout).toEqual({ classifiers: { "n-free": { x: 16, y: 34 } } });
+        expect(state.layout).toEqual({ classifiers: { "n-free": { x: 82, y: 34 } } });
         expect(byTestId(c2, "toast").textContent).toBe("已将「自由类」移入「包」包（停在落点，位置已保存）");
-        // The target package grows to enclose the manual node and the node sits at the relative spot.
+        // The target package naturally grows to enclose the manual node: max(172, 82+152+16) × max(50, 34+58+16).
         const after = computeClassLayout(state, "zh");
-        expect(after.boxes["n-free"]).toMatchObject({ x: 28 + 16, y: 28 + 34 });
+        expect(after.pkgNatural["p1"]).toEqual({ w: 250, h: 108 });
+        expect(after.pkgBoxes["p1"]).toMatchObject({ x: 28, y: 28, w: 250, h: 108 });
+        expect(after.boxes["n-free"]).toMatchObject({ x: 28 + 82, y: 28 + 34 });
     });
 
     it("cancels with Escape or pointercancel: restores the node position and never changes the model", async () => {
@@ -383,10 +386,10 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         // Drop on the n-order box itself: it sits inside 聚合 nested in 订单域 › 平台 → innermost hit is 聚合.
         const dst = center(target);
         const topLeft = { x: startBox.x + (dst.x - src.x), y: startBox.y + (dst.y - src.y) };
-        const expectedRel = {
-            x: clamp(Math.round(topLeft.x - agg.x), 16, Math.max(16, agg.w - 16 - startBox.w)),
-            y: clamp(Math.round(topLeft.y - agg.y), 34, Math.max(34, agg.h - 16 - startBox.h))
-        };
+        // v0.2.0 §10.6 / AC-71: left / top keep the inner padding; right / bottom are not clamped —
+        // the target package (and each ancestor) expands so the node edge + 16 is enclosed.
+        const expectedRel = { x: Math.max(16, Math.round(topLeft.x - agg.x)), y: Math.max(34, Math.round(topLeft.y - agg.y)) };
+        expect(expectedRel).toEqual({ x: 295, y: 499 });
 
         await dragNode(container, "n-entity", src, dst);
         const c = chip(container)!;
@@ -394,10 +397,16 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(c.kind).toBe("in");
         expect(dropOk(container)).toEqual(["p-aggregate"]);
         expect(nodePos(container, "n-entity")).toEqual({ x: agg.x + expectedRel.x, y: agg.y + expectedRel.y });
-        // Full-scene frozen frame: nested / root package frames keep their drag-start boxes.
-        expect(pkgNums(container, "p-aggregate")).toEqual({ x: agg.x, y: agg.y, w: agg.w, h: agg.h });
-        expect(pkgNums(container, "p-platform")).toEqual({ x: platform.x, y: platform.y, w: platform.w, h: platform.h });
-        expect(pkgNums(container, "p-order")).toEqual({ x: orderDomain.x, y: orderDomain.y, w: orderDomain.w, h: orderDomain.h });
+        // Full-scene frozen frame: non-dragged nodes keep their drag-start boxes; the target package
+        // expands to round(relX) + w + 16 / round(relY) + h + 16 (476 × 581) and ancestors follow (+16).
+        expect(pkgNums(container, "p-aggregate")).toEqual({ x: agg.x, y: agg.y, w: 476, h: 581 });
+        expect(pkgNums(container, "p-order")).toEqual({ x: orderDomain.x, y: orderDomain.y, w: 508, h: 631 });
+        expect(pkgNums(container, "p-platform")).toEqual({ x: platform.x, y: platform.y, w: 540, h: 681 });
+        expect(nodePos(container, "n-order")).toEqual({ x: target.x, y: target.y });
+        // The page footprint grows right / down with the expanded content (base 835 × 724 → 845 × 737).
+        const svg = container.querySelector(".uml-diagram") as SVGSVGElement;
+        expect(svg.getAttribute("width")).toBe("845");
+        expect(svg.getAttribute("height")).toBe("737");
 
         await fireEvent.pointerUp(window, { clientX: dst.x, clientY: dst.y });
         const state = store.getState().file.model;
@@ -466,14 +475,14 @@ describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-5
         const { container, store } = await mountPanel({ model });
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.disabled).toBe(false);
-        expect(resetBtn.title).toBe("重置布局：清除手动调整的包位置 / 大小与类 / 接口位置，恢复自动布局");
+        expect(resetBtn.title).toBe("重置布局：清除手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
         expect(nodePos(container, "n-order")).toEqual({ x: 44, y: 154 });
 
         await fireEvent.click(resetBtn);
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(store.getState().file.model.layout).toBeDefined();
@@ -527,7 +536,7 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
     it("updates the canvas hint and adds the two 'v6 改需口径' help items", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包拖手柄改大小"
+            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小"
         );
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
@@ -545,13 +554,13 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
         model.layout = { classifiers: { "n-order": { x: 16, y: 126 } } };
         const { container } = await mountPanel({ model, lang: "en_US" });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · drag its handles to resize"
+            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize"
         );
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
-        expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions and restore the auto layout");
+        expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
         await fireEvent.click(resetBtn);
         expect(container.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "All manually adjusted package positions / sizes and class / interface positions will be cleared and the automatic layout restored. Classes, interfaces, relations and text are not affected. Reset?"
+            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Classes, interfaces, relations and text are not affected. Reset?"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);

@@ -6,7 +6,7 @@
  */
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
-import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
+import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
 import type { Classifier, ClassRelation, Model, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
 import { estTextWidth } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
@@ -117,11 +117,13 @@ export interface ClassLayoutOptions {
     frozen?: FrozenLayoutFrame;
 }
 
-/** Transient drag-preview override for one class / interface: effective package ownership + coordinates. */
+/** Transient drag-preview override for one class / interface: effective package ownership + coordinates (+ optional v0.2.0 §10.10 size). */
 export interface NodeLayoutOverride {
     packageId: string | null;
     x: number;
     y: number;
+    w?: number;
+    h?: number;
 }
 
 export interface ClassLayout {
@@ -680,10 +682,6 @@ export function assocDashGeometry(mid: Point, box: Box): AssocEdgeGeometry {
 /** Computes the deterministic class diagram layout for a model (world frame + page normalization, spec v1.2 §5.1). */
 export function computeClassLayout(model: Model, lang: ExportLang = "zh", options: ClassLayoutOptions = {}): ClassLayout {
     const labels = umlLabels(lang);
-    const mmap = new Map<string, NodeMetrics>();
-    for (const classifier of model.classifiers) {
-        mmap.set(classifier.id, nodeMetrics(classifier, labels));
-    }
     const pkgCache = new Map<string, MeasuredPackage>();
     const boxes: Record<string, Box> = {};
     const pkgBoxes: Record<string, PackageBox> = {};
@@ -694,6 +692,23 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     const committedClassifiers = model.layout?.classifiers ?? {};
     const transientNodes = options.nodeOverrides ?? {};
     const frozen = options.frozen;
+
+    // v0.2.0 §10.10: effective node metrics — manual nodes with a size override are at least
+    // max(natural, w) × max(natural, h); preview truncation (maxInner) and export share them.
+    const mmap = new Map<string, NodeMetrics>();
+    for (const classifier of model.classifiers) {
+        const natural = nodeMetrics(classifier, labels);
+        const ov = classifierOverride(classifier.id);
+        const ovW = ov && typeof ov.w === "number" && Number.isFinite(ov.w) ? Math.max(CLASSIFIER_SIZE_MIN, Math.min(CLASSIFIER_SIZE_MAX, Math.round(ov.w))) : 0;
+        const ovH = ov && typeof ov.h === "number" && Number.isFinite(ov.h) ? Math.max(CLASSIFIER_SIZE_MIN, Math.min(CLASSIFIER_SIZE_MAX, Math.round(ov.h))) : 0;
+        if (ovW > natural.w || ovH > natural.h) {
+            const w = Math.max(natural.w, ovW);
+            const h = Math.max(natural.h, ovH);
+            mmap.set(classifier.id, { ...natural, w, h, maxInner: Math.max(0, w - 2 * CLASS_GEOM.NODE_PAD_X) });
+        } else {
+            mmap.set(classifier.id, natural);
+        }
+    }
 
     // v0.2.0 §10.8: association-class anchoring. A node referenced as some relation's association
     // class that is unassigned (effective) and has no position override leaves the unassigned
@@ -719,11 +734,24 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         anchoredIds.add(classifier.id);
     }
 
-    /** Transient drag override for a node wins over its committed override (spec v1.3 §5.7). */
-    function classifierOverride(id: string): { x: number; y: number } | undefined {
+    /**
+     * Transient drag override for a node wins over its committed override (spec v1.3 §5.7).
+     * v0.2.0 §10.10: a transient node-move override omits w / h and keeps the committed size override.
+     */
+    function classifierOverride(id: string): { x: number; y: number; w?: number; h?: number } | undefined {
         const live = transientNodes[id];
         if (live !== undefined) {
-            return { x: live.x, y: live.y };
+            const committedEntry = committedClassifiers[id];
+            const out: { x: number; y: number; w?: number; h?: number } = { x: live.x, y: live.y };
+            const w = typeof live.w === "number" && Number.isFinite(live.w) ? live.w : committedEntry?.w;
+            const h = typeof live.h === "number" && Number.isFinite(live.h) ? live.h : committedEntry?.h;
+            if (typeof w === "number" && Number.isFinite(w)) {
+                out.w = Math.round(w);
+            }
+            if (typeof h === "number" && Number.isFinite(h)) {
+                out.h = Math.round(h);
+            }
+            return out;
         }
         return committedClassifiers[id];
     }
@@ -995,13 +1023,32 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
             }
             const targetBox = live.packageId !== null ? pkgBoxes[live.packageId] : undefined;
             if (targetBox) {
+                // v0.2.0 §10.6 / AC-71: left / top keep the inner padding (16 / 34); right / bottom are no
+                // longer clamped — the target package's right / bottom edge expands in real time to
+                // enclose the dragged node (+16), and every ancestor package follows (+16 per level).
                 const minX = CLASS_GEOM.PKG_PAD;
-                const maxX = Math.max(minX, targetBox.w - CLASS_GEOM.PKG_PAD - metrics.w);
                 const minY = padTop;
-                const maxY = Math.max(minY, targetBox.h - CLASS_GEOM.PKG_PAD - metrics.h);
-                const relX = Math.max(minX, Math.min(maxX, live.x));
-                const relY = Math.max(minY, Math.min(maxY, live.y));
+                const relX = Math.max(minX, Math.round(live.x));
+                const relY = Math.max(minY, Math.round(live.y));
                 boxes[classifier.id] = { x: Math.round(targetBox.x + relX), y: Math.round(targetBox.y + relY), w: metrics.w, h: metrics.h };
+                targetBox.w = Math.max(targetBox.w, relX + metrics.w + CLASS_GEOM.PKG_PAD);
+                targetBox.h = Math.max(targetBox.h, relY + metrics.h + CLASS_GEOM.PKG_PAD);
+                let childId: string | null = live.packageId;
+                let ancestorGuard = 0;
+                while (childId !== null && ancestorGuard++ < 64) {
+                    const childPkg = pkgById(childId);
+                    if (!childPkg || childPkg.parentId === null) {
+                        break;
+                    }
+                    const childBox = pkgBoxes[childId];
+                    const ancBox = pkgBoxes[childPkg.parentId];
+                    if (!childBox || !ancBox) {
+                        break;
+                    }
+                    ancBox.w = Math.max(ancBox.w, Math.round(childBox.x + childBox.w + CLASS_GEOM.PKG_PAD - ancBox.x));
+                    ancBox.h = Math.max(ancBox.h, Math.round(childBox.y + childBox.h + CLASS_GEOM.PKG_PAD - ancBox.y));
+                    childId = childPkg.parentId;
+                }
             } else {
                 boxes[classifier.id] = { x: clampWorld(live.x), y: clampWorld(live.y), w: metrics.w, h: metrics.h };
             }

@@ -508,6 +508,13 @@
         });
     }
 
+    /** Class / interface resize release (v0.2.0 §10.10): persist {x, y, w, h}; moving later preserves w / h. */
+    function onCommitClassifierLayout(id: string, patch: ClassifierLayoutOverride): void {
+        store.update((m) => {
+            setClassifierLayoutOverride(m, id, patch);
+        });
+    }
+
     function requestResetLayout(): void {
         if (!hasManualLayout) {
             return;
@@ -543,8 +550,19 @@
         };
         selection = { type: "classifier", id };
         store.update((m) => {
+            // v0.2.0 §10.10: moving a node (same package / in-out / into another package) keeps its
+            // w / h size override; only the position changes. moveClassifier clears the whole entry,
+            // so carry the previous w / h across explicitly.
+            const prev = m.layout?.classifiers?.[id];
+            const moved: ClassifierLayoutOverride = { x: position.x, y: position.y };
+            if (prev?.w !== undefined) {
+                moved.w = prev.w;
+            }
+            if (prev?.h !== undefined) {
+                moved.h = prev.h;
+            }
             moveClassifier(m, id, targetPackageId);
-            setClassifierLayoutOverride(m, id, position);
+            setClassifierLayoutOverride(m, id, moved);
         });
         if (targetPackageId !== null && targetPackageId !== current) {
             showToast(tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) }));
@@ -811,6 +829,7 @@
                             onSelect={setSelection}
                             onLink={onLink}
                             onDropClassifier={onDropClassifier}
+                            onCommitClassifierLayout={onCommitClassifierLayout}
                             onCommitPackageLayout={onCommitPackageLayout}
                             onToast={showToast}
                         />

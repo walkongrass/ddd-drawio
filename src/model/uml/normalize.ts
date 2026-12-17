@@ -192,6 +192,9 @@ export const LAYOUT_COORD_MIN = -100000;
 export const LAYOUT_COORD_MAX = 100000;
 export const LAYOUT_SIZE_MIN = 1;
 export const LAYOUT_SIZE_MAX = 4000;
+/** v0.2.0 §10.10: classifier w / h clamp range (effective lower bound = natural content size). */
+export const CLASSIFIER_SIZE_MIN = 1;
+export const CLASSIFIER_SIZE_MAX = 100000;
 
 function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: Set<string>): ModelLayout | undefined {
     if (!isObject(raw)) {
@@ -240,10 +243,20 @@ function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: S
             if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
                 continue;
             }
-            classifiers[id] = {
+            const entry: ClassifierLayoutOverride = {
                 x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
                 y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
             };
+            // v0.2.0 §10.10: optional w / h — finite numbers rounded and clamped to [1, 100000];
+            // invalid or absent values are omitted (never serialized as null) so models without
+            // a size override stay byte-identical.
+            for (const key of ["w", "h"] as const) {
+                const size = value[key];
+                if (typeof size === "number" && Number.isFinite(size)) {
+                    entry[key] = Math.max(CLASSIFIER_SIZE_MIN, Math.min(CLASSIFIER_SIZE_MAX, Math.round(size)));
+                }
+            }
+            classifiers[id] = entry;
         }
     }
     const layout: ModelLayout = {};

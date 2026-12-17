@@ -171,8 +171,8 @@ describe("package drag to move (AC-42, AC-49, AC-44)", () => {
 });
 
 describe("nested packages (AC-43)", () => {
-    it("clamps a dragged nested package inside its parent frame and commits relative coordinates", async () => {
-        const model = {
+    function nestedPkgModel() {
+        return {
             name: "nested",
             packages: [
                 { id: "parent", parentId: null, name: "父" },
@@ -184,6 +184,10 @@ describe("nested packages (AC-43)", () => {
             ],
             relations: []
         };
+    }
+
+    it("drags a nested package past the parent's right / bottom edge: the parent expands in real time (AC-73)", async () => {
+        const model = nestedPkgModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
         mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
@@ -191,14 +195,61 @@ describe("nested packages (AC-43)", () => {
         expect(parentBox).toMatchObject({ w: 216, h: 232 });
         expect(layout.pkgBoxes.child).toMatchObject({ x: parentBox.x + 16, y: parentBox.y + 34, w: 184, h: 108 });
 
-        // Drag far to the bottom-right: clamped to x = 16, y = parentH − 16 − h = 108.
+        // v0.2.0 §10.6 / AC-73: drag far to the bottom-right (dx = dy = 500) — the parent's right / bottom
+        // edge expands to child edge + 16 instead of clamping: child relative (516, 534) → parent 716 × 658.
         const frame = container.querySelector('.uml-pkg-frame[data-pkg="child"]') as Element;
         await fireEvent.pointerDown(frame, { button: 0, clientX: 200, clientY: 200 });
         await fireEvent.pointerMove(window, { clientX: 700, clientY: 700 });
-        expect(pkgNums(container, "child")).toMatchObject({ x: parentBox.x + 16, y: parentBox.y + 108, w: 184, h: 108 });
+        expect(pkgNums(container, "child")).toEqual({ x: parentBox.x + 516, y: parentBox.y + 534, w: 184, h: 108 });
+        expect(pkgNums(container, "parent")).toEqual({ x: parentBox.x, y: parentBox.y, w: 716, h: 658 });
         await fireEvent.pointerUp(window, { clientX: 700, clientY: 700 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 108 } } });
+        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 516, y: 534 } } });
         expect(byTestId(container, "toast").textContent).toBe("已移动「子」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        // Committed layout: the parent's natural size encloses the manual child (516 + 184 + 16 × 534 + 108 + 16).
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.pkgNatural["parent"]).toEqual({ w: 716, h: 658 });
+        expect(after.pkgBoxes["parent"]).toMatchObject({ w: 716, h: 658 });
+        validatedXml(store);
+    });
+
+    it("resizes a nested package right / down past the parent's old frame: parent expands, left / top stay clamped (AC-74)", async () => {
+        const model = nestedPkgModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const parentBox = layout.pkgBoxes.parent;
+        await selectPackage(container, "child");
+        expect(container.querySelectorAll("[data-pkg-handle]")).toHaveLength(8);
+
+        // se handle: dx = 100, dy = 80 → child 284 × 188; parent expands to 16 + 284 + 16 × 34 + 188 + 16 = 316 × 238.
+        const se = container.querySelector('[data-pkg-handle="se"]') as Element;
+        await fireEvent.pointerDown(se, { button: 0, clientX: 300, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 400, clientY: 380 });
+        expect(pkgNums(container, "child")).toEqual({ x: parentBox.x + 16, y: parentBox.y + 34, w: 284, h: 188 });
+        expect(pkgNums(container, "parent")).toEqual({ x: parentBox.x, y: parentBox.y, w: 316, h: 238 });
+        await fireEvent.pointerUp(window, { clientX: 400, clientY: 380 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 34, w: 284, h: 188 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已调整「子」包大小（284 × 188，导出同步）");
+        const after = computeClassLayout(store.getState().file.model, "zh");
+        expect(after.pkgNatural["parent"]).toEqual({ w: 316, h: 238 });
+        validatedXml(store);
+    });
+
+    it("nested package w handle stops at the parent's inner padding (16) and keeps the right edge", async () => {
+        const model = nestedPkgModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const parentBox = layout.pkgBoxes.parent;
+        await selectPackage(container, "child");
+
+        // w handle dragged far right: x clamps at 16, right edge stays at 16 + 184 = 200 → width stays natural.
+        const w = container.querySelector('[data-pkg-handle="w"]') as Element;
+        await fireEvent.pointerDown(w, { button: 0, clientX: 300, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 900, clientY: 300 });
+        expect(pkgNums(container, "child")).toEqual({ x: parentBox.x + 16, y: parentBox.y + 34, w: 184, h: 108 });
+        await fireEvent.pointerUp(window, { clientX: 900, clientY: 300 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 34, w: 184, h: 108 } } });
         validatedXml(store);
     });
 });
@@ -345,7 +396,7 @@ describe("reset layout (AC-45)", () => {
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
         );
         expect(byTestId(container, "confirm-ok").textContent?.trim()).toBe("重置布局");
         await fireEvent.click(byTestId(container, "confirm-cancel"));

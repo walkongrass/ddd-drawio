@@ -7,6 +7,7 @@
         computeClassLayout,
         fitText,
         isDashedRelation,
+        nodeMetrics,
         type Box,
         type EdgeGeometry,
         type FrozenLayoutFrame,
@@ -15,11 +16,12 @@
         type NodeMetrics
     } from "@/model/drawio/classLayout";
     import { estTextWidth } from "@/model/drawio/textMetrics";
+    import { umlLabels } from "@/model/drawio/umlLabels";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
     import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
-    import { packageTreeName } from "./display";
+    import { classifierChipName, packageTreeName } from "./display";
     import { localizeReason } from "./reasonI18n";
     import { clientToViewPoint } from "./zoom";
 
@@ -30,6 +32,7 @@
         onSelect,
         onLink,
         onDropClassifier,
+        onCommitClassifierLayout,
         onCommitPackageLayout,
         onToast,
         zoom = 1
@@ -41,6 +44,8 @@
         onLink: (fromId: string, toId: string) => void;
         /** Node body drop (v1.3): effective package ownership + manual position (relative to the target package frame, or world coords when unassigned). */
         onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride) => void;
+        /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}. */
+        onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride) => void;
         onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
         onToast: (message: string) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
@@ -91,8 +96,6 @@
         active: boolean;
         startOv: PendingGeometry;
         parentId: string | null;
-        parentW: number;
-        parentH: number;
         pending: PendingGeometry | null;
         frozen: FrozenLayoutFrame | null;
     }
@@ -105,14 +108,28 @@
         active: boolean;
         startOv: PendingGeometry;
         parentId: string | null;
-        parentW: number;
-        parentH: number;
         minW: number;
         minH: number;
         pending: PendingGeometry | null;
         frozen: FrozenLayoutFrame | null;
     }
-    type DragState = LinkDragState | NodeMoveDragState | PkgMoveDragState | PkgResizeDragState;
+    /** v0.2.0 §10.10: class / interface frame resize via the 8 handles. */
+    interface NodeResizeDragState {
+        kind: "node-resize";
+        nodeId: string;
+        dir: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        /** Effective package ownership at drag start (null = root-level world coordinates). */
+        packageId: string | null;
+        /** Drag-start override {x, y, w, h} (relative to the package frame, or world coordinates when packageId is null). */
+        startOv: PendingGeometry;
+        /** Natural content size = minimum width / height. */
+        natural: { w: number; h: number };
+        pending: PendingGeometry | null;
+    }
+    type DragState = LinkDragState | NodeMoveDragState | PkgMoveDragState | PkgResizeDragState | NodeResizeDragState;
     let drag = $state<DragState | null>(null);
 
     /** Drag previews feed transient overrides (and a frozen frame) to the shared layout engine. */
@@ -129,6 +146,21 @@
                 return computeClassLayout(model, lang, {
                     frozen: drag.frozen ?? undefined,
                     nodeOverrides: { [drag.sourceId]: drag.pending }
+                });
+            }
+            if (drag.kind === "node-resize" && drag.pending) {
+                // No frozen frame: the resized node is a transient manual node with w / h; the package
+                // natural size (and its ancestors) expand live to enclose it (v0.2.0 §10.10 / §10.7).
+                return computeClassLayout(model, lang, {
+                    nodeOverrides: {
+                        [drag.nodeId]: {
+                            packageId: drag.packageId,
+                            x: drag.pending.x,
+                            y: drag.pending.y,
+                            w: drag.pending.w,
+                            h: drag.pending.h
+                        }
+                    }
                 });
             }
         }
@@ -199,13 +231,16 @@
         return depth;
     }
 
-    /** Geometric hit test: the innermost package whose frame contains the view point (or null = outside). */
-    function pkgAtPoint(pt: { x: number; y: number }): string | null {
+    /**
+     * Geometric hit test against a fixed set of package frames (v0.2.0 §10.6): during a drag the
+     * target package is resolved from the drag-start snapshot, never from the live expanded frame.
+     */
+    function pkgAtPointInBoxes(boxes: Record<string, { x: number; y: number; w: number; h: number }>, pt: { x: number; y: number }): string | null {
         let best: string | null = null;
         let bestDepth = -1;
         let bestArea = Infinity;
         for (const pkg of model.packages) {
-            const box = layout.pkgBoxes[pkg.id];
+            const box = boxes[pkg.id];
             if (!box) {
                 continue;
             }
@@ -269,7 +304,7 @@
 
     // ---- Package geometry drag helpers (move / resize, spec v1.2 §2.5 / §5.1) ----
 
-    function packageStartGeometry(pkgId: string): { startOv: PendingGeometry; parentId: string | null; parentW: number; parentH: number } | null {
+    function packageStartGeometry(pkgId: string): { startOv: PendingGeometry; parentId: string | null } | null {
         const box = layout.pkgBoxes[pkgId];
         const pkg = findPackage(model, pkgId);
         if (!box || !pkg) {
@@ -281,9 +316,7 @@
         const y = parentBox ? Math.round(box.y - parentBox.y) : Math.round(box.y - sh.y);
         return {
             startOv: { x, y, w: box.w, h: box.h },
-            parentId: pkg.parentId,
-            parentW: parentBox?.w ?? 0,
-            parentH: parentBox?.h ?? 0
+            parentId: pkg.parentId
         };
     }
 
@@ -368,7 +401,9 @@
             y: state.startWorld.y + (clientY - state.y0) / scale
         };
         const view = clientToView(clientX, clientY);
-        const target = pkgAtPoint(view);
+        // v0.2.0 §10.6: hit-test against the drag-start package snapshot (world coordinates) so the
+        // target never drifts while the package expands to follow the pointer.
+        const target = pkgAtPointInBoxes(state.frozen.packages ?? {}, { x: view.x - state.frozen.shift.x, y: view.y - state.frozen.shift.y });
         state.targetPkgId = target;
         const w = state.startBox.w;
         const h = state.startBox.h;
@@ -376,13 +411,11 @@
             const tb = state.frozen.packages?.[target];
             if (tb) {
                 const padTop = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
-                const minX = CLASS_GEOM.PKG_PAD;
-                const maxX = Math.max(minX, tb.w - CLASS_GEOM.PKG_PAD - w);
-                const minY = padTop;
-                const maxY = Math.max(minY, tb.h - CLASS_GEOM.PKG_PAD - h);
-                const relX = Math.max(minX, Math.min(maxX, Math.round(topLeftWorld.x - tb.x)));
-                const relY = Math.max(minY, Math.min(maxY, Math.round(topLeftWorld.y - tb.y)));
-                return { packageId: target, x: relX, y: relY };
+                // v0.2.0 §10.6 / AC-71: left / top keep the inner padding; right / bottom are no longer
+                // clamped (the target package's right / bottom edge expands in real time in the layout).
+                const relX = Math.max(CLASS_GEOM.PKG_PAD, Math.round(topLeftWorld.x - tb.x));
+                const relY = Math.max(padTop, Math.round(topLeftWorld.y - tb.y));
+                return { packageId: target, x: Math.min(100000, relX), y: Math.min(100000, relY) };
             }
         }
         const cl = (v: number): number => Math.max(-100000, Math.min(100000, Math.round(v)));
@@ -392,7 +425,10 @@
     /** Model as it will look after the drop; used only to compute the committed normalization shift for scroll compensation. */
     function modelWithNodeDrop(state: NodeMoveDragState, pending: NodeLayoutOverride): Model {
         const classifiers = model.classifiers.map((c) => (c.id === state.sourceId ? { ...c, packageId: pending.packageId } : c));
-        const classifiersLayout = { ...(model.layout?.classifiers ?? {}), [state.sourceId]: { x: pending.x, y: pending.y } };
+        const prevOv = model.layout?.classifiers?.[state.sourceId];
+        // v0.2.0 §10.10: moving a node keeps its w / h size override.
+        const moved: ClassifierLayoutOverride = { ...(prevOv ?? {}), x: pending.x, y: pending.y };
+        const classifiersLayout = { ...(model.layout?.classifiers ?? {}), [state.sourceId]: moved };
         const nextLayout: ModelLayout = { ...(model.layout ?? {}), classifiers: classifiersLayout };
         return { ...model, classifiers, layout: nextLayout };
     }
@@ -402,13 +438,14 @@
         const w = o.w;
         const h = o.h;
         if (state.parentId !== null) {
+            // v0.2.0 §10.6 / AC-73: a dragged nested package keeps the parent's left / top padding
+            // (16 / 34) but is no longer clamped at the parent's right / bottom edge — the parent
+            // (and its ancestors) expand in real time to enclose it (+16).
             const minX = CLASS_GEOM.PKG_PAD;
-            const maxX = Math.max(minX, state.parentW - CLASS_GEOM.PKG_PAD - w);
             const minY = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
-            const maxY = Math.max(minY, state.parentH - CLASS_GEOM.PKG_PAD - h);
             return {
-                x: Math.max(minX, Math.min(maxX, Math.round(o.x + dx))),
-                y: Math.max(minY, Math.min(maxY, Math.round(o.y + dy))),
+                x: Math.min(100000, Math.max(minX, Math.round(o.x + dx))),
+                y: Math.min(100000, Math.max(minY, Math.round(o.y + dy))),
                 w,
                 h
             };
@@ -428,9 +465,10 @@
         let y = o.y;
         let w = o.w;
         let h = o.h;
+        // v0.2.0 §10.7 / AC-74: right / bottom growth is no longer capped by the parent's old frame —
+        // the parent expands to child edge + 16 (ancestors follow). Root packages keep the 4000 cap.
         if (state.dir.includes("e")) {
-            const maxW = nested ? Math.max(minW, state.parentW - CLASS_GEOM.PKG_PAD - x) : 4000;
-            w = Math.max(minW, Math.min(maxW, o.w + dx));
+            w = Math.max(minW, Math.min(4000, o.w + dx));
         }
         if (state.dir.includes("w")) {
             const rightEdge = o.x + o.w;
@@ -444,8 +482,7 @@
             w = nw;
         }
         if (state.dir.includes("s")) {
-            const maxH = nested ? Math.max(minH, state.parentH - CLASS_GEOM.PKG_PAD - y) : 4000;
-            h = Math.max(minH, Math.min(maxH, o.h + dy));
+            h = Math.max(minH, Math.min(4000, o.h + dy));
         }
         if (state.dir.includes("n")) {
             const bottomEdge = o.y + o.h;
@@ -459,6 +496,60 @@
             h = nh;
         }
         return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+    }
+
+    /**
+     * v0.2.0 §10.10: class / interface frame resize. e / s / se / ne / sw grow or shrink width / height
+     * (minimum = natural content size); w / n move the left / top edge while the right / bottom edge
+     * stays fixed. Inside a package the left / top edge never crosses the inner padding (16 / 34) and
+     * right / bottom are unbounded (the parent expands live); root-level nodes clamp to ±100000.
+     */
+    function computeNodeResizePending(state: NodeResizeDragState, dx: number, dy: number): PendingGeometry {
+        const o = state.startOv;
+        const nat = state.natural;
+        const nested = state.packageId !== null;
+        const minX = nested ? CLASS_GEOM.PKG_PAD : -100000;
+        const minY = nested ? CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP : -100000;
+        const maxSize = 100000;
+        let x = o.x;
+        let y = o.y;
+        let w = o.w;
+        let h = o.h;
+        if (state.dir.includes("e")) {
+            w = Math.max(nat.w, Math.min(maxSize, o.w + dx));
+        }
+        if (state.dir.includes("w")) {
+            const rightEdge = o.x + o.w;
+            let nx = Math.max(minX, Math.round(o.x + dx));
+            let nw = rightEdge - nx;
+            if (nw < nat.w) {
+                nw = nat.w;
+                nx = rightEdge - nat.w;
+            }
+            x = nx;
+            w = nw;
+        }
+        if (state.dir.includes("s")) {
+            h = Math.max(nat.h, Math.min(maxSize, o.h + dy));
+        }
+        if (state.dir.includes("n")) {
+            const bottomEdge = o.y + o.h;
+            let ny = Math.max(minY, Math.round(o.y + dy));
+            let nh = bottomEdge - ny;
+            if (nh < nat.h) {
+                nh = nat.h;
+                ny = bottomEdge - nat.h;
+            }
+            y = ny;
+            h = nh;
+        }
+        const clamp = (v: number): number => Math.max(-100000, Math.min(100000, Math.round(v)));
+        return {
+            x: clamp(x),
+            y: clamp(y),
+            w: Math.max(nat.w, Math.min(maxSize, Math.round(w))),
+            h: Math.max(nat.h, Math.min(maxSize, Math.round(h)))
+        };
     }
 
     function nextShiftAfterPatch(pkgId: string, patch: PackageLayoutOverride): { x: number; y: number } {
@@ -497,14 +588,8 @@
         }
     }
 
-    const pkgHandles = $derived.by(() => {
-        if (selection?.type !== "package") {
-            return null;
-        }
-        const b = layout.pkgBoxes[selection.id];
-        if (!b) {
-            return null;
-        }
+    /** 8 resize handles around a box; screen-constant ~8px dots (÷ zoom) with a 20px hit area. */
+    function handleGeometry(b: { x: number; y: number; w: number; h: number }) {
         const z = zoom > 0 ? zoom : 1;
         const size = Math.max(4, Math.min(18, 8 / z));
         const hit = Math.max(8, Math.min(30, 20 / z));
@@ -518,7 +603,31 @@
             { dir: "sw", x: b.x, y: b.y + b.h, cursor: "nesw-resize" },
             { dir: "w", x: b.x, y: b.y + b.h / 2, cursor: "ew-resize" }
         ];
-        return { id: selection.id, size, hit, dirs };
+        return { size, hit, dirs };
+    }
+
+    const pkgHandles = $derived.by(() => {
+        if (selection?.type !== "package") {
+            return null;
+        }
+        const b = layout.pkgBoxes[selection.id];
+        if (!b) {
+            return null;
+        }
+        return { id: selection.id, ...handleGeometry(b) };
+    });
+
+    // v0.2.0 §10.10: a selected class / interface shows its own 8 resize handles (a selected package
+    // only shows the package handles; nothing is shown when nothing is selected).
+    const nodeHandles = $derived.by(() => {
+        if (selection?.type !== "classifier") {
+            return null;
+        }
+        const b = layout.boxes[selection.id];
+        if (!b) {
+            return null;
+        }
+        return { id: selection.id, ...handleGeometry(b) };
     });
 
     // During a package drag/resize the canvas overflow becomes visible so a package can be drawn over
@@ -597,12 +706,50 @@
                     active: false,
                     startOv: geo.startOv,
                     parentId: geo.parentId,
-                    parentW: geo.parentW,
-                    parentH: geo.parentH,
                     minW: natural.w,
                     minH: natural.h,
                     pending: null,
                     frozen: makeFrozenFrame(pkgHandles.id)
+                };
+                window.addEventListener("pointermove", onDragMove);
+                window.addEventListener("pointerup", onDragUp);
+                window.addEventListener("pointercancel", onDragCancel);
+                event.preventDefault();
+                return;
+            }
+        }
+        // v0.2.0 §10.10: class / interface resize handles (checked before the node body).
+        const nodeHandleEl = closest("[data-node-handle]");
+        if (nodeHandleEl && nodeHandles) {
+            const dir = nodeHandleEl.getAttribute("data-node-handle") ?? "";
+            const classifier = classifierOf(nodeHandles.id);
+            const box = layout.boxes[nodeHandles.id];
+            if (classifier && box && dir !== "") {
+                const packageId = classifier.packageId ?? null;
+                const pkgBox = packageId !== null ? layout.pkgBoxes[packageId] : undefined;
+                const committed = model.layout?.classifiers?.[nodeHandles.id];
+                // Manual nodes start from their stored {x, y}; auto-layout nodes freeze their current
+                // layout position as a manual override first, then carry w / h (§10.10).
+                const startOv = committed
+                    ? { x: Math.round(committed.x), y: Math.round(committed.y), w: box.w, h: box.h }
+                    : {
+                          x: Math.round(box.x - (pkgBox ? pkgBox.x : layout.shift.x)),
+                          y: Math.round(box.y - (pkgBox ? pkgBox.y : layout.shift.y)),
+                          w: box.w,
+                          h: box.h
+                      };
+                const natural = nodeMetrics(classifier, umlLabels(currentExportLang()));
+                drag = {
+                    kind: "node-resize",
+                    nodeId: nodeHandles.id,
+                    dir,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    packageId,
+                    startOv,
+                    natural: { w: natural.w, h: natural.h },
+                    pending: null
                 };
                 window.addEventListener("pointermove", onDragMove);
                 window.addEventListener("pointerup", onDragUp);
@@ -658,8 +805,6 @@
                     active: false,
                     startOv: geo.startOv,
                     parentId: geo.parentId,
-                    parentW: geo.parentW,
-                    parentH: geo.parentH,
                     pending: null,
                     frozen: makeFrozenFrame(pid)
                 };
@@ -744,6 +889,19 @@
             const dx = (event.clientX - drag.x0) / scale;
             const dy = (event.clientY - drag.y0) / scale;
             drag.pending = computeResizePending(drag, dx, dy);
+            return;
+        }
+        if (drag.kind === "node-resize") {
+            if (!drag.active) {
+                if (dist < 3) {
+                    return;
+                }
+                drag.active = true;
+                enterDragView();
+            }
+            const dx = (event.clientX - drag.x0) / scale;
+            const dy = (event.clientY - drag.y0) / scale;
+            drag.pending = computeNodeResizePending(drag, dx, dy);
         }
     }
 
@@ -770,6 +928,17 @@
                     tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) })
                 );
             }
+            return;
+        }
+        if (state.kind === "node-resize") {
+            if (!state.active || !state.pending) {
+                return;
+            }
+            const p = state.pending;
+            const classifier = classifierOf(state.nodeId);
+            leaveDragView();
+            onCommitClassifierLayout(state.nodeId, { x: p.x, y: p.y, w: p.w, h: p.h });
+            onToast(tf("toastNodeResized", { name: classifierChipName(classifier), w: String(p.w), h: String(p.h) }));
             return;
         }
         if (!state.active) {
@@ -1105,7 +1274,8 @@
                         style={memberStyle(method)}
                     >{fitText(method.display, 11.5, metrics.maxInner)}</text>
                 {/each}
-                <g class="uml-lnk-dot" transform={`translate(${box.w},${f1(box.h / 2)})`} aria-hidden="true">
+                <!-- v0.2.0 §10.3 / §10.10: the ＋ handle sits on the right edge at the title-band center line, leaving the right-edge midpoint free for the e resize handle. -->
+                <g class="uml-lnk-dot" transform={`translate(${box.w},${f1(metrics.headerH / 2)})`} aria-hidden="true">
                     <circle r="8.5" fill="#ffffff" stroke={UML_COLORS.accent} stroke-width="1.6" />
                     <path d="M-3.8 0H3.8M0 -3.8V3.8" stroke={UML_COLORS.accent} stroke-width="1.7" stroke-linecap="round" />
                 </g>
@@ -1132,6 +1302,35 @@
                         y={f1(h.y - pkgHandles.size / 2)}
                         width={f1(pkgHandles.size)}
                         height={f1(pkgHandles.size)}
+                        rx="1.5"
+                        fill="#ffffff"
+                        stroke={UML_COLORS.accent}
+                        stroke-width={f1(1.4 / Math.max(0.5, zoom) + 0.6)}
+                    />
+                </g>
+            {/each}
+        </g>
+    {/if}
+
+    {#if nodeHandles}
+        <g class="uml-pkg-handles uml-node-handles" data-node-handles={nodeHandles.id}>
+            {#each nodeHandles.dirs as h (h.dir)}
+                <g class="uml-pkg-handle uml-node-handle" data-node-handle={h.dir} style={`cursor:${h.cursor}`}>
+                    <rect
+                        data-role="handle-hit"
+                        x={f1(h.x - nodeHandles.hit / 2)}
+                        y={f1(h.y - nodeHandles.hit / 2)}
+                        width={f1(nodeHandles.hit)}
+                        height={f1(nodeHandles.hit)}
+                        fill="transparent"
+                    />
+                    <rect
+                        data-role="handle-dot"
+                        class="uml-pkg-handle-dot uml-node-handle-dot"
+                        x={f1(h.x - nodeHandles.size / 2)}
+                        y={f1(h.y - nodeHandles.size / 2)}
+                        width={f1(nodeHandles.size)}
+                        height={f1(nodeHandles.size)}
                         rx="1.5"
                         fill="#ffffff"
                         stroke={UML_COLORS.accent}

@@ -28,13 +28,17 @@ export interface PackageLayoutOverride {
 }
 
 /**
- * Manual position override for one class / interface (spec v1.3 §2.9/§5.7).
- * Coordinates are relative to the owning package's effective frame, or world
- * coordinates (before page normalization, may be negative) when unassigned.
+ * Manual position / size override for one class / interface (spec v1.3 §2.9/§5.7,
+ * v0.2.0 §10.10). Coordinates are relative to the owning package's effective frame,
+ * or world coordinates (before page normalization, may be negative) when unassigned.
+ * Optional `w` / `h` enlarge the box beyond its natural content size; absent = natural
+ * size (old data without w / h stays byte-identical).
  */
 export interface ClassifierLayoutOverride {
     x: number;
     y: number;
+    w?: number;
+    h?: number;
 }
 
 /** Optional layout overrides persisted in schema v3. Present only when at least one override exists. */
