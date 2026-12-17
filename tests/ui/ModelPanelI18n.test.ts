@@ -34,7 +34,7 @@ describe("no diagram-type tabs or placeholders (AC-34)", () => {
         expectNoPlaceholderCopy(container.textContent ?? "");
 
         // Top bar keeps brand, model name and the three actions — all usable.
-        expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML 类图");
+        expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML-DDD");
         const nameInput = container.querySelector("#uml-model-name") as HTMLInputElement;
         expect(nameInput.disabled).toBe(false);
         await fireEvent.input(nameInput, { target: { value: "新名称" } });
@@ -73,7 +73,7 @@ describe("no diagram-type tabs or placeholders (AC-34)", () => {
 describe("English UI (AC-27)", () => {
     it("renders English chrome, form labels and toasts", async () => {
         const { container } = await mountPanel({ model: sample(), lang: "en_US" });
-        expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML Class Diagram");
+        expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML-DDD");
         expect(byTestId(container, "tree-counts").textContent).toBe("3 packages · 5 classes · 1 interface");
         expect(container.querySelector("#uml-model-name")?.getAttribute("placeholder")).toBe("Untitled model");
         expect(container.querySelector('[role="tablist"]')).toBeNull();

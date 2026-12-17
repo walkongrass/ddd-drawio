@@ -44,7 +44,7 @@ import { consumeExportRequest, resetExportBus } from "@/stores/exportBus";
 const PANEL_CUSTOM = {
     id: "ddd-drawioumlClassPanel",
     icon: "iconUmlClass",
-    title: "UML 类图",
+    title: "UML-DDD",
     data: {}
 };
 

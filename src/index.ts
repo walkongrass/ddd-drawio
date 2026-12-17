@@ -46,7 +46,7 @@ export default class UmlClassDiagramPlugin extends Plugin {
         this.registerTab();
         this.addTopBar({
             icon: "iconUmlClass",
-            title: t("topBarTitle", "UML 类图"),
+            title: t("topBarTitle", "UML-DDD"),
             callback: () => this.openPanel()
         });
         this.addCommand({ langKey: "openPanel", callback: () => this.openPanel() });
@@ -78,7 +78,7 @@ export default class UmlClassDiagramPlugin extends Plugin {
             custom: {
                 id: this.name + TAB_TYPE,
                 icon: "iconUmlClass",
-                title: t("panelTitle", "UML 类图"),
+                title: t("panelTitle", "UML-DDD"),
                 // SiYuan matches an existing custom tab by deep-equality of
                 // custom.data (a restored tab's data is `{}`), so passing an
                 // empty object keeps panel opens single-instance; omitting

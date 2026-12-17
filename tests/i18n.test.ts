@@ -118,7 +118,7 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             expect(zh[key], key).toBeTruthy();
             expect(en[key], key).toBeTruthy();
         }
-        expect(zh.openPanel).toBe("打开 UML 类图面板");
+        expect(zh.openPanel).toBe("打开 UML-DDD 面板");
         expect(zh.exportDrawio).toBe("导出 Draw.io (.drawio)");
     });
 
