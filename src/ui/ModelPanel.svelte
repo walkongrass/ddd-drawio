@@ -10,6 +10,7 @@
     } from "@/model/drawio/classExport";
     import {
         addClassifier,
+        addMemberLines,
         addPackage,
         addRelation,
         classifierDeleteImpact,
@@ -27,7 +28,7 @@
         type Selection
     } from "@/model/uml/operations";
     import { createSampleModel } from "@/model/uml/sample";
-    import { createEmptyModel, type ClassifierLayoutOverride, type PackageLayoutOverride } from "@/model/uml/types";
+    import { createEmptyModel, type Classifier, type ClassifierLayoutOverride, type MemberLine, type Model, type PackageLayoutOverride } from "@/model/uml/types";
     import type { ValidationIssue } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
@@ -93,6 +94,33 @@
     let createMenuEl = $state<HTMLDivElement | undefined>();
     let createMenuSize = $state({ w: 0, h: 0 });
     let lastBlankDown = { t: 0, x: 0, y: 0 };
+    let lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+    let lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+
+    // ---- v0.2.0 §10.9: inline rename overlay (#inline-rename) ----
+    type InlineRenameType = "node" | "pkg";
+    interface RenameUiState {
+        type: InlineRenameType;
+        id: string;
+        /** Stored name when the editor opened; unchanged input (trim-equal) closes without a write. */
+        original: string;
+    }
+    let renameUi = $state<RenameUiState | null>(null);
+    let renameError = $state(false);
+    let renameInputEl = $state<HTMLInputElement | undefined>();
+    let renameWrapEl = $state<HTMLDivElement | undefined>();
+
+    // ---- v0.2.0 §10.11: inline member add overlay (#inline-member) ----
+    type InlineMemberList = "attributes" | "methods";
+    interface MemberUiState {
+        nodeId: string;
+        list: InlineMemberList;
+        /** Lines already committed with Enter during this editing session (draft, not in the store yet). */
+        committed: string[];
+    }
+    let memberUi = $state<MemberUiState | null>(null);
+    let memberInputEl = $state<HTMLInputElement | undefined>();
+    const RENAME_MAX = 40;
 
     const createMenuPos = $derived.by(() => {
         if (!createMenu) {
@@ -121,9 +149,154 @@
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
     const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
 
-    const layoutSize = $derived.by(() => {
-        const layout = computeClassLayout(model, english ? "en" : "zh");
-        return { w: layout.width, h: layout.height };
+    // v0.2.0 §10.11: while adding a member line the preview shows the lines already committed with
+    // Enter plus one trailing empty placeholder row (a draft — never written to the store until the
+    // editor closes: Esc / empty line / blur). The box and its packages grow live with each row.
+    const displayModel = $derived.by<Model>(() => {
+        const mu = memberUi;
+        if (!mu) {
+            return model;
+        }
+        const classifier = model.classifiers.find((item) => item.id === mu.nodeId);
+        if (!classifier) {
+            return model;
+        }
+        const drafts: MemberLine[] = [
+            ...mu.committed.map((text, index) => ({ id: `__draft_${index}`, text })),
+            { id: "__draft_placeholder", text: "" }
+        ];
+        const lines: MemberLine[] = [...classifier[mu.list], ...drafts];
+        const next: Classifier = mu.list === "attributes" ? { ...classifier, attributes: lines } : { ...classifier, methods: lines };
+        return { ...model, classifiers: model.classifiers.map((item) => (item.id === classifier.id ? next : item)) };
+    });
+    const currentLayout = $derived.by(() => computeClassLayout(displayModel, english ? "en" : "zh"));
+    const layoutSize = $derived({ w: currentLayout.width, h: currentLayout.height });
+
+    // If the edited element disappears from the model (deleted / model replaced), close its editor
+    // so the canvas is never stuck in editing mode.
+    $effect(() => {
+        const r = renameUi;
+        if (r) {
+            const exists = r.type === "node" ? model.classifiers.some((item) => item.id === r.id) : model.packages.some((item) => item.id === r.id);
+            if (!exists) {
+                closeRenameUi();
+            }
+        }
+        const mu = memberUi;
+        if (mu && !model.classifiers.some((item) => item.id === mu.nodeId)) {
+            memberUi = null;
+        }
+    });
+
+    function round1(value: number): number {
+        return Math.round(value * 10) / 10;
+    }
+
+    const renameAriaText = $derived.by(() => {
+        const r = renameUi;
+        if (!r) {
+            return "";
+        }
+        if (r.type === "pkg") {
+            return t("renamePkgAria");
+        }
+        const classifier = model.classifiers.find((item) => item.id === r.id);
+        return classifier?.kind === "interface" ? t("renameInterfaceAria") : t("renameClassAria");
+    });
+
+    /** Overlay geometry relative to the SVG's top-left (stage wrapper), already × zoom. */
+    const renameGeometry = $derived.by(() => {
+        const r = renameUi;
+        if (!r) {
+            return null;
+        }
+        const z = zoom > 0 ? zoom : 1;
+        if (r.type === "node") {
+            const box = currentLayout.boxes[r.id];
+            const metrics = currentLayout.metrics[r.id];
+            const classifier = model.classifiers.find((item) => item.id === r.id);
+            if (!box || !metrics || !classifier) {
+                return null;
+            }
+            const isIface = classifier.kind === "interface";
+            const width = Math.max(box.w - 8, 150);
+            const height = 20;
+            const wx = box.x + box.w / 2 - width / 2;
+            const wy = isIface ? box.y + 22.5 : box.y + (metrics.headerH - height) / 2;
+            return {
+                kind: isIface ? "interface" : "class",
+                left: round1(wx * z),
+                top: round1(wy * z),
+                width: round1(width * z),
+                height: round1(height * z),
+                fontSize: round1(CLASS_GEOM.NAME_FS * z)
+            };
+        }
+        const box = currentLayout.pkgBoxes[r.id];
+        if (!box) {
+            return null;
+        }
+        const tabW = box.tabW || 120;
+        const width = Math.max(tabW - 6, 124);
+        const height = 20;
+        const wx = box.x + tabW / 2 - width / 2;
+        const wy = box.y + 2;
+        return {
+            kind: "pkg",
+            left: round1(wx * z),
+            top: round1(wy * z),
+            width: round1(width * z),
+            height: round1(height * z),
+            fontSize: round1(11.5 * z)
+        };
+    });
+
+    const memberAriaText = $derived.by(() => {
+        const mu = memberUi;
+        if (!mu) {
+            return "";
+        }
+        return mu.list === "attributes" ? t("inlineAddAttrAria") : t("inlineAddMethodAria");
+    });
+
+    const memberPlaceholderText = $derived.by(() => {
+        const mu = memberUi;
+        if (!mu) {
+            return "";
+        }
+        const classifier = model.classifiers.find((item) => item.id === mu.nodeId);
+        const isIface = classifier?.kind === "interface";
+        if (mu.list === "attributes") {
+            return isIface ? t("quickAttrPlaceholderInterface") : t("quickAttrPlaceholderClass");
+        }
+        return isIface ? t("quickMethodPlaceholderInterface") : t("quickMethodPlaceholderClass");
+    });
+
+    /** Overlay geometry of the trailing placeholder row (world coordinates × zoom, relative to the SVG). */
+    const memberGeometry = $derived.by(() => {
+        const mu = memberUi;
+        if (!mu) {
+            return null;
+        }
+        const z = zoom > 0 ? zoom : 1;
+        const box = currentLayout.boxes[mu.nodeId];
+        const metrics = currentLayout.metrics[mu.nodeId];
+        const classifier = displayModel.classifiers.find((item) => item.id === mu.nodeId);
+        if (!box || !metrics || !classifier) {
+            return null;
+        }
+        const rowH = CLASS_GEOM.ROW_H;
+        const lines = classifier[mu.list];
+        const rowIdx = Math.max(0, lines.length - 1);
+        const rowY = mu.list === "attributes" ? metrics.headerH + rowIdx * rowH : metrics.headerH + metrics.attrH + rowIdx * rowH;
+        const width = Math.max(80, box.w - 8);
+        return {
+            left: round1((box.x + 4) * z),
+            top: round1((box.y + rowY + 0.5) * z),
+            width: round1(width * z),
+            height: round1((rowH + 1) * z),
+            fontSize: round1(CLASS_GEOM.MEM_FS * z)
+        };
     });
 
     const noticeText = $derived(storeState.loadWarning || storeState.notice || (storeState.conflict ? t("conflictNotice") : ""));
@@ -236,25 +409,36 @@
         void openCreateMenu(clientX, clientY, vx, vy, pkgId);
     }
 
+    function resetBlankDown(): void {
+        lastBlankDown = { t: 0, x: 0, y: 0 };
+    }
+
+    function resetAllPointerTimers(): void {
+        lastBlankDown = { t: 0, x: 0, y: 0 };
+        lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+        lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+    }
+
+    type CanvasHit = { kind: "name"; key: string } | { kind: "member"; key: string } | { kind: "blank" } | { kind: "excluded" };
+
     /**
-     * Capture-phase double-click detection on the canvas container (v0.2.0 §10.1 implementation note):
-     * package / node pointerdown calls preventDefault (for dragging), so browsers never synthesize
-     * dblclick. Two blank pointerdowns (primary button) within 450ms and 6px open the create menu;
-     * the second one is preventDefault + stopPropagation so it never reaches the canvas drag handlers.
+     * Classifies a canvas pointerdown target for the three mutually exclusive double-click
+     * actions (v16): name zone / package tab → inline rename, attribute / method section → inline
+     * member row, anything else blank → create menu. Everything else (frames, edges, handles, card)
+     * is excluded. The ＋ link handle always wins over the name zone.
      */
-    function onCanvasPointerDownCapture(event: PointerEvent): void {
-        const reset = (): void => {
-            lastBlankDown = { t: 0, x: 0, y: 0 };
-        };
-        if (event.button !== 0 || confirmState || exportState || helpOpen) {
-            reset();
-            return;
+    function classifyCanvasTarget(target: Element | null, closest: (selector: string) => Element | null): CanvasHit {
+        if (closest(".uml-lnk-dot") !== null) {
+            return { kind: "excluded" };
         }
-        const target = event.target as Element | null;
-        const closest = (selector: string): Element | null =>
-            target && typeof target.closest === "function" ? target.closest(selector) : null;
-        // Anything that is not blank canvas: class / interface frames, relations, handles, package tab,
-        // the empty-state card and the create menu itself never open the menu (v16 mutual exclusion).
+        const nameHit = closest("[data-name-hit]");
+        if (nameHit) {
+            return { kind: "name", key: nameHit.getAttribute("data-name-hit") ?? "" };
+        }
+        const memberHit = closest("[data-member-hit]");
+        if (memberHit) {
+            return { kind: "member", key: memberHit.getAttribute("data-member-hit") ?? "" };
+        }
         const excluded =
             closest("[data-node]") !== null ||
             closest("[data-edge]") !== null ||
@@ -267,20 +451,360 @@
             // The frame <g> itself is not painted (only its box / tab children are hit targets); a
             // pointerdown landing on the group is a synthetic / non-visual target, not blank canvas.
             (target !== null && typeof target.matches === "function" && target.matches(".uml-pkg-frame"));
-        if (excluded) {
-            reset();
+        return excluded ? { kind: "excluded" } : { kind: "blank" };
+    }
+
+    function sameSpot(prev: { t: number; x: number; y: number }, now: number, clientX: number, clientY: number): boolean {
+        return prev.t !== 0 && now - prev.t < 450 && Math.hypot(clientX - prev.x, clientY - prev.y) < 6;
+    }
+
+    /**
+     * Capture-phase double-click detection on the canvas container (v0.2.0 §10.1 implementation note):
+     * package / node pointerdown calls preventDefault (for dragging), so browsers never synthesize
+     * dblclick. Two pointerdowns (primary button) on the same target within 450ms and 6px trigger the
+     * action; the second one is preventDefault + stopPropagation so it never reaches the canvas drag
+     * handlers:
+     *   - name zone / package tab → inline rename (§10.9)
+     *   - attribute / method section → inline member row (§10.11)
+     *   - blank canvas → create menu (§10.1)
+     * While an inline editor is open, a canvas pointerdown outside the editor only commits / closes
+     * it (no select / drag / link) and still counts as the first click of its double-click action.
+     */
+    function onCanvasPointerDownCapture(event: PointerEvent): void {
+        if (event.button !== 0 || confirmState || exportState || helpOpen) {
+            resetAllPointerTimers();
+            return;
+        }
+        const target = event.target as Element | null;
+        const closest = (selector: string): Element | null =>
+            target && typeof target.closest === "function" ? target.closest(selector) : null;
+        // Clicks / double-clicks inside an inline editor input never count as canvas double-clicks.
+        if (closest(".inline-rename-wrap") !== null || closest(".inline-member-wrap") !== null) {
+            resetAllPointerTimers();
             return;
         }
         const now = performance.now();
+        const editing = renameUi !== null || memberUi !== null;
+        if (editing) {
+            // First click outside the editor: commit (blur rules) / close, block canvas select / drag / link.
+            finishActiveInlineEditorFromCanvas();
+            event.preventDefault();
+            event.stopPropagation();
+            // Still counts as the first click of the matching double-click action (v16).
+            const hit = classifyCanvasTarget(target, closest);
+            if (hit.kind === "name") {
+                lastBlankDown = { t: 0, x: 0, y: 0 };
+                lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNameDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            } else if (hit.kind === "member") {
+                lastBlankDown = { t: 0, x: 0, y: 0 };
+                lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastMemberDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            } else if (hit.kind === "blank") {
+                lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
+            } else {
+                resetAllPointerTimers();
+            }
+            return;
+        }
+        const hit = classifyCanvasTarget(target, closest);
+        if (hit.kind === "name") {
+            resetBlankDown();
+            lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+            const prev = lastNameDown;
+            if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
+                resetAllPointerTimers();
+                event.preventDefault();
+                event.stopPropagation();
+                const parts = hit.key.split(":");
+                const type: InlineRenameType = parts[0] === "pkg" ? "pkg" : "node";
+                void openInlineRename(type, parts.slice(1).join(":"));
+                return;
+            }
+            lastNameDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            return;
+        }
+        lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+        if (hit.kind === "member") {
+            resetBlankDown();
+            const prev = lastMemberDown;
+            if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
+                resetAllPointerTimers();
+                event.preventDefault();
+                event.stopPropagation();
+                const segments = hit.key.split("|");
+                const nodeParts = segments[0].split(":");
+                const nodeId = nodeParts.slice(1).join(":");
+                const list: InlineMemberList = segments[1] === "methods" ? "methods" : "attributes";
+                void openInlineMember(nodeId, list);
+                return;
+            }
+            lastMemberDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            return;
+        }
+        lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+        if (hit.kind === "excluded") {
+            resetBlankDown();
+            return;
+        }
         const prev = lastBlankDown;
-        if (prev.t !== 0 && now - prev.t < 450 && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 6) {
-            reset();
+        if (sameSpot(prev, now, event.clientX, event.clientY)) {
+            resetAllPointerTimers();
             event.preventDefault();
             event.stopPropagation();
             openCreateMenuAt(event.clientX, event.clientY);
             return;
         }
         lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
+    }
+
+    // ---- Inline rename lifecycle (v0.2.0 §10.9 / AC-84–91) ----
+
+    async function openInlineRename(type: InlineRenameType, id: string): Promise<void> {
+        if (confirmState || exportState || helpOpen || renameUi || memberUi) {
+            return;
+        }
+        const item = type === "node" ? model.classifiers.find((classifier) => classifier.id === id) : model.packages.find((pkg) => pkg.id === id);
+        if (!item) {
+            return;
+        }
+        closeCreateMenu();
+        resetAllPointerTimers();
+        selection = type === "node" ? { type: "classifier", id } : { type: "package", id };
+        renameError = false;
+        renameUi = { type, id, original: item.name ?? "" };
+        await tick();
+        if (!renameUi || !renameInputEl) {
+            return;
+        }
+        renameInputEl.value = item.name ?? "";
+        renameInputEl.focus();
+        try {
+            renameInputEl.select();
+        } catch {
+            // select() is optional
+        }
+    }
+
+    function closeRenameUi(): void {
+        renameUi = null;
+        renameError = false;
+    }
+
+    function triggerRenameShake(): void {
+        const wrap = renameWrapEl;
+        if (!wrap) {
+            return;
+        }
+        wrap.classList.remove("shake");
+        void wrap.offsetWidth;
+        wrap.classList.add("shake");
+    }
+
+    function onRenameInputEvent(): void {
+        if (!renameUi) {
+            return;
+        }
+        if (renameError && (renameInputEl?.value ?? "").trim() !== "") {
+            renameError = false;
+        }
+    }
+
+    /**
+     * Commits the rename input. Enter (`fromBlur = false`): empty → red border + shake + bubble,
+     * keep editing focused; non-empty → trim, truncate to 40, write to the store only when changed.
+     * Blur (`fromBlur = true`): empty → cancel + toast「名称不能为空」; non-empty → same commit rules.
+     */
+    function commitRename(fromBlur: boolean): void {
+        const r = renameUi;
+        if (!r) {
+            return;
+        }
+        const input = renameInputEl;
+        let value = (input?.value ?? "").trim();
+        if (value === "") {
+            if (fromBlur) {
+                closeRenameUi();
+                showToast(t("nameRequired"), 2600);
+                return;
+            }
+            renameError = true;
+            triggerRenameShake();
+            input?.focus();
+            return;
+        }
+        if (Array.from(value).length > RENAME_MAX) {
+            value = Array.from(value).slice(0, RENAME_MAX).join("");
+        }
+        const type = r.type;
+        const id = r.id;
+        const originalTrimmed = r.original.trim();
+        closeRenameUi();
+        if (value === originalTrimmed) {
+            return; // unchanged (incl. trim-equal) → no write, no save
+        }
+        store.update((m) => {
+            if (type === "node") {
+                const classifier = m.classifiers.find((item) => item.id === id);
+                if (classifier) {
+                    classifier.name = value;
+                }
+            } else {
+                const pkg = m.packages.find((item) => item.id === id);
+                if (pkg) {
+                    pkg.name = value;
+                }
+            }
+        });
+    }
+
+    function onRenameKeyDown(event: KeyboardEvent): void {
+        if (!renameUi) {
+            return;
+        }
+        if (event.isComposing || event.keyCode === 229) {
+            return; // IME composition: Enter / Esc belong to the input method
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            commitRename(false);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closeRenameUi();
+        } else if (event.key === "F2") {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                renameInputEl?.select();
+            } catch {
+                // select() is optional
+            }
+        }
+    }
+
+    function onRenameBlur(): void {
+        if (!renameUi) {
+            return;
+        }
+        commitRename(true);
+    }
+
+    // ---- Inline member add lifecycle (v0.2.0 §10.11 / AC-98–103) ----
+
+    async function openInlineMember(nodeId: string, list: InlineMemberList): Promise<void> {
+        if (confirmState || exportState || helpOpen || renameUi || memberUi) {
+            return;
+        }
+        const classifier = model.classifiers.find((item) => item.id === nodeId);
+        if (!classifier) {
+            return;
+        }
+        closeCreateMenu();
+        resetAllPointerTimers();
+        if (!(selection?.type === "classifier" && selection.id === nodeId)) {
+            selection = { type: "classifier", id: nodeId };
+        }
+        memberUi = { nodeId, list, committed: [] };
+        await tick();
+        if (!memberUi || !memberInputEl) {
+            return;
+        }
+        memberInputEl.value = "";
+        memberInputEl.focus();
+    }
+
+    /**
+     * Ends member editing: removes the placeholder row and persists every line committed with Enter
+     * (plus the current input when `commitCurrent` — the blur rule — and it is non-empty) in ONE
+     * store update, so the save fires once when the editor closes. Esc / empty Enter leave
+     * `commitCurrent` false (already-committed lines are kept).
+     */
+    function finishMemberEdit(options: { commitCurrent?: boolean } = {}): void {
+        const mu = memberUi;
+        if (!mu) {
+            return;
+        }
+        const current = (memberInputEl?.value ?? "").trim();
+        const lines = [...mu.committed];
+        if (options.commitCurrent && current !== "") {
+            lines.push(current);
+        }
+        memberUi = null;
+        if (lines.length === 0) {
+            return;
+        }
+        store.update((m) => {
+            addMemberLines(m, mu.nodeId, mu.list, lines);
+        });
+    }
+
+    function onMemberKeyDown(event: KeyboardEvent): void {
+        if (!memberUi) {
+            return;
+        }
+        if (event.isComposing || event.keyCode === 229) {
+            return; // IME composition: Enter / Esc belong to the input method
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            const text = (memberInputEl?.value ?? "").trim();
+            if (text === "") {
+                finishMemberEdit();
+                return;
+            }
+            memberUi.committed = [...memberUi.committed, text];
+            if (memberInputEl) {
+                memberInputEl.value = "";
+            }
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            finishMemberEdit();
+        }
+    }
+
+    function onMemberBlur(): void {
+        if (!memberUi) {
+            return;
+        }
+        finishMemberEdit({ commitCurrent: true });
+    }
+
+    /** Called on the first canvas pointerdown outside an open inline editor (blur-like commit / close). */
+    function finishActiveInlineEditorFromCanvas(): void {
+        if (renameUi) {
+            commitRename(true);
+            return;
+        }
+        if (memberUi) {
+            finishMemberEdit({ commitCurrent: true });
+        }
+    }
+
+    /**
+     * v0.2.0 §10.9 / §10.11: called before actions that replace / clear / reset the model (load
+     * sample, clear model, reset layout, and later project switches): the uncommitted current
+     * rename / member row is discarded, while rows already committed with Enter are kept.
+     */
+    function discardInlineEdits(): void {
+        if (renameUi) {
+            closeRenameUi();
+        }
+        if (memberUi) {
+            const mu = memberUi;
+            const committed = [...mu.committed];
+            memberUi = null;
+            if (committed.length > 0) {
+                store.update((m) => {
+                    addMemberLines(m, mu.nodeId, mu.list, committed);
+                });
+            }
+        }
     }
 
     function onCreateMenuKeyDown(event: KeyboardEvent): void {
@@ -394,6 +918,26 @@
     }
 
     function onWindowKeydown(event: KeyboardEvent): void {
+        // Inline editors own the keyboard: no global shortcuts / Escape / F2 handling while editing.
+        if (renameUi || memberUi) {
+            return;
+        }
+        if (event.key === "F2") {
+            const target = event.target as HTMLElement | null;
+            const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
+            const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
+            const sel = selection;
+            if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && sel) {
+                if (sel.type === "classifier" && model.classifiers.some((item) => item.id === sel.id)) {
+                    event.preventDefault();
+                    void openInlineRename("node", sel.id);
+                } else if (sel.type === "package" && model.packages.some((item) => item.id === sel.id)) {
+                    event.preventDefault();
+                    void openInlineRename("pkg", sel.id);
+                }
+            }
+            return;
+        }
         if (event.key === "Escape") {
             if (confirmState) {
                 event.preventDefault();
@@ -616,6 +1160,7 @@
     }
 
     function doLoadSample(): void {
+        discardInlineEdits();
         store.replaceModel(createSampleModel());
         selection = null;
         zoom = 1;
@@ -631,6 +1176,7 @@
     }
 
     function doClearModel(): void {
+        discardInlineEdits();
         store.replaceModel(createEmptyModel());
         selection = null;
         zoom = 1;
@@ -773,6 +1319,7 @@
             t("resetLayout"),
             [t("resetLayoutConfirmLine")],
             () => {
+                discardInlineEdits();
                 store.update((m) => {
                     clearLayoutOverrides(m);
                 });
@@ -1076,18 +1623,72 @@
                             </div>
                         </div>
                     {:else}
-                        <ClassPreview
-                            {model}
-                            {selection}
-                            {zoom}
-                            interactive={!confirmState && !helpOpen && !exportState}
-                            onSelect={setSelection}
-                            onLink={onLink}
-                            onDropClassifier={onDropClassifier}
-                            onCommitClassifierLayout={onCommitClassifierLayout}
-                            onCommitPackageLayout={onCommitPackageLayout}
-                            onToast={showToast}
-                        />
+                        <div class="uml-canvas-wrap">
+                            <ClassPreview
+                                model={displayModel}
+                                {selection}
+                                {zoom}
+                                interactive={!confirmState && !helpOpen && !exportState}
+                                onSelect={setSelection}
+                                onLink={onLink}
+                                onDropClassifier={onDropClassifier}
+                                onCommitClassifierLayout={onCommitClassifierLayout}
+                                onCommitPackageLayout={onCommitPackageLayout}
+                                onToast={showToast}
+                            />
+                            {#if renameUi && renameGeometry}
+                                <div
+                                    class={`inline-rename-wrap type-${renameGeometry.kind}`}
+                                    class:is-invalid={renameError}
+                                    id="inline-rename-wrap"
+                                    bind:this={renameWrapEl}
+                                    style={`left:${renameGeometry.left}px;top:${renameGeometry.top}px;width:${renameGeometry.width}px;height:${renameGeometry.height}px`}
+                                >
+                                    <input
+                                        id="inline-rename"
+                                        class="inline-rename"
+                                        type="text"
+                                        maxlength={RENAME_MAX}
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        bind:this={renameInputEl}
+                                        data-rename-type={renameUi.type}
+                                        data-rename-id={renameUi.id}
+                                        aria-label={renameAriaText}
+                                        aria-invalid={renameError ? "true" : "false"}
+                                        aria-describedby="inline-rename-err"
+                                        style={`font-size:${renameGeometry.fontSize}px`}
+                                        oninput={onRenameInputEvent}
+                                        onkeydown={onRenameKeyDown}
+                                        onblur={onRenameBlur}
+                                    />
+                                    <div id="inline-rename-err" class="inline-rename-err" role="alert" hidden={!renameError}>{t("nameRequired")}</div>
+                                </div>
+                            {/if}
+                            {#if memberUi && memberGeometry}
+                                <div
+                                    class={`inline-member-wrap list-${memberUi.list}`}
+                                    id="inline-member-wrap"
+                                    style={`left:${memberGeometry.left}px;top:${memberGeometry.top}px;width:${memberGeometry.width}px;height:${memberGeometry.height}px`}
+                                >
+                                    <input
+                                        id="inline-member"
+                                        class="inline-member"
+                                        type="text"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        bind:this={memberInputEl}
+                                        data-member-node={memberUi.nodeId}
+                                        data-member-list={memberUi.list}
+                                        aria-label={memberAriaText}
+                                        placeholder={memberPlaceholderText}
+                                        style={`font-size:${memberGeometry.fontSize}px`}
+                                        onkeydown={onMemberKeyDown}
+                                        onblur={onMemberBlur}
+                                    />
+                                </div>
+                            {/if}
+                        </div>
                     {/if}
                 </div>
             </div>

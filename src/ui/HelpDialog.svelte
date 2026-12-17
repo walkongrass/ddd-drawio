@@ -19,7 +19,7 @@
     const confKeys = ["helpConf1", "helpConf2", "helpConf3", "helpConf4"];
     const v12Keys = ["helpV12_1", "helpV12_2", "helpV12_3", "helpV12_4", "helpV12_5"];
     const v6Keys = ["helpV6_1", "helpV6_2"];
-    const v15Keys = ["helpV15_1", "helpV15_2", "helpV15_3", "helpV15_4"];
+    const v15Keys = ["helpV15_1", "helpV15_2", "helpV15_3", "helpV15_4", "helpV15_5", "helpV15_6"];
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>

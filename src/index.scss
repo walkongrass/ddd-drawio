@@ -613,6 +613,139 @@
     -webkit-user-select: none;
 }
 
+/* Wrapper around the preview SVG + inline editors (v0.2.0 §10.9 / §10.11): the overlay inputs are
+   positioned relative to the SVG's top-left (world coords × zoom), so they scroll / zoom with it. */
+.uml-canvas-wrap {
+    position: relative;
+    flex: none;
+}
+
+.inline-rename-wrap {
+    position: absolute;
+    z-index: 5;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid #2563eb;
+    border-radius: 3px;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+.inline-rename-wrap.type-class {
+    background: #dae8fc;
+}
+
+.inline-rename-wrap.type-interface {
+    background: #d5e8d4;
+}
+
+.inline-rename-wrap.type-pkg {
+    background: #fff2cc;
+}
+
+.inline-rename-wrap.is-invalid {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
+}
+
+.inline-rename-wrap.shake {
+    animation: uml-inline-shake 0.24s linear;
+}
+
+@keyframes uml-inline-shake {
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+    20% {
+        transform: translateX(-4px);
+    }
+    40% {
+        transform: translateX(4px);
+    }
+    60% {
+        transform: translateX(-3px);
+    }
+    80% {
+        transform: translateX(3px);
+    }
+}
+
+.inline-rename-wrap .inline-rename {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 4px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #1f2328;
+    font-weight: 700;
+    text-align: center;
+}
+
+.inline-rename-err {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    transform: translateX(-50%);
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 6;
+}
+
+.inline-rename-err::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -4px;
+    transform: translateX(-50%);
+    border: 4px solid transparent;
+    border-top: 0;
+    border-bottom-color: #dc2626;
+}
+
+.inline-rename-err[hidden] {
+    display: none;
+}
+
+.inline-member-wrap {
+    position: absolute;
+    z-index: 5;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    border: 1.5px solid #2563eb;
+    border-radius: 2px;
+    background: #ffffff;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+
+.inline-member-wrap.list-methods {
+    background: #f8fbff;
+}
+
+.inline-member-wrap .inline-member {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #1f2328;
+    text-align: left;
+}
+
 /* During a package drag/resize the canvas may overflow its pane so a root package can be
    dragged past the page origin (AC-49). */
 .uml-canvas-pane.is-pkg-drag,

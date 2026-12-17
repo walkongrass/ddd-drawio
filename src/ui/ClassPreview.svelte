@@ -1114,6 +1114,18 @@
                     font-weight="700"
                     fill={UML_COLORS.pkgText}
                 >{fitText(pkgBox.tabLabel, 11.5, pkgBox.tabW - 14)}</text>
+                <!-- v0.2.0 §10.9: transparent heat area over the package tab — double-click (or F2) opens inline rename. -->
+                <rect
+                    class="uml-name-hit"
+                    data-name-hit={`pkg:${pid}`}
+                    x={f1(pkgBox.x + 1)}
+                    y={f1(pkgBox.y + 1)}
+                    width={f1(Math.max(8, pkgBox.tabW - 2))}
+                    height={f1(CLASS_GEOM.PKG_TAB_H - 1)}
+                    rx="4"
+                    fill="transparent"
+                    pointer-events="all"
+                />
             </g>
         {/if}
     {/each}
@@ -1233,6 +1245,18 @@
                     fill={UML_COLORS.ink}
                     font-style={!isIface && classifier.abstract ? "italic" : "normal"}
                 >{fitText(metrics.name, 13.5, metrics.maxInner + 4)}</text>
+                <!-- v0.2.0 §10.9: transparent heat area over the name zone (title band / interface header) → inline rename. -->
+                <rect
+                    class="uml-name-hit"
+                    data-name-hit={`node:${classifier.id}`}
+                    x="1.5"
+                    y="1.5"
+                    width={f1(box.w - 3)}
+                    height={metrics.headerH}
+                    rx="3"
+                    fill="transparent"
+                    pointer-events="all"
+                />
                 {#each metrics.attrs as attr, index (index)}
                     <text
                         x={CLASS_GEOM.NODE_PAD_X}
@@ -1261,6 +1285,28 @@
                         style={memberStyle(method)}
                     >{fitText(method.display, 11.5, metrics.maxInner)}</text>
                 {/each}
+                <!-- v0.2.0 §10.11: transparent heat areas over the attribute / method sections (drawn above the member
+                     text, below the ＋ handle and handles) — double-click adds an inline row at the end of that section. -->
+                <rect
+                    class="uml-member-hit"
+                    data-member-hit={`node:${classifier.id}|attributes`}
+                    x="1.5"
+                    y={f1(metrics.headerH + 1.5)}
+                    width={f1(box.w - 3)}
+                    height={f1(Math.max(4, metrics.attrH - 0.5))}
+                    fill="transparent"
+                    pointer-events="all"
+                />
+                <rect
+                    class="uml-member-hit"
+                    data-member-hit={`node:${classifier.id}|methods`}
+                    x="1.5"
+                    y={f1(metrics.headerH + metrics.attrH + 1)}
+                    width={f1(box.w - 3)}
+                    height={f1(Math.max(6, box.h - metrics.headerH - metrics.attrH - 2.5))}
+                    fill="transparent"
+                    pointer-events="all"
+                />
                 <!-- v0.2.0 §10.3 / §10.10: the ＋ handle sits on the right edge at the title-band center line, leaving the right-edge midpoint free for the e resize handle. -->
                 <g class="uml-lnk-dot" transform={`translate(${box.w},${f1(metrics.headerH / 2)})`} aria-hidden="true">
                     <circle r="8.5" fill="#ffffff" stroke={UML_COLORS.accent} stroke-width="1.6" />
