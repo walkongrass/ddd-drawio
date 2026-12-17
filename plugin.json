@@ -2,7 +2,7 @@
   "name": "ddd-drawio",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/ddd-drawio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "3.8.3",
   "backends": [
     "windows",

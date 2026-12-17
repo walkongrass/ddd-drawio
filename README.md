@@ -1,6 +1,6 @@
 # UML-DDD
 
-Version 0.1.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+Version 0.1.1 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 UML-DDD is a lightweight UML class diagram modeler for SiYuan: **packages (nestable; drag to move, resize with 8 handles, reset layout) / classes / interfaces**, **attributes / methods** as free-text lines with light parsing, and the **six most-used class-diagram relations** with labels and endpoint multiplicities. Edit on the right, drag a **class / interface box itself anywhere you like** (it follows the pointer in real time, stays where you drop it and is saved; dropping inside or outside a package changes its package), zoom the canvas from 25% to 400%, and export a single-page Draw.io (`.drawio`) class diagram in one click — one-way, ready to keep editing in draw.io / diagrams.net.
 
@@ -62,49 +62,49 @@ The export contains: package names, package geometry (including manual position 
 
 The modeling panel (sample model "E-Commerce Order System"): model tree on the left, live preview in the middle (same layout as the export, with multiplicities hugging the relation endpoints and independent relation labels), property form on the right; the top bar has no diagram-type tabs.
 
-![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-class-diagram.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-class-diagram.png)
 
 Class form: name, package, abstract checkbox, attributes / methods list editors (Enter to add continuously, in-place edit, ↑ ↓ / ✕) and relation chips.
 
-![Class form](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-class-form.png)
+![Class form](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-class-form.png)
 
 Relation form: kind, source / target, label, and source / target multiplicity with presets dropdown and free-text input.
 
-![Relation form and multiplicity](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-relation-multiplicity.png)
+![Relation form and multiplicity](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-relation-multiplicity.png)
 
 Canvas zoom at 150%: the toolbar shows − / 150% / ＋ / Fit to window / Reset layout and the preview scrolls at the zoomed size.
 
-![Canvas zoom at 150%](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-zoom.png)
+![Canvas zoom at 150%](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-zoom.png)
 
 Selecting a package shows 8 resize handles; dragging a package moves it (root packages may even cross the page edge) and release saves the override and shows a toast.
 
-![Package resize handles and move toast](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-package-resize.png)
+![Package resize handles and move toast](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-package-resize.png)
 
 Dragging a class / interface box body: the box itself follows the pointer in real time (no more dashed outline) with a chip showing where it will land; dragging into another package (or onto a class box inside it) highlights the target package with a blue dashed outline.
 
-![Drag a class into another package](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag.png)
+![Drag a class into another package](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag.png)
 
 Dragging inside the current package: ownership is unchanged and only the position moves; the chip reads "Move inside 「Order」" (blue, no highlight) and the node stays at the drop point when released, saving its manual position.
 
-![Move inside the same package](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag-same.png)
+![Move inside the same package](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag-same.png)
 
 Dropping on blank space outside every package: the chip reads "Move outside packages (unassigned)" (amber) and on release the node becomes unassigned and stays where it was dropped (no longer auto-placed back at the top-left).
 
-![Drop outside packages](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag-out.png)
+![Drop outside packages](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag-out.png)
 
 The "Reset layout" confirmation dialog: available whenever there is any manual package or class / interface adjustment; confirming clears every manual package position / size and class / interface position at once (ownership unchanged).
 
-![Reset layout confirmation](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-reset-layout.png)
+![Reset layout confirmation](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-reset-layout.png)
 
 Export dialog: single-page summary, file name, page size, save method and the one-way notice.
 
-![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/export-dialog.png)
+![Export dialog](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/export-dialog.png)
 
 Exported result (opened in diagrams.net): the sample model on the left; on the right, a layout sample with 3-level nested packages, an empty package, top-level classes and all six relation kinds.
 
-![Exported class diagram](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/drawio-class-diagram.png)
+![Exported class diagram](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/drawio-class-diagram.png)
 
-![Nesting and six relations](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/drawio-nested.png)
+![Nesting and six relations](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/drawio-nested.png)
 
 ## Known limitations (not in this release)
 
@@ -131,7 +131,7 @@ Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classG
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/wechat-reward.png)
 
 ## License
 

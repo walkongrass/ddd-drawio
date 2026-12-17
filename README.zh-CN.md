@@ -1,6 +1,6 @@
 # UML-DDD
 
-版本 0.1.0 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
+版本 0.1.1 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
 
 在思源里轻量建模 UML 类图：**package（可嵌套；可拖动、8 手柄改大小、重置布局）/ class / 接口**、**属性 / 方法**（一行一条自由文本、轻解析），以及最常用的 **6 种类图关系**（可填标签与起点 / 终点多重度）。改哪看哪，可把**类 / 接口框本体自由拖到任意位置**（实时跟手、松手停在落点并保存；拖进 / 拖出包即改变所属包）、把画布缩放到 25%–400%，一键单向导出为单页 Draw.io（`.drawio`）类图，可在 draw.io / diagrams.net 继续编辑。
 
@@ -62,49 +62,49 @@
 
 建模面板（示例模型「电商订单系统」）：左侧模型结构树、中间实时预览（与导出共用布局，多重度贴近关系线两端、关系标签为独立顶点）、右侧属性表单；顶栏无图类型 tab。
 
-![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-class-diagram.png)
+![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-class-diagram.png)
 
 类表单：名称、所属包、抽象类勾选、属性 / 方法列表编辑器（回车连续录入、行内编辑、↑ ↓ / ✕）与关系 chips。
 
-![类表单](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-class-form.png)
+![类表单](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-class-form.png)
 
 关系表单：类型、起点 / 终点、标签，以及支持下拉常用值与手填的起点 / 终点多重度。
 
-![关系表单与多重度](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-relation-multiplicity.png)
+![关系表单与多重度](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-relation-multiplicity.png)
 
 画布缩放 150%：工具条显示 − / 150% / ＋ / 适应窗口 / 重置布局，预览按缩放后的尺寸滚动查看。
 
-![画布缩放 150%](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-zoom.png)
+![画布缩放 150%](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-zoom.png)
 
 选中包显示 8 个方向手柄可改大小；拖动包框可移动（根包可拖出页面边缘），松手保存覆盖并 toast 提示。
 
-![包改大小手柄与移动提示](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-package-resize.png)
+![包改大小手柄与移动提示](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-package-resize.png)
 
 拖动类 / 接口框本体：框本身实时跟随指针（不再只是虚线轮廓），chip 显示落点提示；拖到其他包（或包内类框上）时目标包蓝色虚线高亮。
 
-![拖类移入另一个包](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag.png)
+![拖类移入另一个包](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag.png)
 
 在所属包内拖动：归属不变、只移动位置，chip 显示「在「订单」包内移动」（蓝色、不高亮）；松手停在落点并保存手动位置。
 
-![包内自由移动](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag-same.png)
+![包内自由移动](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag-same.png)
 
 拖到所有包外的空白处：chip 显示「移到包外（未分包）」（琥珀色），松手成为未分包节点并停在落点（不再被自动排回左上角）。
 
-![拖到包外空白](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-node-drag-out.png)
+![拖到包外空白](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-node-drag-out.png)
 
 「重置布局」确认框：存在包或类 / 接口任一手动调整时可用；确认后一次清空包位置 / 大小与类 / 接口位置（所属包不变）。
 
-![重置布局确认框](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/panel-reset-layout.png)
+![重置布局确认框](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/panel-reset-layout.png)
 
 导出弹窗：单页摘要、文件名、页面尺寸、保存方式与单向提示。
 
-![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/export-dialog.png)
+![导出弹窗](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/export-dialog.png)
 
 导出效果（在 diagrams.net 中打开）：左侧为示例模型，右侧为 3 级嵌套包 + 空包 + 未分包类 + 6 种关系的布局样例。
 
-![导出的类图](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/drawio-class-diagram.png)
+![导出的类图](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/drawio-class-diagram.png)
 
-![嵌套与 6 种关系](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/drawio-nested.png)
+![嵌套与 6 种关系](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/drawio-nested.png)
 
 ## 已知限制（本版不做）
 
@@ -131,7 +131,7 @@ pnpm build    # 生成 dist/ 与 package.zip
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.0/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.1.1/images/wechat-reward.png)
 
 ## 许可
 
