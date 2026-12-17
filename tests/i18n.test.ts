@@ -55,7 +55,7 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
     });
 
     it("covers dynamic relation / multiplicity keys", () => {
-        for (const kind of ["INHERITANCE", "REALIZATION", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]) {
+        for (const kind of ["INHERITANCE", "REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]) {
             for (const prefix of ["relLabel.", "relShort.", "relDesc."]) {
                 expect(zh[prefix + kind], prefix + kind).toBeTruthy();
                 expect(en[prefix + kind], "en " + prefix + kind).toBeTruthy();

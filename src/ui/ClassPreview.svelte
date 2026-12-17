@@ -972,6 +972,7 @@
             {@const fromMult = (relation.fromMultiplicity ?? "").trim()}
             {@const toMult = (relation.toMultiplicity ?? "").trim()}
             {@const mult = layout.multBoxes[relation.id] ?? {}}
+            {@const assoc = layout.assocEdges[relation.id] ?? null}
             <g class="uml-edge-group" class:is-selected={isSelectedEdge(relation.id)} data-edge={relation.id} data-kind={relation.kind}>
                 <path class="uml-edge-halo" d={pathD(geo, relation.kind)} fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" />
                 <path
@@ -986,7 +987,7 @@
                 />
                 {#if relation.kind === "INHERITANCE" || relation.kind === "REALIZATION"}
                     <polygon points={trianglePoints(geo)} fill="#ffffff" stroke={UML_COLORS.edge} stroke-width="1.4" stroke-linejoin="round" />
-                {:else if relation.kind === "DEPENDENCY"}
+                {:else if relation.kind === "DEPENDENCY" || relation.kind === "DIRECTED_ASSOCIATION"}
                     <path d={arrowPath(geo)} fill="none" stroke={UML_COLORS.edge} stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                 {:else if relation.kind === "AGGREGATION" || relation.kind === "COMPOSITION"}
                     <polygon
@@ -1011,6 +1012,29 @@
                 {/if}
                 {#if toMult !== "" && mult.to}
                     <text class="uml-edge-mult" x={f1(mult.to.x + mult.to.w / 2)} y={f1(mult.to.y + mult.to.h / 2)} text-anchor="middle" dominant-baseline="central">{toMult}</text>
+                {/if}
+                {#if assoc}
+                    <line
+                        class="uml-assoc-halo"
+                        x1={f1(assoc.sx)}
+                        y1={f1(assoc.sy)}
+                        x2={f1(assoc.ex)}
+                        y2={f1(assoc.ey)}
+                        stroke="transparent"
+                        stroke-width="12"
+                        pointer-events="stroke"
+                    />
+                    <line
+                        class="uml-assoc-line"
+                        x1={f1(assoc.sx)}
+                        y1={f1(assoc.sy)}
+                        x2={f1(assoc.ex)}
+                        y2={f1(assoc.ey)}
+                        stroke={UML_COLORS.edge}
+                        stroke-width="1.5"
+                        stroke-dasharray="6 4"
+                        stroke-linecap="round"
+                    />
                 {/if}
             </g>
         {/if}

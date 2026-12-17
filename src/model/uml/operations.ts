@@ -343,9 +343,20 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
         }
     }
     const beforeRelations = model.relations.length;
-    model.relations = model.relations.filter(
-        (relation) => !removedClassifierIds.has(relation.fromId) && !removedClassifierIds.has(relation.toId)
-    );
+    model.relations = model.relations.filter((relation) => {
+        if (removedClassifierIds.has(relation.fromId) || removedClassifierIds.has(relation.toId)) {
+            return false;
+        }
+        // v0.2.0 §10.8: deleting the association class clears the reference; the relation survives.
+        if (
+            relation.associationClassId !== undefined &&
+            relation.associationClassId !== null &&
+            removedClassifierIds.has(relation.associationClassId)
+        ) {
+            delete relation.associationClassId;
+        }
+        return true;
+    });
     model.classifiers = model.classifiers.filter((classifier) => !removedClassifierIds.has(classifier.id));
     model.packages = model.packages.filter((pkg) => !ids.has(pkg.id));
     const layoutPackages = model.layout?.packages;
@@ -469,7 +480,16 @@ export function deleteClassifier(model: Model, id: string): number | null {
         return null;
     }
     const beforeRelations = model.relations.length;
-    model.relations = model.relations.filter((relation) => relation.fromId !== id && relation.toId !== id);
+    model.relations = model.relations.filter((relation) => {
+        if (relation.fromId === id || relation.toId === id) {
+            return false;
+        }
+        // v0.2.0 §10.8: deleting the association class clears the reference; the relation survives.
+        if (relation.associationClassId === id) {
+            delete relation.associationClassId;
+        }
+        return true;
+    });
     model.classifiers.splice(index, 1);
     clearClassifierOverride(model, id);
     return beforeRelations - model.relations.length;
@@ -586,7 +606,47 @@ export function updateRelation(model: Model, id: string, patch: RelationUpdatePa
     relation.label = next.label;
     relation.fromMultiplicity = next.fromMultiplicity;
     relation.toMultiplicity = next.toMultiplicity;
+    // v0.2.0 §10.8: an association class cannot be an endpoint — changing endpoints clears it.
+    if (relation.associationClassId !== undefined && relation.associationClassId !== null) {
+        if (relation.associationClassId === relation.fromId || relation.associationClassId === relation.toId) {
+            delete relation.associationClassId;
+        }
+    }
     return autoSwitched ? { ok: true, relation, autoSwitched } : { ok: true, relation };
+}
+
+/**
+ * v0.2.0 §10.8: attaches (`classifierId`) or clears (`null`) the association class of a
+ * relation. A node can be the association class of at most one relation: attaching it here
+ * detaches it from any other relation. The association class cannot be an endpoint of this
+ * relation; unknown nodes / relations are rejected without touching the model.
+ */
+export function setRelationAssociationClass(
+    model: Model,
+    relationId: string,
+    classifierId: string | null
+): { ok: true; relation: ClassRelation } | { ok: false; reason: string } {
+    const relation = findRelation(model, relationId);
+    if (!relation) {
+        return { ok: false, reason: "关系不存在" };
+    }
+    if (classifierId === null || classifierId === "") {
+        delete relation.associationClassId;
+        return { ok: true, relation };
+    }
+    if (!findClassifier(model, classifierId)) {
+        return { ok: false, reason: "关联类不存在" };
+    }
+    if (classifierId === relation.fromId || classifierId === relation.toId) {
+        return { ok: false, reason: "关联类不能是该关系的起点或终点" };
+    }
+    for (const other of model.relations) {
+        if (other.id !== relation.id && other.associationClassId === classifierId) {
+            delete other.associationClassId;
+        }
+    }
+    relation.associationClassId = classifierId;
+    return { ok: true, relation };
 }
 
 export function deleteRelation(model: Model, id: string): boolean {
@@ -594,6 +654,7 @@ export function deleteRelation(model: Model, id: string): boolean {
     if (index < 0) {
         return false;
     }
+    // v0.2.0 §10.8: the association class node (if any) stays and returns to the normal auto layout.
     model.relations.splice(index, 1);
     return true;
 }

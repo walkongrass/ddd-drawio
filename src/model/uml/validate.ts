@@ -31,11 +31,12 @@ export interface ValidationSummary {
     warnings: ValidationIssue[];
 }
 
-/** Short Chinese names of the six relation kinds (used in messages). */
+/** Short Chinese names of the seven relation kinds (used in messages). */
 export const RELATION_SHORT_ZH: Record<RelationKind, string> = {
     INHERITANCE: "继承",
     REALIZATION: "实现",
     ASSOCIATION: "关联",
+    DIRECTED_ASSOCIATION: "有向关联",
     AGGREGATION: "聚合",
     COMPOSITION: "组合",
     DEPENDENCY: "依赖"

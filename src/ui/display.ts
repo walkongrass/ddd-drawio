@@ -10,7 +10,7 @@ export function relShort(kind: RelationKind): string {
 
 /** ASCII arrow glyph shown in the relation form title. */
 export function arrowGlyph(kind: RelationKind): string {
-    if (kind === "INHERITANCE" || kind === "REALIZATION" || kind === "DEPENDENCY") {
+    if (kind === "INHERITANCE" || kind === "REALIZATION" || kind === "DEPENDENCY" || kind === "DIRECTED_ASSOCIATION") {
         return "──▷";
     }
     if (kind === "AGGREGATION" || kind === "COMPOSITION") {

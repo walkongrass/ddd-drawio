@@ -18,6 +18,8 @@ const FIXED: Record<string, string> = {
     "「聚合/组合」只能从类指向类": "“Aggregation/Composition” can only go from a class to a class",
     "关系类型与两端的节点类型不匹配": "Relation type does not match the endpoint kinds",
     "关系类型无效": "Invalid relation type",
+    "关联类不存在": "Association class does not exist",
+    "关联类不能是该关系的起点或终点": "The association class cannot be an endpoint of this relation",
     "存在无效的关系": "Invalid relation",
     "模型为空：至少添加 1 个类、接口或包": "Empty model: add at least 1 class, interface or package",
     "包名称不能为空": "Package name cannot be empty",
@@ -30,6 +32,7 @@ export const RELATION_SHORT_EN: Record<RelationKind, string> = {
     INHERITANCE: "Inheritance",
     REALIZATION: "Realization",
     ASSOCIATION: "Association",
+    DIRECTED_ASSOCIATION: "Directed association",
     AGGREGATION: "Aggregation",
     COMPOSITION: "Composition",
     DEPENDENCY: "Dependency"

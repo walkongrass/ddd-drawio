@@ -69,6 +69,7 @@ export const EDGE_KIND_STYLE: Record<RelationKind, string> = {
     INHERITANCE: "startArrow=none;endArrow=block;endFill=0;endSize=10;",
     REALIZATION: "startArrow=none;endArrow=block;endFill=0;endSize=10;dashed=1;dashPattern=6 4;",
     ASSOCIATION: "startArrow=none;endArrow=none;",
+    DIRECTED_ASSOCIATION: "startArrow=none;endArrow=open;endFill=0;endSize=10;",
     AGGREGATION: "startArrow=diamondThin;startFill=0;startSize=10;endArrow=none;endFill=0;",
     COMPOSITION: "startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;",
     DEPENDENCY: "startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;"
@@ -83,6 +84,9 @@ export const MULTIPLICITY_STYLE = `text;html=1;strokeColor=none;fillColor=none;a
 
 /** Relation label text vertex style (v1.2, #25 rev v1.1: independent rel-label-{id} vertex). */
 export const RELATION_LABEL_STYLE = `text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=${UML_COLORS.edgeLabel};connectable=0;resizable=0;rotatable=0;`;
+
+/** v0.2.0 §10.8: association-class dashed edge style (free-endpoint edge: sourcePoint + targetPoint, no arrows). */
+export const ASSOC_EDGE_STYLE = `edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=${UML_COLORS.edge};strokeWidth=1.5;`;
 
 export interface ClassDiagramOptions {
     lang?: ExportLang;
@@ -227,6 +231,17 @@ export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions 
         if (toMult !== "" && mult?.to) {
             const box = mult.to;
             vertexCell(out, `rel-mt-${relation.id}`, "1", escapeHtml(toMult), MULTIPLICITY_STYLE, box.x, box.y, box.w, box.h);
+        }
+        // v0.2.0 §10.8: association-class dashed edge — free-endpoint edge (sourcePoint = relation
+        // midpoint, targetPoint = point on the association class box), no value / source / target.
+        const assoc = layout.assocEdges[relation.id];
+        if (relation.associationClassId && assoc) {
+            out.push(`        <mxCell id="${escapeAttr(`rel-assoc-${relation.id}`)}" style="${escapeAttr(ASSOC_EDGE_STYLE)}" edge="1" parent="1">`);
+            out.push('          <mxGeometry relative="1" as="geometry">');
+            out.push(`            <mxPoint x="${num(assoc.sx)}" y="${num(assoc.sy)}" as="sourcePoint" />`);
+            out.push(`            <mxPoint x="${num(assoc.ex)}" y="${num(assoc.ey)}" as="targetPoint" />`);
+            out.push("          </mxGeometry>");
+            out.push("        </mxCell>");
         }
     }
 

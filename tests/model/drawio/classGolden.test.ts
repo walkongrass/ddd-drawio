@@ -5,7 +5,7 @@ import { exportClassDiagram } from "@/model/drawio/classExport";
 import { validateClassXml } from "@/model/drawio/classValidateXml";
 import type { ExportLang } from "@/model/drawio/umlLabels";
 import type { Model } from "@/model/uml/types";
-import { boundaryEmptyModel, nestedModel, nodeOverridesModel, overridesModel, sampleZhModel, specialModel } from "./umlFixtures";
+import { boundaryEmptyModel, directedAssociationModel, nestedModel, nodeOverridesModel, overridesModel, sampleZhModel, specialModel } from "./umlFixtures";
 
 const NOW = "2026-12-16T08:30:00.000Z";
 
@@ -23,7 +23,8 @@ const CASES: GoldenCase[] = [
     { name: "nested (3-level packages, empty pkg, unassigned, 6 kinds)", file: "tests/golden/nested.drawio", model: nestedModel, lang: "zh" },
     { name: "boundary-empty (empty pkg + member-less class, min height)", file: "tests/golden/boundary-empty.drawio", model: boundaryEmptyModel, lang: "zh" },
     { name: "overrides (root move + resize, negative x left overflow)", file: "tests/golden/overrides.drawio", model: overridesModel, lang: "zh" },
-    { name: "node-overrides (in-package manual node + root-level negative x/y)", file: "tests/golden/node-overrides.drawio", model: nodeOverridesModel, lang: "zh" }
+    { name: "node-overrides (in-package manual node + root-level negative x/y)", file: "tests/golden/node-overrides.drawio", model: nodeOverridesModel, lang: "zh" },
+    { name: "directed-association (7th kind + association class)", file: "tests/golden/directed-association.drawio", model: directedAssociationModel, lang: "zh" }
 ];
 
 const updateGolden = typeof process !== "undefined" && process.env.UPDATE_GOLDEN === "1";

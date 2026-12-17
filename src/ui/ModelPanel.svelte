@@ -495,6 +495,12 @@
         selection = { type: "relation", id: relationId };
     }
 
+    /** v0.2.0 §10.8: after creating an association class, select the new node and focus its name input. */
+    function onSelectClassifierFromRelation(classifierId: string): void {
+        selection = { type: "classifier", id: classifierId };
+        void focusFormName("classifier");
+    }
+
     /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four). */
     function onCommitPackageLayout(id: string, patch: PackageLayoutOverride): void {
         store.update((m) => {
@@ -837,7 +843,13 @@
                 {/key}
             {:else if selectedRelation}
                 {#key selectedRelation.id}
-                    <RelationForm {store} relationId={selectedRelation.id} onToast={showToast} onDelete={requestDeleteRelation} />
+                    <RelationForm
+                        {store}
+                        relationId={selectedRelation.id}
+                        onToast={showToast}
+                        onDelete={requestDeleteRelation}
+                        onSelectClassifier={onSelectClassifierFromRelation}
+                    />
                 {/key}
             {:else}
                 <ModelInfoForm {model} onModelName={onModelName} onLoadSample={requestLoadSample} onClear={requestClearModel} />

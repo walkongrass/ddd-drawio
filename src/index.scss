@@ -943,6 +943,12 @@
     color: var(--uml-ink-3);
 }
 
+.uml-assoc-actions {
+    display: flex;
+    gap: 6px;
+    margin: -4px 0 10px;
+}
+
 .uml-fhint {
     color: var(--uml-ink-3);
     font-size: 11px;

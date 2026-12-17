@@ -370,7 +370,7 @@ describe("geometry helpers", () => {
             expect(box.y).toBe(baseGeo.start.y + 4);
         }
         // to-end markers: inheritance / realization triangles and the dependency arrow (sideGap 8).
-        for (const kind of ["INHERITANCE", "REALIZATION", "DEPENDENCY"] as const) {
+        for (const kind of ["INHERITANCE", "REALIZATION", "DEPENDENCY", "DIRECTED_ASSOCIATION"] as const) {
             const layout = computeClassLayout(verticalWith(kind), "zh");
             const box = multBox("to", "0..*", layout.edges["e"], kind, layout);
             expect(box.x).toBe(baseGeo.end.x + 8);

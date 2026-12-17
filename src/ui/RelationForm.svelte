@@ -1,7 +1,13 @@
 <script lang="ts">
     import { isEnglish, t, tf } from "@/i18n";
-    import { findRelation, updateRelation, type RelationUpdateResult } from "@/model/uml/operations";
-    import type { ClassRelation, RelationKind } from "@/model/uml/types";
+    import {
+        addClassifier,
+        findRelation,
+        setRelationAssociationClass,
+        updateRelation,
+        type RelationUpdateResult
+    } from "@/model/uml/operations";
+    import type { Classifier, ClassRelation, RelationKind } from "@/model/uml/types";
     import { allowedRelationKinds, canLink } from "@/model/uml/validate";
     import type { ModelStore } from "@/stores/modelStore";
     import { arrowGlyph, classifierChipName, classifierOptionLabel, relShort } from "./display";
@@ -12,12 +18,15 @@
         store,
         relationId,
         onToast,
-        onDelete
+        onDelete,
+        onSelectClassifier
     }: {
         store: ModelStore;
         relationId: string;
         onToast: (message: string) => void;
         onDelete: () => void;
+        /** v0.2.0 §10.8: called after "＋ 新建关联类" to select the new node and focus its name input. */
+        onSelectClassifier: (classifierId: string) => void;
     } = $props();
 
     const english = isEnglish();
@@ -27,6 +36,11 @@
     const from = $derived(relation ? model.classifiers.find((item) => item.id === relation.fromId) ?? null : null);
     const to = $derived(relation ? model.classifiers.find((item) => item.id === relation.toId) ?? null : null);
     const kindOptions = $derived(from && to ? allowedRelationKinds(from.kind, to.kind) : []);
+    // v0.2.0 §10.8: every node except the relation's own endpoints may become its association class.
+    const assocOptions = $derived(
+        relation ? model.classifiers.filter((item) => item.id !== relation.fromId && item.id !== relation.toId) : []
+    );
+    const assocValue = $derived(relation?.associationClassId ?? "");
 
     function patch(patchValue: Parameters<typeof updateRelation>[2]): { res: RelationUpdateResult } {
         const box: { res?: RelationUpdateResult } = {};
@@ -99,6 +113,44 @@
         const ok = from && to && canLink(rel.kind, from, to);
         return ok ? t(`relDesc.${rel.kind}`) : "";
     }
+
+    /** Association class option label: "类 · 名称" / "接口 · 名称" (no package suffix, §10.8). */
+    function assocLabel(item: Classifier): string {
+        const kindLabel = item.kind === "interface" ? t("kindInterface") : t("kindClass");
+        return `${kindLabel} · ${classifierChipName(item)}`;
+    }
+
+    function onAssocChange(event: Event): void {
+        const select = event.currentTarget as HTMLSelectElement;
+        const nextId = select.value === "" ? null : select.value;
+        const box: { res?: { ok: boolean; reason?: string } } = {};
+        store.update((m) => {
+            box.res = setRelationAssociationClass(m, relationId, nextId);
+        });
+        const res = box.res;
+        if (res && !res.ok) {
+            onToast(tf("toastAssocFailed", { reason: localizeReason(res.reason ?? "", english) }));
+            select.value = relation?.associationClassId ?? "";
+        }
+    }
+
+    function onNewAssoc(): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addClassifier(m, "class", null, t("newAssociationClassName"));
+            if (created) {
+                const res = setRelationAssociationClass(m, relationId, created.id);
+                if (res.ok) {
+                    box.id = created.id;
+                }
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        onSelectClassifier(box.id);
+        onToast(tf("toastAssocCreated", { name: t("newAssociationClassName") }));
+    }
 </script>
 
 {#if relation && from && to}
@@ -159,6 +211,26 @@
             value={relation.toMultiplicity}
             onChange={(value) => onMultiplicityChange("toMultiplicity", value)}
         />
+        <label class="uml-fld">
+            <span class="uml-flabel">
+                {t("relationAssocLabel")}
+                <span class="uml-flabel-opt">{t("relationAssocHint")}</span>
+            </span>
+            <select
+                class="uml-fselect"
+                data-bind-change="edge.associationClassId"
+                value={assocValue}
+                onchange={onAssocChange}
+            >
+                <option value="">{t("relationAssocNone")}</option>
+                {#each assocOptions as item (item.id)}
+                    <option value={item.id}>{assocLabel(item)}</option>
+                {/each}
+            </select>
+        </label>
+        <div class="uml-assoc-actions">
+            <button class="uml-btn sm" type="button" data-act="edge-add-assoc" onclick={onNewAssoc}>{t("relationAssocNew")}</button>
+        </div>
         <div class="uml-fstat" data-testid="rel-desc">{descFor(relation)}</div>
         <div class="uml-ffoot">
             <button class="uml-btn sm danger" type="button" data-act="del-edge" onclick={onDelete}>{t("deleteRelation")}</button>

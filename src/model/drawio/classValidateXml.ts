@@ -172,6 +172,19 @@ export function validateClassXml(xml: string): XmlIssue[] {
             if (target !== "" && !byId.has(target)) {
                 push("edge.target.missing", `边 ${id} 的 target「${target}」不存在`);
             }
+            if (source === "" && target === "") {
+                // v0.2.0 §10.8: free-endpoint edge (rel-assoc-{edgeId}) — allowed without source / target,
+                // but it must carry numeric sourcePoint and targetPoint children.
+                const freePoints = Array.from(geometry.children).filter((child) => tagOf(child) === "mxPoint");
+                for (const role of ["sourcePoint", "targetPoint"] as const) {
+                    const point = freePoints.find((child) => child.getAttribute("as") === role);
+                    if (!point) {
+                        push("edge.endpoint.missing", `边 ${id} 缺少 source / target 或 ${role}`);
+                    } else if (!isFiniteNumber(point.getAttribute("x")) || !isFiniteNumber(point.getAttribute("y"))) {
+                        push("edge.point.invalid", `边 ${id} 的 ${role} 坐标无效`);
+                    }
+                }
+            }
             const pointsArray = Array.from(geometry.children).find((child) => tagOf(child) === "Array");
             if (pointsArray) {
                 for (const point of Array.from(pointsArray.children)) {

@@ -411,6 +411,8 @@ describe("relations and multiplicities", () => {
         expect(EDGE_KIND_STYLE.AGGREGATION).toBe("startArrow=diamondThin;startFill=0;startSize=10;endArrow=none;endFill=0;");
         expect(EDGE_KIND_STYLE.COMPOSITION).toBe("startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;");
         expect(EDGE_KIND_STYLE.DEPENDENCY).toBe("startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;");
+        // v0.2.0 §10.5: directed association = dependency arrow on a solid line.
+        expect(EDGE_KIND_STYLE.DIRECTED_ASSOCIATION).toBe("startArrow=none;endArrow=open;endFill=0;endSize=10;");
         // Nested sample uses all six kinds.
         const nested = parse(buildClassDiagramXml(nestedModel(), { lang: "zh", modified: NOW }).xml);
         const styles = Object.fromEntries(["r-inherit", "r-realize", "r-assoc", "r-aggregate", "r-compose", "r-depend"].map((id) => [id, cell(nested, `rel-${id}`).getAttribute("style")]));

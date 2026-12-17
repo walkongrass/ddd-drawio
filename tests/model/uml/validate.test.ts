@@ -106,10 +106,10 @@ describe("validateModel — names and limits", () => {
 
 describe("validateModel — relation endpoint rules", () => {
     it("computes allowed kinds per endpoint pair", () => {
-        expect(allowedRelationKinds("class", "class")).toEqual(["INHERITANCE", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
-        expect(allowedRelationKinds("class", "interface")).toEqual(["REALIZATION", "ASSOCIATION", "DEPENDENCY"]);
-        expect(allowedRelationKinds("interface", "interface")).toEqual(["ASSOCIATION", "DEPENDENCY"]);
-        expect(allowedRelationKinds("interface", "class")).toEqual(["ASSOCIATION", "DEPENDENCY"]);
+        expect(allowedRelationKinds("class", "class")).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
+        expect(allowedRelationKinds("class", "interface")).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(allowedRelationKinds("interface", "interface")).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(allowedRelationKinds("interface", "class")).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
     });
 
     it("canLink rejects missing endpoints and self-links", () => {
@@ -211,7 +211,7 @@ describe("validateModel — relation endpoint rules", () => {
         ]);
     });
 
-    it("accepts a valid model using all six relation kinds", () => {
+    it("accepts a valid model using all seven relation kinds", () => {
         const m = model({
             classifiers: [cls("a", "A"), cls("b", "B"), cls("i", "I", "interface"), cls("d", "D")],
             relations: [
@@ -220,9 +220,38 @@ describe("validateModel — relation endpoint rules", () => {
                 rel("e3", "ASSOCIATION", "b", "a"),
                 rel("e4", "AGGREGATION", "b", "d"),
                 rel("e5", "COMPOSITION", "d", "a"),
-                rel("e6", "DEPENDENCY", "i", "b", { label: "调用", fromMultiplicity: "1", toMultiplicity: "0..*" })
+                rel("e6", "DEPENDENCY", "i", "b", { label: "调用", fromMultiplicity: "1", toMultiplicity: "0..*" }),
+                rel("e7", "DIRECTED_ASSOCIATION", "d", "i", { label: "指向", fromMultiplicity: "1", toMultiplicity: "1" })
             ]
         });
         expect(validateModel(m)).toEqual([]);
+    });
+
+    it("treats DIRECTED_ASSOCIATION like ASSOCIATION for endpoints, duplicates and coexistence", () => {
+        const a = cls("a", "A");
+        const b = cls("b", "B");
+        const i = cls("i", "I", "interface");
+        expect(canLink("DIRECTED_ASSOCIATION", a, b)).toBe(true);
+        expect(canLink("DIRECTED_ASSOCIATION", a, i)).toBe(true);
+        expect(canLink("DIRECTED_ASSOCIATION", i, b)).toBe(true);
+        expect(canLink("DIRECTED_ASSOCIATION", i, i)).toBe(false);
+        expect(canLink("DIRECTED_ASSOCIATION", a, a)).toBe(false);
+        // Association and directed association may coexist on the same ordered pair; direction matters.
+        const m = model({
+            classifiers: [a, b],
+            relations: [
+                rel("e1", "ASSOCIATION", "a", "b"),
+                rel("e2", "DIRECTED_ASSOCIATION", "a", "b"),
+                rel("e3", "DIRECTED_ASSOCIATION", "b", "a")
+            ]
+        });
+        expect(validateModel(m)).toEqual([]);
+        // Same kind + same direction is a duplicate.
+        const dup = model({
+            classifiers: [a, b],
+            relations: [rel("e1", "DIRECTED_ASSOCIATION", "a", "b"), rel("e2", "DIRECTED_ASSOCIATION", "a", "b")]
+        });
+        expect(validateModel(dup).map((issue) => issue.code)).toEqual(["relation.duplicate"]);
+        expect(validateModel(dup)[0].message).toBe("已存在相同的「有向关联」关系（A → B）");
     });
 });

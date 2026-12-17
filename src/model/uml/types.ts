@@ -97,6 +97,7 @@ export const RELATION_KINDS = [
     "INHERITANCE",
     "REALIZATION",
     "ASSOCIATION",
+    "DIRECTED_ASSOCIATION",
     "AGGREGATION",
     "COMPOSITION",
     "DEPENDENCY"
@@ -125,6 +126,12 @@ export interface ClassRelation {
     fromMultiplicity: string;
     /** End multiplicity, stored verbatim (<= 10 chars); drawn only when trim() is non-empty. */
     toMultiplicity: string;
+    /**
+     * v0.2.0 §10.8: optional association class (a third class / interface attached to the
+     * middle of this relation by a dashed line). Absent when none — never serialized as
+     * null so models without an association class stay byte-identical.
+     */
+    associationClassId?: string | null;
 }
 
 export const LIMITS = {
@@ -136,13 +143,14 @@ export const LIMITS = {
 } as const;
 
 /**
- * Endpoint-kind rules for the six relation kinds (spec §1.6).
+ * Endpoint-kind rules for the seven relation kinds (spec v1.4 §10.5 / §1.6).
  * `from` lists the allowed source classifier kinds, `to` the allowed target kinds.
  */
 export const RELATION_ENDPOINTS: Record<RelationKind, { from: readonly ClassifierKind[]; to: readonly ClassifierKind[] }> = {
     INHERITANCE: { from: ["class"], to: ["class"] },
     REALIZATION: { from: ["class"], to: ["interface"] },
     ASSOCIATION: { from: ["class", "interface"], to: ["class", "interface"] },
+    DIRECTED_ASSOCIATION: { from: ["class", "interface"], to: ["class", "interface"] },
     AGGREGATION: { from: ["class"], to: ["class"] },
     COMPOSITION: { from: ["class"], to: ["class"] },
     DEPENDENCY: { from: ["class", "interface"], to: ["class", "interface"] }

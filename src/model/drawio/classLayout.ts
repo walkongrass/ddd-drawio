@@ -66,6 +66,19 @@ export interface MultiplicityBoxes {
     to?: Box;
 }
 
+/** v0.2.0 §10.8: dashed line from the relation midpoint to the association class box. */
+export interface AssocEdgeGeometry {
+    /** Relation polyline length-midpoint (the anchor point). */
+    ax: number;
+    ay: number;
+    /** Dashed-line start: the midpoint, or the box edge (+2px) when the midpoint falls inside the box. */
+    sx: number;
+    sy: number;
+    /** Dashed-line end: the point on the association class box boundary nearest to the start. */
+    ex: number;
+    ey: number;
+}
+
 /** Snapshot of one root package in world coordinates (drag-start frozen frame). */
 export interface FrozenRootSnapshot {
     x: number;
@@ -124,6 +137,8 @@ export interface ClassLayout {
     labelBoxes: Record<string, Box | null>;
     /** Multiplicity rectangles, the single source shared by preview and export. */
     multBoxes: Record<string, MultiplicityBoxes>;
+    /** v0.2.0 §10.8: association-class dashed lines, keyed by relation id. */
+    assocEdges: Record<string, AssocEdgeGeometry>;
     /** Natural (content-driven) package sizes used as the resize minimum. */
     pkgNatural: Record<string, { w: number; h: number }>;
     /** World→page normalization shift (dx, dy) applied to all root-level coordinates. */
@@ -278,6 +293,31 @@ function unitVec(a: Point, b: Point): Point {
     return { x: noNegZero(dx / len), y: noNegZero(dy / len) };
 }
 
+/** Point at half of the polyline's total arc length (v0.2.0 §10.8). */
+export function polylineMidpoint(points: Point[]): Point {
+    if (!points || points.length === 0) {
+        return { x: 0, y: 0 };
+    }
+    if (points.length === 1) {
+        return { x: points[0].x, y: points[0].y };
+    }
+    let total = 0;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        total += Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    }
+    let half = total / 2;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+        if (half <= len && len > 0) {
+            const t = half / len;
+            return { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t };
+        }
+        half -= len;
+    }
+    const last = points[points.length - 1];
+    return { x: last.x, y: last.y };
+}
+
 /** Liang–Barsky segment vs axis-aligned rectangle intersection test. */
 export function segHitsRect(x1: number, y1: number, x2: number, y2: number, rect: Box, pad = 0): boolean {
     const minX = rect.x - pad;
@@ -427,7 +467,7 @@ export function multMarkerGap(which: RelationEnd, kind: RelationKind): number {
     const marker =
         which === "from"
             ? kind === "AGGREGATION" || kind === "COMPOSITION"
-            : kind === "INHERITANCE" || kind === "REALIZATION" || kind === "DEPENDENCY";
+            : kind === "INHERITANCE" || kind === "REALIZATION" || kind === "DEPENDENCY" || kind === "DIRECTED_ASSOCIATION";
     return marker ? ANNOTATION_GEOM.MARKER_SIDE_GAP : ANNOTATION_GEOM.SIDE_GAP;
 }
 
@@ -616,6 +656,27 @@ export function fitText(text: string, fs: number, maxW: number): string {
     return lo > 0 ? chars.slice(0, lo).join("") + "…" : "…";
 }
 
+/**
+ * v0.2.0 §10.8: dashed line geometry from a relation midpoint to the association class box.
+ * Starts at the midpoint, or at the box edge (+2px) when the midpoint lies inside the box;
+ * ends at the point on the box boundary nearest to the start.
+ */
+export function assocDashGeometry(mid: Point, box: Box): AssocEdgeGeometry {
+    let sx = mid.x;
+    let sy = mid.y;
+    const inside = mid.x > box.x && mid.x < box.x + box.w && mid.y > box.y && mid.y < box.y + box.h;
+    if (inside) {
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
+        const u = unitVec({ x: cx, y: cy }, { x: mid.x, y: mid.y });
+        sx = cx + u.x * (box.w / 2 + 2);
+        sy = cy + u.y * (box.h / 2 + 2);
+    }
+    const ex = Math.min(Math.max(sx, box.x), box.x + box.w);
+    const ey = Math.min(Math.max(sy, box.y), box.y + box.h);
+    return { ax: mid.x, ay: mid.y, sx, sy, ex, ey };
+}
+
 /** Computes the deterministic class diagram layout for a model (world frame + page normalization, spec v1.2 §5.1). */
 export function computeClassLayout(model: Model, lang: ExportLang = "zh", options: ClassLayoutOptions = {}): ClassLayout {
     const labels = umlLabels(lang);
@@ -633,6 +694,30 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     const committedClassifiers = model.layout?.classifiers ?? {};
     const transientNodes = options.nodeOverrides ?? {};
     const frozen = options.frozen;
+
+    // v0.2.0 §10.8: association-class anchoring. A node referenced as some relation's association
+    // class that is unassigned (effective) and has no position override leaves the unassigned
+    // auto column and is anchored below that relation's polyline midpoint (two-step, see below).
+    const attachedIds = new Set<string>();
+    for (const relation of model.relations) {
+        const aid = relation.associationClassId;
+        if (aid !== undefined && aid !== null && aid !== "" && model.classifiers.some((c) => c.id === aid)) {
+            attachedIds.add(aid);
+        }
+    }
+    const anchoredIds = new Set<string>();
+    for (const classifier of model.classifiers) {
+        if (!attachedIds.has(classifier.id)) {
+            continue;
+        }
+        if (effectivePackageId(classifier) !== null) {
+            continue;
+        }
+        if (classifierOverride(classifier.id) !== undefined) {
+            continue;
+        }
+        anchoredIds.add(classifier.id);
+    }
 
     /** Transient drag override for a node wins over its committed override (spec v1.3 §5.7). */
     function classifierOverride(id: string): { x: number; y: number } | undefined {
@@ -816,8 +901,9 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     const rootManual = rootPkgs.filter((pkg) => isManual(pkg.id));
     const rootAuto = rootPkgs.filter((pkg) => !isManual(pkg.id));
     const unpackagedAll = classifiersOf(null);
-    // Manual unassigned nodes leave the auto column and are placed at world coordinates (v1.3 §5.7).
-    const unpackaged = unpackagedAll.filter((c) => classifierOverride(c.id) === undefined);
+    // Manual unassigned nodes leave the auto column and are placed at world coordinates (v1.3 §5.7);
+    // v0.2.0 §10.8: anchored association classes also stay out of the auto column.
+    const unpackaged = unpackagedAll.filter((c) => classifierOverride(c.id) === undefined && !anchoredIds.has(c.id));
     const unpackagedManual = unpackagedAll.filter((c) => classifierOverride(c.id) !== undefined);
     const blocks: PackItem[] = [];
     const frozenBoxes = frozen?.boxes;
@@ -940,14 +1026,97 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
 
     // Edge geometry: straight unless blocked; blocked edges route orthogonally.
     const edges: Record<string, EdgeGeometry> = {};
-    const allRects: (Box & { id: string })[] = model.classifiers
-        .filter((classifier) => boxes[classifier.id] !== undefined)
-        .map((classifier) => ({ id: classifier.id, ...boxes[classifier.id] }));
     let laneIdx = 0;
-    for (const relation of model.relations) {
+    const computeEdge = (relation: ClassRelation): boolean => {
+        const allRects: (Box & { id: string })[] = model.classifiers
+            .filter((classifier) => boxes[classifier.id] !== undefined)
+            .map((classifier) => ({ id: classifier.id, ...boxes[classifier.id] }));
         const geometry = computeEdgeGeometry(relation, boxes, allRects, () => laneIdx++);
         if (geometry) {
             edges[relation.id] = geometry;
+            return true;
+        }
+        return false;
+    };
+    // Step ① (§10.8): route every relation whose endpoints are already positioned. Anchored nodes
+    // have no box yet, so an anchored association class is never an obstacle for its own relation.
+    for (const relation of model.relations) {
+        computeEdge(relation);
+    }
+    // Step ②: anchor association classes below their relation's polyline midpoint. Chained
+    // anchoring (endpoints that are anchored themselves) converges in rounds, at most 8.
+    const anchoredClassifiers = model.classifiers.filter((classifier) => anchoredIds.has(classifier.id));
+    let anchorProgress = true;
+    let anchorRounds = 0;
+    while (anchorProgress && anchorRounds++ < 8) {
+        anchorProgress = false;
+        for (const relation of model.relations) {
+            const aid = relation.associationClassId;
+            if (aid === undefined || aid === null || !anchoredIds.has(aid) || boxes[aid] !== undefined) {
+                continue;
+            }
+            const geo = edges[relation.id];
+            if (!geo) {
+                continue;
+            }
+            const metrics = mmap.get(aid);
+            if (!metrics) {
+                continue;
+            }
+            const mid = polylineMidpoint(geo.points);
+            const anchorX = Math.round(mid.x - metrics.w / 2);
+            let anchorY = Math.round(mid.y + 36);
+            const conflicts = (b: Box): boolean =>
+                anchorX < b.x + b.w + 8 && anchorX + metrics.w + 8 > b.x && anchorY < b.y + b.h + 8 && anchorY + metrics.h + 8 > b.y;
+            const hits = (): boolean => {
+                for (const id of Object.keys(boxes)) {
+                    if (id !== aid && conflicts(boxes[id])) {
+                        return true;
+                    }
+                }
+                for (const id of Object.keys(pkgBoxes)) {
+                    if (conflicts(pkgBoxes[id])) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            let guard = 0;
+            while (hits() && guard++ < 300) {
+                anchorY += 8;
+            }
+            boxes[aid] = { x: anchorX, y: anchorY, w: metrics.w, h: metrics.h };
+            anchorProgress = true;
+        }
+        // Step ③: relations that involve the just-anchored nodes are routed after anchoring.
+        for (const relation of model.relations) {
+            if (edges[relation.id] === undefined && computeEdge(relation)) {
+                anchorProgress = true;
+            }
+        }
+    }
+    // Fallback for association classes that still cannot be anchored (anchoring cycle):
+    // place them to the right of the current content, at the page margin.
+    for (const classifier of anchoredClassifiers) {
+        if (boxes[classifier.id] !== undefined) {
+            continue;
+        }
+        const metrics = mmap.get(classifier.id);
+        if (!metrics) {
+            continue;
+        }
+        let right: number = CLASS_GEOM.MARGIN;
+        for (const box of Object.values(boxes)) {
+            right = Math.max(right, box.x + box.w + 26);
+        }
+        for (const box of Object.values(pkgBoxes)) {
+            right = Math.max(right, box.x + box.w + 26);
+        }
+        boxes[classifier.id] = { x: Math.round(right), y: CLASS_GEOM.MARGIN, w: metrics.w, h: metrics.h };
+        for (const relation of model.relations) {
+            if (edges[relation.id] === undefined) {
+                computeEdge(relation);
+            }
         }
     }
 
@@ -975,6 +1144,21 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         multBoxes[relation.id] = mult;
     }
 
+    // Association-class dashed lines (v0.2.0 §10.8): relation midpoint → nearest association class box edge.
+    const assocEdges: Record<string, AssocEdgeGeometry> = {};
+    for (const relation of model.relations) {
+        const aid = relation.associationClassId;
+        if (aid === undefined || aid === null || aid === "") {
+            continue;
+        }
+        const box = boxes[aid];
+        const geo = edges[relation.id];
+        if (!box || !geo) {
+            continue;
+        }
+        assocEdges[relation.id] = assocDashGeometry(polylineMidpoint(geo.points), box);
+    }
+
     // World bounding box: every placed box plus all annotation boxes (labels / multiplicities).
     let minX: number = CLASS_GEOM.MARGIN;
     let minY: number = CLASS_GEOM.MARGIN;
@@ -996,6 +1180,12 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         include(mult.from);
         include(mult.to);
     });
+    for (const assoc of Object.values(assocEdges)) {
+        minX = Math.min(minX, assoc.sx, assoc.ex);
+        minY = Math.min(minY, assoc.sy, assoc.ey);
+        maxX = Math.max(maxX, assoc.sx, assoc.ex);
+        maxY = Math.max(maxY, assoc.sy, assoc.ey);
+    }
 
     // World → page normalization (spec v1.2 §5.1): shift right / down only when content crosses the
     // 28px top-left margin; a frozen drag frame keeps the drag-start shift and never shrinks the page.
@@ -1045,6 +1235,14 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
                 mult.to = shiftBox(mult.to);
             }
         }
+        for (const assoc of Object.values(assocEdges)) {
+            assoc.ax = noNegZero(assoc.ax + dx);
+            assoc.ay = noNegZero(assoc.ay + dy);
+            assoc.sx = noNegZero(assoc.sx + dx);
+            assoc.sy = noNegZero(assoc.sy + dy);
+            assoc.ex = noNegZero(assoc.ex + dx);
+            assoc.ey = noNegZero(assoc.ey + dy);
+        }
     }
     const pkgNatural: Record<string, { w: number; h: number }> = {};
     for (const [id, measured] of pkgCache) {
@@ -1060,6 +1258,7 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         edges,
         labelBoxes,
         multBoxes,
+        assocEdges,
         pkgNatural,
         shift: { x: dx, y: dy }
     };

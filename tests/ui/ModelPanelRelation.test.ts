@@ -24,8 +24,8 @@ describe("RelationForm", () => {
         expect(byTestId(container, "form-title").textContent).toBe("订单 Order ──▷ 支付渠道 PaymentChannel");
         expect(container.querySelector(".uml-fkind")?.textContent).toContain("依赖");
         const kindSelect = container.querySelector('select[data-bind-change="edge.kind"]') as HTMLSelectElement;
-        // class → interface: realization / association / dependency
-        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["REALIZATION", "ASSOCIATION", "DEPENDENCY"]);
+        // class → interface: realization / association / directed association / dependency
+        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
         expect(kindSelect.value).toBe("DEPENDENCY");
         expect(byTestId(container, "rel-desc").textContent).toBe("使用方 → 被依赖方：虚线，开放箭头。类/接口之间均可。");
         const fromSelect = container.querySelector('select[data-bind-change="edge.from"]') as HTMLSelectElement;
@@ -41,8 +41,8 @@ describe("RelationForm", () => {
         const { container, store } = await mountPanel({ model: sample() });
         await openRelation(container, "e-item-product");
         const kindSelect = () => container.querySelector('select[data-bind-change="edge.kind"]') as HTMLSelectElement;
-        // class → class allows 5 kinds.
-        expect(Array.from(kindSelect().options).map((o) => o.value)).toEqual(["INHERITANCE", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
+        // class → class allows 6 kinds (v0.2.0 adds DIRECTED_ASSOCIATION).
+        expect(Array.from(kindSelect().options).map((o) => o.value)).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
         await fireEvent.change(kindSelect(), { target: { value: "DEPENDENCY" } });
         expect(getRelation(container, store, "e-item-product")?.kind).toBe("DEPENDENCY");
         expect(byTestId(container, "rel-desc").textContent).toContain("虚线");
@@ -73,8 +73,8 @@ describe("RelationForm", () => {
         expect(getRelation(container, store, "e-order-items")).toMatchObject({ kind: "ASSOCIATION", toId: "n-channel" });
         const kindSelect = container.querySelector('select[data-bind-change="edge.kind"]') as HTMLSelectElement;
         expect(kindSelect.value).toBe("ASSOCIATION");
-        // Now class → interface: only realization / association / dependency are listed.
-        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["REALIZATION", "ASSOCIATION", "DEPENDENCY"]);
+        // Now class → interface: realization / association / directed association / dependency are listed.
+        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
     });
 
     it("rejects changing kind to a duplicate combination and restores the select", async () => {
@@ -127,7 +127,7 @@ describe("RelationForm", () => {
         const kindSelect = container.querySelector('[data-role="newrel-kind"]') as HTMLSelectElement;
         const targetSelect = container.querySelector('[data-role="newrel-target"]') as HTMLSelectElement;
         expect(kindSelect.value).toBe("ASSOCIATION");
-        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["INHERITANCE", "REALIZATION", "ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
+        expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["INHERITANCE", "REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
         // No target → toast, no relation.
         await fireEvent.click(container.querySelector('[data-act="add-rel-confirm"]') as HTMLElement);
         expect(byTestId(container, "toast").textContent).toBe("请选择目标节点");

@@ -237,3 +237,34 @@ export function rightLaneModel(): Model {
         ]
     };
 }
+
+/**
+ * Eighth golden fixture (v0.2.0 §10.5 / §10.8): a directed association (7th relation kind —
+ * solid line + open arrow at the target end) carrying label and multiplicities, with an
+ * association class anchored below the relation midpoint. Locks the DIRECTED_ASSOCIATION
+ * export style, the free-endpoint `rel-assoc-{edgeId}` dashed edge (order + points) and the
+ * page size including the anchored node.
+ */
+export function directedAssociationModel(): Model {
+    return {
+        name: "有向关联与关联类",
+        packages: [],
+        classifiers: [
+            classifier("n-customer", "class", null, "客户 Customer", ["- id: UUID"], ["+ placeOrder(): Order"]),
+            classifier("n-order", "class", null, "订单 Order", ["- customerId: UUID"], []),
+            classifier("n-order-line", "class", null, "订单行 OrderLine", ["- quantity: int"], ["+ subtotal(): Money"])
+        ],
+        relations: [
+            {
+                id: "e-customer-order",
+                kind: "DIRECTED_ASSOCIATION",
+                fromId: "n-customer",
+                toId: "n-order",
+                label: "下单",
+                fromMultiplicity: "1",
+                toMultiplicity: "0..*",
+                associationClassId: "n-order-line"
+            }
+        ]
+    };
+}

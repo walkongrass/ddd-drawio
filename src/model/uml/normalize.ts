@@ -142,6 +142,9 @@ function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRela
     }
     const relations: ClassRelation[] = [];
     const seen = new Set<string>();
+    // v0.2.0 §10.8: a node may be the association class of at most one relation — the first
+    // relation in `relations[]` order keeps it, later duplicate references are cleared.
+    const usedAssoc = new Set<string>();
     for (const item of raw) {
         if (!isObject(item)) {
             continue;
@@ -158,7 +161,7 @@ function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRela
         }
         const rawKind = asString(item.kind).toUpperCase();
         seen.add(id);
-        relations.push({
+        const relation: ClassRelation = {
             id,
             kind: isRelationKind(rawKind) ? rawKind : DEFAULT_RELATION_KIND,
             fromId,
@@ -166,7 +169,21 @@ function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRela
             label: asString(item.label),
             fromMultiplicity: asString(item.fromMultiplicity),
             toMultiplicity: asString(item.toMultiplicity)
-        });
+        };
+        // Association class reference: must point to an existing third node (not an endpoint)
+        // and not be referenced by an earlier relation; otherwise silently omitted.
+        const associationClassId = asString(item.associationClassId);
+        if (
+            associationClassId !== "" &&
+            classifierIds.has(associationClassId) &&
+            associationClassId !== fromId &&
+            associationClassId !== toId &&
+            !usedAssoc.has(associationClassId)
+        ) {
+            relation.associationClassId = associationClassId;
+            usedAssoc.add(associationClassId);
+        }
+        relations.push(relation);
     }
     return relations;
 }
