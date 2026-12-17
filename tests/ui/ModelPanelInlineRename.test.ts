@@ -233,7 +233,7 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
         expect(xml).not.toContain('value="商品 Product"');
 
         // Persisted through the store (debounced save) and selection stays on the renamed node.
-        await waitFor(() => expect((plugin.files["model.json"] as { model: Model }).model.classifiers.find((c) => c.id === "n-product")!.name).toBe(nextName));
+        await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { model: Model }).model.classifiers.find((c) => c.id === "n-product")!.name).toBe(nextName));
         expect(plugin.saveCalls).toBe(1);
     });
 
@@ -255,7 +255,7 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
         expect(JSON.stringify(store.getState().file.model)).toBe(before);
         await wait(30);
         expect(plugin.saveCalls).toBe(0);
-        const stored = plugin.files["model.json"] as { rev: number; model: Model };
+        const stored = plugin.files["projects/prj-legacy.json"] as { rev: number; model: Model };
         expect(stored.rev).toBe(1);
         expect(stored.model.classifiers.find((c) => c.id === "n-product")!.name).toBe("商品 Product");
     });

@@ -1,17 +1,22 @@
 /**
  * UML class diagram schema (product spec v1.0 §1, technical baseline #13
- * schema v2). One workspace holds one Model. Packages, classifiers and
- * relations live in flat top-level arrays; ownership is expressed only by
- * `parentId` / `packageId` / `fromId` / `toId`. Array order is display and
- * layout order — there is no `order` field.
+ * schema v2; storage envelope v4 since 0.2.0 §10.4 / #40). Each project holds
+ * one Model; packages, classifiers and relations live in flat top-level
+ * arrays; ownership is expressed only by `parentId` / `packageId` / `fromId` /
+ * `toId`. Array order is display and layout order — there is no `order` field.
  */
 
-export const UML_SCHEMA_VERSION = 3 as const;
+export const UML_SCHEMA_VERSION = 4 as const;
 
 // ---- Storage wrapper (metadata, not product fields, not shown in forms) ----
 
+/**
+ * One project file `projects/<id>.json` (0.2.0 §10.4 / #40). Schema v4 only
+ * changes the storage envelope: the `Model` structure is unchanged, and v2 /
+ * v3 files are read and upgraded in memory.
+ */
 export interface ModelFile {
-    schemaVersion: 3;
+    schemaVersion: 4;
     rev: number;
     updatedAt: string;
     model: Model;

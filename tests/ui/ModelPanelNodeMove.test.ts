@@ -202,7 +202,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
 
         // Persisted to the store file and survives a fresh panel (reload). In the committed layout the
         // auto sibling re-centers inside the natural frame widened by the manual node (152 wide → x = 44 + 74).
-        await waitFor(() => expect((plugin.files["model.json"] as { model: Model }).model.layout).toEqual({ classifiers: { "n-order": { x: 16, y: 126 } } }));
+        await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { model: Model }).model.layout).toEqual({ classifiers: { "n-order": { x: 16, y: 126 } } }));
         const reloaded = await mountPanel({ model: store.getState().file.model });
         expect(nodePos(reloaded.container, "n-order")).toEqual({ x: 44, y: 154 });
         expect(nodePos(reloaded.container, "n-order-item")).toEqual({ x: 118, y: 62 });

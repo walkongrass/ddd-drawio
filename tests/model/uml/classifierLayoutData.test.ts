@@ -99,7 +99,7 @@ describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
         m.layout = { classifiers: { c1: { x: 5, y: 6 } } };
         const migrated = parseModelFile({ schemaVersion: 2, rev: 3, updatedAt: "", model: m });
         expect(migrated.status).toBe("loaded");
-        expect(migrated.file.schemaVersion).toBe(3);
+        expect(migrated.file.schemaVersion).toBe(4);
         expect(migrated.file.model.layout).toEqual({ classifiers: { c1: { x: 5, y: 6 } } });
     });
 
@@ -108,7 +108,7 @@ describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
         m.layout = { packages: { p1: { x: 10, y: 20, w: 300, h: 200 } } };
         const parsed = parseModelFile({ schemaVersion: 3, rev: 7, updatedAt: "", model: m });
         expect(parsed.status).toBe("loaded");
-        expect(parsed.file.schemaVersion).toBe(3);
+        expect(parsed.file.schemaVersion).toBe(4);
         expect(parsed.file.model.layout).toEqual({ packages: { p1: { x: 10, y: 20, w: 300, h: 200 } } });
         expect("classifiers" in parsed.file.model.layout!).toBe(false);
     });

@@ -283,7 +283,7 @@ describe("inline member entry flow (AC-99, AC-100)", () => {
         // Class cell height follows the content: 30 + 5×18 + 18 = 138.
         expect(xml).toMatch(/<mxCell id="node-n-product" [^>]*vertex="1" parent="pkg-pkg-product">\s*<mxGeometry x="16" y="34" width="\d+" height="138" as="geometry" \/>/);
 
-        await waitFor(() => expect((plugin.files["model.json"] as { model: Model }).model.classifiers.find((c) => c.id === "n-product")!.attributes).toHaveLength(5));
+        await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { model: Model }).model.classifiers.find((c) => c.id === "n-product")!.attributes).toHaveLength(5));
         expect(plugin.saveCalls).toBe(1);
     });
 

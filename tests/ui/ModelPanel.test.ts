@@ -32,8 +32,9 @@ describe("ModelPanel — empty state and sample model", () => {
         expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
         expect(queryByTestId(container, "empty-state")).toBeNull();
         expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
-        expect(store.getState().file.model.name).toBe("电商订单系统");
-        expect((container.querySelector("#uml-model-name") as HTMLInputElement).value).toBe("电商订单系统");
+        // v0.2.0 §10.4 作用域: loading the sample replaces only the project's content — the project name is kept ("" here).
+        expect(store.getState().file.model.name).toBe("");
+        expect((container.querySelector("#uml-model-name") as HTMLInputElement).value).toBe("");
 
         const diagram = container.querySelector(".uml-diagram") as SVGElement;
         expect(diagram).not.toBeNull();
@@ -66,13 +67,15 @@ describe("ModelPanel — empty state and sample model", () => {
     });
 
     it("clears the model after confirmation", async () => {
-        const { container } = await mountPanel({ model: sample() });
+        const { container, store } = await mountPanel({ model: sample() });
         await fireEvent.click(container.querySelector('[data-act="clear-model"]') as HTMLElement);
         expect(byTestId(container, "confirm-dialog").textContent).toContain("清空模型");
         await fireEvent.click(byTestId(container, "confirm-ok"));
         expect(byTestId(container, "toast").textContent).toBe("已清空模型");
         expect(queryByTestId(container, "empty-state")).not.toBeNull();
         expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
+        // Clearing keeps the project name (spec v1.4 §10.4 作用域).
+        expect(store.getState().file.model.name).toBe("电商订单系统");
     });
 });
 
@@ -230,7 +233,8 @@ describe("ModelPanel — model name and save status", () => {
         const { container, plugin, store } = await mountPanel({ model: sample() });
         await fireEvent.input(container.querySelector("#uml-model-name") as HTMLInputElement, { target: { value: "改名" } });
         await flushSave();
-        expect((plugin.files["model.json"] as { model: { name: string } }).model.name).toBe("改名");
+        expect((plugin.files["projects/prj-legacy.json"] as { model: { name: string } }).model.name).toBe("改名");
+        expect((plugin.files["index.json"] as { projects: { name: string }[] }).projects[0].name).toBe("改名");
         expect(byTestId(container, "save-status").getAttribute("data-state")).toBe("saved");
         expect(byTestId(container, "save-status").textContent).toContain("已保存");
         expect(store.getState().dirty).toBe(false);

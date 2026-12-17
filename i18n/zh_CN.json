@@ -308,5 +308,9 @@
   "exportNounInterface": "个接口|个接口",
   "exportNounAttribute": "条属性|条属性",
   "exportNounMethod": "条方法|条方法",
-  "exportNounRelation": "条关系|条关系"
+  "exportNounRelation": "条关系|条关系",
+  "newProjectName": "未命名工程",
+  "copyProjectSuffix": " 副本",
+  "projectDeleteLast": "至少保留一个工程",
+  "projectNotFound": "工程不存在"
 }

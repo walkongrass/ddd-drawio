@@ -22,10 +22,10 @@ function layoutModel(): ReturnType<typeof model> {
 }
 
 describe("schema v3 — layout normalization", () => {
-    it("targets schemaVersion 3", () => {
-        expect(UML_SCHEMA_VERSION).toBe(3);
-        expect(SCHEMA_VERSION).toBe(3);
-        expect(createEmptyModelFile().schemaVersion).toBe(3);
+    it("targets schemaVersion 4 (multi-project storage envelope, #40)", () => {
+        expect(UML_SCHEMA_VERSION).toBe(4);
+        expect(SCHEMA_VERSION).toBe(4);
+        expect(createEmptyModelFile().schemaVersion).toBe(4);
     });
 
     it("keeps valid package overrides and omits layout when empty or absent", () => {
@@ -125,7 +125,7 @@ describe("schema v3 — storage migration", () => {
         const plainV2 = { schemaVersion: 2, rev: 4, updatedAt: "2026-12-16T08:00:00.000Z", model: validModel() };
         const result = parseModelFile(plainV2);
         expect(result.status).toBe("loaded");
-        expect(result.file.schemaVersion).toBe(3);
+        expect(result.file.schemaVersion).toBe(4);
         expect(result.file.rev).toBe(4);
         expect(result.file.model.layout).toBeUndefined();
 
@@ -133,17 +133,17 @@ describe("schema v3 — storage migration", () => {
         const withLayout = { schemaVersion: 2, rev: 2, updatedAt: "", model: m };
         const migrated = parseModelFile(withLayout);
         expect(migrated.status).toBe("loaded");
-        expect(migrated.file.schemaVersion).toBe(3);
+        expect(migrated.file.schemaVersion).toBe(4);
         expect(migrated.file.model.layout).toEqual(m.layout);
     });
 
-    it("writes v3 on the next save and never adds layout when there is none", () => {
+    it("writes v4 on the next save and never adds layout when there is none", () => {
         const next = nextModelFile(createEmptyModelFile(), validModel(), new Date("2026-12-16T08:30:00.000Z"));
-        expect(next.schemaVersion).toBe(3);
+        expect(next.schemaVersion).toBe(4);
         expect(next.model.layout).toBeUndefined();
     });
 
-    it("modelStore loads a v2 wrapper and saves back as v3", async () => {
+    it("modelStore migrates a legacy v2 model.json to prj-legacy and saves back as v4", async () => {
         const files: Record<string, unknown> = {
             "model.json": { schemaVersion: 2, rev: 1, updatedAt: "2026-12-16T08:00:00.000Z", model: validModel() }
         };
@@ -160,11 +160,19 @@ describe("schema v3 — storage migration", () => {
         };
         const store = createModelStore(plugin, { debounceMs: 5, now: () => new Date("2026-12-16T08:00:00.000Z") });
         await store.load();
-        expect(store.getState().file.schemaVersion).toBe(3);
+        expect(store.getState().file.schemaVersion).toBe(4);
+        expect(store.getState().activeProjectId).toBe("prj-legacy");
+        // Migration wrote the project file + index; the legacy model.json is kept untouched.
+        expect((files["projects/prj-legacy.json"] as { schemaVersion: number }).schemaVersion).toBe(4);
+        expect(files["model.json"]).toMatchObject({ schemaVersion: 2, rev: 1 });
         store.update((m) => {
             m.name = "改名";
         });
         await new Promise((resolve) => setTimeout(resolve, 30));
-        expect((files["model.json"] as { schemaVersion: number }).schemaVersion).toBe(3);
+        const saved = files["projects/prj-legacy.json"] as { schemaVersion: number; rev: number; model: { name: string } };
+        expect(saved.schemaVersion).toBe(4);
+        expect(saved.rev).toBe(2);
+        expect(saved.model.name).toBe("改名");
+        expect((files["model.json"] as { model: { name: string } }).model.name).toBe("电商订单系统");
     });
 });

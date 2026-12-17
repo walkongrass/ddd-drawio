@@ -19,6 +19,10 @@ export function useEn(): void {
 }
 
 export const FIXED_NOW = new Date("2026-12-16T08:30:00.000Z");
+/** Storage paths of the seeded single-project workspace (0.2.0 layout, #40). */
+export const LEGACY_PROJECT_ID = "prj-legacy";
+export const LEGACY_PROJECT_FILE = `projects/${LEGACY_PROJECT_ID}.json`;
+export const INDEX_FILE = "index.json";
 
 export interface FakePlugin extends PluginLike {
     files: Record<string, unknown>;
@@ -44,6 +48,14 @@ export function fakePlugin(initial: Record<string, unknown> = {}): FakePlugin {
             plugin.files[name] = structuredClone(content);
             plugin.data[name] = structuredClone(content);
             return { code: 0, msg: "", data: null };
+        },
+        async removeData(name: string): Promise<unknown> {
+            if (!(name in plugin.files)) {
+                return { code: 404, msg: "not found", data: null };
+            }
+            delete plugin.files[name];
+            delete plugin.data[name];
+            return { code: 0, msg: "", data: null };
         }
     };
     return plugin;
@@ -66,10 +78,18 @@ export async function mountPanel(options: MountOptions = {}) {
     }
     const plugin = options.plugin ?? fakePlugin();
     if (options.model) {
-        plugin.files["model.json"] = {
-            schemaVersion: 3,
+        // Seed a v4 single-project workspace: index.json + projects/prj-legacy.json.
+        const createdAt = "2026-12-16T08:00:00.000Z";
+        plugin.files[INDEX_FILE] = {
+            schemaVersion: 4,
             rev: 1,
-            updatedAt: "2026-12-16T08:00:00.000Z",
+            activeProjectId: LEGACY_PROJECT_ID,
+            projects: [{ id: LEGACY_PROJECT_ID, name: options.model.name ?? "", createdAt }]
+        };
+        plugin.files[LEGACY_PROJECT_FILE] = {
+            schemaVersion: 4,
+            rev: 1,
+            updatedAt: createdAt,
             model: structuredClone(options.model)
         };
     }

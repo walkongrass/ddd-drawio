@@ -308,5 +308,9 @@
   "exportNounInterface": "interface|interfaces",
   "exportNounAttribute": "attribute|attributes",
   "exportNounMethod": "method|methods",
-  "exportNounRelation": "relation|relations"
+  "exportNounRelation": "relation|relations",
+  "newProjectName": "Untitled",
+  "copyProjectSuffix": " Copy",
+  "projectDeleteLast": "Keep at least one project",
+  "projectNotFound": "Project not found"
 }

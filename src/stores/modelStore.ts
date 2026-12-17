@@ -1,19 +1,35 @@
 import { writable, type Readable } from "svelte/store";
-import type { Model, ModelFile } from "@/model/uml/types";
+import { t } from "@/i18n";
+import { createId } from "@/model/uml/ids";
 import {
+    PROJECT_NAME_MAX,
+    suggestCopyProjectName,
+    suggestNewProjectName,
+    truncateProjectName
+} from "@/model/uml/projectNaming";
+import { createEmptyModel, type Model, type ModelFile } from "@/model/uml/types";
+import {
+    SCHEMA_VERSION,
     createEmptyModelFile,
-    loadModelFile,
+    loadProjectFile,
+    loadWorkspace,
     nextModelFile,
-    saveModelFile,
-    type LoadResult,
+    removeProjectFile,
+    saveProjectFile,
+    updateIndexFile,
     type PluginLike,
-    type TimeoutOptions
+    type ProjectLoadResult,
+    type ProjectSummary,
+    type TimeoutOptions,
+    type WorkspaceIndexFile,
+    type WorkspaceLoadResult
 } from "@/model/uml/storage";
 
-/** Autosave debounce: edits settle for 600ms before writing model.json. */
+/** Autosave debounce: edits settle for 600ms before writing the active project file. */
 export const SAVE_DEBOUNCE_MS = 600;
 
 export interface ModelState {
+    /** The active project's file (schema v4). */
     file: ModelFile;
     loaded: boolean;
     dirty: boolean;
@@ -24,10 +40,16 @@ export interface ModelState {
     error: string;
     /** Warning from loading (e.g. a corrupted file was reset to empty). */
     loadWarning: string;
-    /** One-time non-blocking notice from loading (legacy DDD model backed up). */
+    /** One-time non-blocking notice from loading (legacy migrated, DDD model backed up). */
     notice: string;
     /** Set when a save detected a newer rev on disk (last-write-wins applied). */
     conflict: string;
+    /** Workspace project list in display order (new projects are appended). */
+    projects: ProjectSummary[];
+    /** Id of the active project (always present in `projects` once loaded). */
+    activeProjectId: string;
+    /** True while switching / creating / copying / deleting a project (switcher disabled). */
+    switching: boolean;
 }
 
 export interface ModelStoreOptions extends TimeoutOptions {
@@ -35,17 +57,55 @@ export interface ModelStoreOptions extends TimeoutOptions {
     now?: () => Date;
 }
 
+export interface ProjectOpResult {
+    ok: boolean;
+    /** Project id the operation created or targeted (when applicable). */
+    id?: string;
+    error?: string;
+}
+
+/**
+ * Shared workspace + active-project state with debounced autosave (0.2.0 §10.4 / #40 §4).
+ *
+ * - Every edit schedules a save 600ms later; flush() writes immediately
+ *   (window blur / tab switch / unload call it).
+ * - All persistence operations (load, saves, create / copy / switch / rename /
+ *   delete) run one at a time on a single queue.
+ * - Each project file has its own rev: before writing, the on-disk rev of the
+ *   active project is read and a newer rev means another window saved in
+ *   between (last-write-wins, surfaced through state.conflict).
+ * - The workspace index is always updated read-modify-write, so entries added
+ *   or renamed by another window are preserved.
+ * - Switching / creating / copying a project first flushes the active project;
+ *   a failed save blocks the operation and keeps the existing retry error.
+ * - After a successful switch (or create / copy / delete of the active project)
+ *   the UI should reset pure view state: clear selection, zoom back to 100%
+ *   and scroll the canvas back to the top-left (driven by F6; the store only
+ *   swaps `activeProjectId` / `file`).
+ */
 export interface ModelStore {
     subscribe: Readable<ModelState>["subscribe"];
     getState(): ModelState;
-    /** Loads model.json; never throws (failures land in state.error). */
-    load(): Promise<LoadResult | null>;
-    /** Clones the model, applies the mutator, marks dirty and schedules a save. */
+    /** Loads the workspace (index / backup / legacy migration); never throws (failures land in state.error). */
+    load(): Promise<WorkspaceLoadResult | null>;
+    /** Clones the active model, applies the mutator, marks dirty and schedules a save. */
     update(mutator: (draft: Model) => void): void;
-    /** Replaces the whole model (e.g. load sample) and schedules a save. */
+    /** Replaces the active project's model content (load sample / clear; the project name is kept) and schedules a save. */
     replaceModel(model: Model): void;
-    /** Cancels the pending debounce timer and writes now (serialized). */
+    /** Cancels the pending debounce timer and writes the active project now (serialized). */
     flush(): Promise<boolean>;
+    /** Creates an empty project (default name + numbering), appends it and switches to it. */
+    createProject(): Promise<ProjectOpResult>;
+    /** Copies a project (model + manual layout, new id), appends it and switches to it. */
+    copyProject(sourceId: string): Promise<ProjectOpResult>;
+    /** Alias of copyProject (technical plan #40 naming). */
+    duplicateProject(sourceId: string): Promise<ProjectOpResult>;
+    /** Flushes the active project, then loads and activates `id`. A failed flush blocks the switch. */
+    switchProject(id: string): Promise<ProjectOpResult>;
+    /** Renames a project (≤ 60 code points; may be empty or duplicated). Active: saved immediately. */
+    renameProject(id: string, name: string): Promise<ProjectOpResult>;
+    /** Deletes a project (the last one cannot be deleted). Deleting the active one activates its neighbour. */
+    deleteProject(id: string): Promise<ProjectOpResult>;
     /** Clears pending timers (call flush() first when unloading). */
     dispose(): void;
 }
@@ -60,7 +120,10 @@ function initialState(): ModelState {
         error: "",
         loadWarning: "",
         notice: "",
-        conflict: ""
+        conflict: "",
+        projects: [],
+        activeProjectId: "",
+        switching: false
     };
 }
 
@@ -72,15 +135,6 @@ function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Shared model state with debounced autosave (spec §2.6):
- * - every edit schedules a save 600ms later; flush() writes immediately
- *   (window blur / tab switch / unload call it);
- * - saves are serialized and never overlap;
- * - before writing, the on-disk rev is read: a newer rev on disk means another
- *   window saved in between (last-write-wins, surfaced through state.conflict);
- * - failed writes keep the model dirty and expose the error for the UI.
- */
 export function createModelStore(plugin: PluginLike, options: ModelStoreOptions = {}): ModelStore {
     const debounceMs = options.debounceMs ?? SAVE_DEBOUNCE_MS;
     const timeoutOptions: TimeoutOptions = options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs };
@@ -90,7 +144,11 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
     let state = initialState();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let revision = 0;
-    let saveChain: Promise<boolean> = Promise.resolve(true);
+    let queue: Promise<unknown> = Promise.resolve();
+    /** True when index.json is known to be valid on disk, or has just been written by this store. */
+    let indexPersisted = false;
+    /** True after a failed load: an untouched workspace must not be persisted by a stray flush. */
+    let loadFailed = false;
 
     const publish = (next: ModelState): void => {
         state = next;
@@ -108,33 +166,71 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
         cancelTimer();
         timer = setTimeout(() => {
             timer = null;
-            void enqueueSave();
+            void enqueue(saveActive);
         }, debounceMs);
     };
 
-    const enqueueSave = (): Promise<boolean> => {
-        const next = saveChain.then(saveOnce, saveOnce);
-        saveChain = next;
+    /** Runs persistence operations strictly one after another; a failed op never breaks the queue. */
+    const enqueue = <T>(op: () => Promise<T>): Promise<T> => {
+        const next = queue.then(op, op);
+        queue = next.then(
+            () => undefined,
+            () => undefined
+        );
         return next;
     };
 
-    const saveOnce = async (): Promise<boolean> => {
-        if (!state.dirty) {
+    /** The in-memory index used as the RMW base when index.json is not on disk yet. */
+    const memoryIndex = (): WorkspaceIndexFile => ({
+        schemaVersion: SCHEMA_VERSION,
+        rev: 0,
+        activeProjectId: state.activeProjectId,
+        projects: state.projects.map((project) => ({ ...project }))
+    });
+
+    const defaultNewProjectName = (): string => t("newProjectName", "未命名工程");
+    const copySuffix = (): string => t("copyProjectSuffix", " 副本");
+    const notFoundError = (): string => t("projectNotFound", "工程不存在");
+
+    /**
+     * Persists the active project (and its index mirror when needed). Runs inside the queue.
+     */
+    const saveActive = async (): Promise<boolean> => {
+        const projectId = state.activeProjectId;
+        if (projectId === "") {
+            return true;
+        }
+        if (loadFailed && !state.dirty) {
+            return true;
+        }
+        const activeSummary = state.projects.find((project) => project.id === projectId);
+        const currentName = state.file.model.name ?? "";
+        const indexInSync = indexPersisted && activeSummary !== undefined && activeSummary.name === currentName;
+        if (!state.dirty && indexInSync) {
             return true;
         }
         const snapshotRevision = revision;
         const snapshotModel = state.file.model;
+        const snapshotName = currentName;
+        const summary: ProjectSummary = activeSummary ?? {
+            id: projectId,
+            name: snapshotName,
+            createdAt: now().toISOString()
+        };
 
         // Conflict check (best effort): a newer rev on disk means another
         // window saved after our last read; last-write-wins with a notice.
         let diskRev: number | null = null;
         try {
-            const disk = await loadModelFile(plugin, timeoutOptions);
+            const disk = await loadProjectFile(plugin, projectId, timeoutOptions);
             if (disk.status === "loaded") {
                 diskRev = disk.file.rev;
             }
         } catch {
             // An unreadable disk must not block saving this window's edits.
+        }
+        if (state.activeProjectId !== projectId) {
+            return true;
         }
         const conflict = diskRev !== null && diskRev > state.file.rev;
         const conflictMessage = conflict ? "conflict" : "";
@@ -142,28 +238,169 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
         const nextFile = nextModelFile(state.file, snapshotModel, now(), diskRev ?? state.file.rev);
         publish({ ...state, saving: true, error: "" });
 
+        // 1. Project file.
         try {
-            await saveModelFile(plugin, nextFile, timeoutOptions);
-            const stillDirty = revision !== snapshotRevision;
-            const latestModel = state.file.model;
-            publish({
-                ...state,
-                file: { ...nextFile, model: latestModel },
-                saving: false,
-                dirty: stillDirty,
-                savedAt: nextFile.updatedAt,
-                error: "",
-                conflict: conflictMessage
-            });
-            if (stillDirty) {
-                schedule();
-            }
-            return true;
+            await saveProjectFile(plugin, projectId, nextFile, timeoutOptions);
         } catch (error) {
             publish({ ...state, saving: false, error: errorMessage(error) });
             return false;
         }
+        if (state.activeProjectId !== projectId) {
+            // Defensive: queue serialization makes this unreachable; never clobber another project's state.
+            publish({ ...state, saving: false });
+            return true;
+        }
+
+        // 2. Index mirror (same chain): entry missing, name changed, or index not persisted yet.
+        const needsIndexSync = !indexPersisted || activeSummary === undefined || activeSummary.name !== snapshotName;
+        if (needsIndexSync) {
+            try {
+                await updateIndexFile(
+                    plugin,
+                    (current) => {
+                        const entry = current.projects.find((candidate) => candidate.id === projectId);
+                        if (entry === undefined) {
+                            current.projects.push({ ...summary, name: snapshotName });
+                        } else if (entry.name !== snapshotName) {
+                            entry.name = snapshotName;
+                        }
+                        if (!indexPersisted) {
+                            current.activeProjectId = projectId;
+                        }
+                        return current;
+                    },
+                    indexPersisted ? timeoutOptions : { ...timeoutOptions, fallback: memoryIndex() }
+                );
+                indexPersisted = true;
+            } catch (error) {
+                // Project file is written (rev is current); keep dirty so retry completes the index sync.
+                publish({
+                    ...state,
+                    file: { ...nextFile, model: state.file.model },
+                    saving: false,
+                    dirty: true,
+                    savedAt: nextFile.updatedAt,
+                    error: errorMessage(error),
+                    conflict: conflictMessage
+                });
+                return false;
+            }
+        }
+
+        const stillDirty = revision !== snapshotRevision;
+        const hasSummary = state.projects.some((project) => project.id === projectId);
+        const nextProjects = hasSummary
+            ? state.projects.map((project) => (project.id === projectId ? { ...project, name: snapshotName } : project))
+            : [...state.projects, { ...summary, name: snapshotName }];
+        publish({
+            ...state,
+            file: { ...nextFile, model: state.file.model },
+            saving: false,
+            dirty: stillDirty,
+            savedAt: nextFile.updatedAt,
+            error: "",
+            conflict: conflictMessage,
+            projects: nextProjects
+        });
+        if (stillDirty) {
+            schedule();
+        }
+        return true;
     };
+
+    /** Writes a newly created / copied project file and adds it to the index (with rollback on failure). */
+    const persistNewProject = async (summary: ProjectSummary, file: ModelFile): Promise<ProjectOpResult> => {
+        try {
+            await saveProjectFile(plugin, summary.id, file, timeoutOptions);
+        } catch (error) {
+            publish({ ...state, switching: false });
+            return { ok: false, error: errorMessage(error) };
+        }
+        try {
+            await updateIndexFile(
+                plugin,
+                (current) => {
+                    current.projects.push({ ...summary });
+                    current.activeProjectId = summary.id;
+                    return current;
+                },
+                indexPersisted ? timeoutOptions : { ...timeoutOptions, fallback: memoryIndex() }
+            );
+            indexPersisted = true;
+        } catch (error) {
+            // Roll back the just-written project file (best effort); state stays unchanged.
+            await removeProjectFile(plugin, summary.id, timeoutOptions).catch(() => false);
+            publish({ ...state, switching: false });
+            return { ok: false, error: errorMessage(error) };
+        }
+        publish({
+            ...state,
+            file,
+            projects: [...state.projects, summary],
+            activeProjectId: summary.id,
+            dirty: false,
+            saving: false,
+            savedAt: summary.createdAt,
+            error: "",
+            loadWarning: "",
+            notice: "",
+            conflict: "",
+            switching: false
+        });
+        return { ok: true, id: summary.id };
+    };
+
+    const copyProject = (sourceId: string): Promise<ProjectOpResult> =>
+        enqueue(async () => {
+            const sourceInList = state.projects.some((project) => project.id === sourceId);
+            if (!sourceInList && sourceId !== state.activeProjectId) {
+                return { ok: false, error: notFoundError() };
+            }
+            cancelTimer();
+            publish({ ...state, switching: true });
+            const saved = await saveActive();
+            if (!saved) {
+                publish({ ...state, switching: false });
+                return { ok: false, error: state.error };
+            }
+            let sourceModel: Model;
+            if (sourceId === state.activeProjectId) {
+                sourceModel = state.file.model;
+            } else {
+                let loaded: ProjectLoadResult;
+                try {
+                    loaded = await loadProjectFile(plugin, sourceId, timeoutOptions);
+                } catch (error) {
+                    publish({ ...state, switching: false });
+                    return { ok: false, error: errorMessage(error) };
+                }
+                if (loaded.status !== "loaded") {
+                    publish({ ...state, switching: false });
+                    return { ok: false, error: loaded.warning ?? notFoundError() };
+                }
+                sourceModel = loaded.file.model;
+            }
+            const name = suggestCopyProjectName(
+                state.projects.map((project) => project.name),
+                sourceModel.name ?? "",
+                defaultNewProjectName(),
+                copySuffix()
+            );
+            const clone = structuredClone(sourceModel);
+            clone.name = name;
+            const id = createId(
+                "prj",
+                state.projects.map((project) => project.id)
+            );
+            const createdAt = now().toISOString();
+            const file: ModelFile = {
+                schemaVersion: SCHEMA_VERSION,
+                rev: 1,
+                updatedAt: createdAt,
+                model: clone
+            };
+            return persistNewProject({ id, name, createdAt }, file);
+        });
 
     return {
         subscribe: store.subscribe,
@@ -172,38 +409,55 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             return state;
         },
 
-        async load(): Promise<LoadResult | null> {
+        async load(): Promise<WorkspaceLoadResult | null> {
             cancelTimer();
-            try {
-                const result = await loadModelFile(plugin, timeoutOptions);
-                publish({
-                    ...state,
-                    file: result.file,
-                    loaded: true,
-                    dirty: false,
-                    saving: false,
-                    savedAt: result.file.updatedAt,
-                    error: "",
-                    loadWarning: result.warning ?? "",
-                    notice: result.notice ?? "",
-                    conflict: ""
-                });
-                return result;
-            } catch (error) {
-                publish({
-                    ...state,
-                    file: createEmptyModelFile(),
-                    loaded: true,
-                    dirty: false,
-                    saving: false,
-                    savedAt: "",
-                    error: errorMessage(error),
-                    loadWarning: "",
-                    notice: "",
-                    conflict: ""
-                });
-                return null;
-            }
+            return enqueue(async () => {
+                try {
+                    const result = await loadWorkspace(plugin, { ...timeoutOptions, now });
+                    indexPersisted = result.indexPersisted;
+                    loadFailed = false;
+                    revision = 0;
+                    const failedPersist = result.persistError !== undefined;
+                    publish({
+                        ...state,
+                        file: result.file,
+                        loaded: true,
+                        dirty: failedPersist,
+                        saving: false,
+                        savedAt: failedPersist ? "" : result.file.updatedAt,
+                        error: result.persistError ?? "",
+                        loadWarning: result.warning ?? "",
+                        notice: result.notice ?? "",
+                        conflict: "",
+                        projects: result.index.projects,
+                        activeProjectId: result.index.activeProjectId,
+                        switching: false
+                    });
+                    return result;
+                } catch (error) {
+                    const id = createId("prj", []);
+                    const createdAt = now().toISOString();
+                    loadFailed = true;
+                    indexPersisted = false;
+                    revision = 0;
+                    publish({
+                        ...state,
+                        file: createEmptyModelFile(),
+                        loaded: true,
+                        dirty: false,
+                        saving: false,
+                        savedAt: "",
+                        error: errorMessage(error),
+                        loadWarning: "",
+                        notice: "",
+                        conflict: "",
+                        projects: [{ id, name: "", createdAt }],
+                        activeProjectId: id,
+                        switching: false
+                    });
+                    return null;
+                }
+            });
         },
 
         update(mutator: (draft: Model) => void): void {
@@ -216,6 +470,9 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
 
         replaceModel(model: Model): void {
             const draft = cloneModel(model);
+            // Loading the sample / clearing the canvas replaces only the active project's
+            // content: the project name (= model.name) is kept (spec v1.4 §10.4 作用域).
+            draft.name = state.file.model.name ?? "";
             revision += 1;
             publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
             schedule();
@@ -223,7 +480,254 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
 
         flush(): Promise<boolean> {
             cancelTimer();
-            return enqueueSave();
+            return enqueue(saveActive);
+        },
+
+        createProject(): Promise<ProjectOpResult> {
+            return enqueue(async () => {
+                cancelTimer();
+                publish({ ...state, switching: true });
+                const saved = await saveActive();
+                if (!saved) {
+                    publish({ ...state, switching: false });
+                    return { ok: false, error: state.error };
+                }
+                const name = suggestNewProjectName(
+                    state.projects.map((project) => project.name),
+                    defaultNewProjectName()
+                );
+                const id = createId(
+                    "prj",
+                    state.projects.map((project) => project.id)
+                );
+                const createdAt = now().toISOString();
+                const file: ModelFile = {
+                    schemaVersion: SCHEMA_VERSION,
+                    rev: 1,
+                    updatedAt: createdAt,
+                    model: createEmptyModel(name)
+                };
+                return persistNewProject({ id, name, createdAt }, file);
+            });
+        },
+
+        copyProject,
+
+        duplicateProject(sourceId: string): Promise<ProjectOpResult> {
+            return copyProject(sourceId);
+        },
+
+        switchProject(id: string): Promise<ProjectOpResult> {
+            return enqueue(async () => {
+                if (id === state.activeProjectId) {
+                    return { ok: true, id };
+                }
+                const target = state.projects.find((project) => project.id === id);
+                if (target === undefined) {
+                    return { ok: false, error: notFoundError() };
+                }
+                cancelTimer();
+                publish({ ...state, switching: true });
+                const saved = await saveActive();
+                if (!saved) {
+                    publish({ ...state, switching: false });
+                    return { ok: false, error: state.error };
+                }
+                let loaded: ProjectLoadResult;
+                try {
+                    loaded = await loadProjectFile(plugin, id, timeoutOptions);
+                } catch (error) {
+                    publish({ ...state, switching: false });
+                    return { ok: false, error: errorMessage(error) };
+                }
+                if (loaded.status !== "loaded" && loaded.file.model.name === "" && target.name !== "") {
+                    // Missing / corrupt project file: keep the project's last known name from the list.
+                    loaded.file.model.name = target.name;
+                }
+                let nextProjects = state.projects;
+                const healedName = loaded.status === "loaded" && loaded.file.model.name !== target.name ? loaded.file.model.name : null;
+                if (healedName !== null) {
+                    nextProjects = state.projects.map((project) => (project.id === id ? { ...project, name: healedName } : project));
+                }
+                // Index write failure does not block switching: the in-memory switch already succeeded
+                // (only the default project on next open could be affected).
+                try {
+                    await updateIndexFile(
+                        plugin,
+                        (current) => {
+                            current.activeProjectId = id;
+                            if (healedName !== null) {
+                                const entry = current.projects.find((candidate) => candidate.id === id);
+                                if (entry !== undefined) {
+                                    entry.name = healedName;
+                                }
+                            }
+                            return current;
+                        },
+                        indexPersisted ? timeoutOptions : { ...timeoutOptions, fallback: memoryIndex() }
+                    );
+                    indexPersisted = true;
+                } catch {
+                    // Best effort.
+                }
+                publish({
+                    ...state,
+                    file: loaded.file,
+                    activeProjectId: id,
+                    projects: nextProjects,
+                    dirty: false,
+                    saving: false,
+                    savedAt: loaded.file.updatedAt,
+                    error: "",
+                    loadWarning: loaded.warning ?? "",
+                    notice: "",
+                    conflict: "",
+                    switching: false
+                });
+                return { ok: true, id };
+            });
+        },
+
+        renameProject(id: string, name: string): Promise<ProjectOpResult> {
+            const cleanName = truncateProjectName(name, PROJECT_NAME_MAX);
+            return enqueue(async () => {
+                const target = state.projects.find((project) => project.id === id);
+                if (target === undefined && id !== state.activeProjectId) {
+                    return { ok: false, error: notFoundError() };
+                }
+                if (id === state.activeProjectId) {
+                    cancelTimer();
+                    if (state.file.model.name !== cleanName) {
+                        const draft = cloneModel(state.file.model);
+                        draft.name = cleanName;
+                        revision += 1;
+                        publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
+                    }
+                    const saved = await saveActive();
+                    if (!saved) {
+                        return { ok: false, error: state.error };
+                    }
+                    return { ok: true, id };
+                }
+                let loaded: ProjectLoadResult;
+                try {
+                    loaded = await loadProjectFile(plugin, id, timeoutOptions);
+                } catch (error) {
+                    return { ok: false, error: errorMessage(error) };
+                }
+                if (loaded.status !== "loaded") {
+                    return { ok: false, error: loaded.warning ?? notFoundError() };
+                }
+                const sourceFile = loaded.file;
+                if (sourceFile.model.name === cleanName) {
+                    return { ok: true, id };
+                }
+                const nextFile = nextModelFile(sourceFile, { ...sourceFile.model, name: cleanName }, now());
+                try {
+                    await saveProjectFile(plugin, id, nextFile, timeoutOptions);
+                } catch (error) {
+                    return { ok: false, error: errorMessage(error) };
+                }
+                // The project file is renamed: reflect it in memory; a failed index write is healed on next load.
+                publish({
+                    ...state,
+                    projects: state.projects.map((project) => (project.id === id ? { ...project, name: cleanName } : project))
+                });
+                try {
+                    await updateIndexFile(
+                        plugin,
+                        (current) => {
+                            const entry = current.projects.find((candidate) => candidate.id === id);
+                            if (entry !== undefined) {
+                                entry.name = cleanName;
+                            }
+                            return current;
+                        },
+                        indexPersisted ? timeoutOptions : { ...timeoutOptions, fallback: memoryIndex() }
+                    );
+                    indexPersisted = true;
+                } catch (error) {
+                    return { ok: false, id, error: errorMessage(error) };
+                }
+                return { ok: true, id };
+            });
+        },
+
+        deleteProject(id: string): Promise<ProjectOpResult> {
+            return enqueue(async () => {
+                const indexInList = state.projects.findIndex((project) => project.id === id);
+                if (indexInList < 0) {
+                    return { ok: false, error: notFoundError() };
+                }
+                if (state.projects.length <= 1) {
+                    return { ok: false, error: t("projectDeleteLast", "至少保留一个工程") };
+                }
+                const deletingActive = id === state.activeProjectId;
+                // Deleting the active project activates the next one in the list, else the previous.
+                const nextSummary = state.projects[indexInList + 1] ?? state.projects[indexInList - 1];
+                if (deletingActive) {
+                    // Discard the deleted project's pending edits (do not flush).
+                    cancelTimer();
+                }
+                publish({ ...state, switching: true });
+                let nextLoaded: ProjectLoadResult | null = null;
+                if (deletingActive) {
+                    try {
+                        nextLoaded = await loadProjectFile(plugin, nextSummary.id, timeoutOptions);
+                        if (nextLoaded.status !== "loaded" && nextLoaded.file.model.name === "" && nextSummary.name !== "") {
+                            nextLoaded.file.model.name = nextSummary.name;
+                        }
+                    } catch (error) {
+                        publish({ ...state, switching: false });
+                        if (state.dirty) {
+                            schedule();
+                        }
+                        return { ok: false, error: errorMessage(error) };
+                    }
+                }
+                try {
+                    await updateIndexFile(
+                        plugin,
+                        (current) => {
+                            current.projects = current.projects.filter((project) => project.id !== id);
+                            if (current.activeProjectId === id) {
+                                current.activeProjectId = nextSummary.id;
+                            }
+                            return current;
+                        },
+                        indexPersisted ? timeoutOptions : { ...timeoutOptions, fallback: memoryIndex() }
+                    );
+                    indexPersisted = true;
+                } catch (error) {
+                    publish({ ...state, switching: false });
+                    if (state.dirty) {
+                        schedule();
+                    }
+                    return { ok: false, error: errorMessage(error) };
+                }
+                // Index no longer references the project: removing the file is best effort.
+                await removeProjectFile(plugin, id, timeoutOptions).catch(() => false);
+                const remaining = state.projects.filter((project) => project.id !== id);
+                if (deletingActive && nextLoaded !== null) {
+                    publish({
+                        ...state,
+                        file: nextLoaded.file,
+                        projects: remaining,
+                        activeProjectId: nextSummary.id,
+                        dirty: false,
+                        saving: false,
+                        savedAt: nextLoaded.file.updatedAt,
+                        error: "",
+                        loadWarning: nextLoaded.warning ?? "",
+                        notice: "",
+                        conflict: "",
+                        switching: false
+                    });
+                } else {
+                    publish({ ...state, projects: remaining, switching: false });
+                }
+                return { ok: true, id };
+            });
         },
 
         dispose(): void {
