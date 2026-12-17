@@ -678,16 +678,33 @@
     cursor: grabbing;
 }
 
+/* v0.2.0 §10.3: the ＋ link handle hides by default (never intercepts clicks); hovering the
+   class / interface frame shows only that node's handle; drag-linking keeps the source visible
+   (.lnk-source); no-hover devices show it for the selected node only. */
 .uml-diagram .uml-node .uml-lnk-dot {
-    opacity: 0.62;
-    pointer-events: all;
+    opacity: 0;
+    pointer-events: none;
     cursor: crosshair;
     transition: opacity 0.12s;
 }
 
-.uml-diagram .uml-node:hover .uml-lnk-dot,
-.uml-diagram .uml-node.is-selected .uml-lnk-dot {
+@media (hover: hover) {
+    .uml-diagram .uml-node:hover .uml-lnk-dot {
+        opacity: 1;
+        pointer-events: all;
+    }
+}
+
+.uml-diagram .uml-node.lnk-source .uml-lnk-dot {
     opacity: 1;
+    pointer-events: all;
+}
+
+@media (hover: none) {
+    .uml-diagram .uml-node.is-selected .uml-lnk-dot {
+        opacity: 1;
+        pointer-events: all;
+    }
 }
 
 .uml-diagram .uml-node.is-selected .uml-nd-box {
@@ -1286,6 +1303,76 @@
 .uml-rel-chip:hover {
     background: var(--uml-accent-soft);
     border-color: var(--uml-accent-line);
+}
+
+/* Double-click create menu on blank canvas (v0.2.0 §10.1) */
+.uml-create-menu {
+    position: fixed;
+    z-index: 40;
+    width: 168px;
+    padding: 6px;
+    background: var(--uml-panel);
+    color: var(--uml-ink);
+    border: 1px solid var(--uml-line);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+.uml-create-target {
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    color: var(--uml-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.uml-create-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--uml-ink);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.uml-create-item:hover,
+.uml-create-item:focus-visible {
+    background: var(--uml-accent-soft);
+    outline: none;
+}
+
+.uml-create-ico {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--uml-ink);
+}
+
+.uml-create-ico.class {
+    background: var(--uml-class-fill);
+    border: 1px solid var(--uml-class-stroke);
+}
+
+.uml-create-ico.interface {
+    background: var(--uml-iface-fill);
+    border: 1px solid var(--uml-iface-stroke);
+}
+
+.uml-create-ico.pkg {
+    background: var(--uml-pkg-tab);
+    border: 1px solid var(--uml-pkg-line);
 }
 
 /* ---------- Modals ---------- */

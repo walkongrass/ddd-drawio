@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
     import { isEnglish, t, tf } from "@/i18n";
-    import { computeClassLayout } from "@/model/drawio/classLayout";
+    import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
+    import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import {
         checkExportGate,
         exportClassDiagram,
@@ -42,7 +43,7 @@
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
-    import { ZOOM_MAX, ZOOM_MIN, clampZoom, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
+    import { ZOOM_MAX, ZOOM_MIN, clampZoom, clientToViewPoint, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
 
     let {
         store,
@@ -76,6 +77,36 @@
     let zoom = $state(1);
     let scrollEl: HTMLDivElement | undefined = $state();
     let lastWheelAt = 0;
+
+    // ---- v0.2.0 §10.1 / §10.2: double-click on blank canvas → create menu (class / interface / package) ----
+    interface CreateMenuState {
+        /** Pointer position at the second click (viewport client coordinates). */
+        clientX: number;
+        clientY: number;
+        /** Double-click point in view / page coordinates (already ÷ zoom). */
+        vx: number;
+        vy: number;
+        /** Innermost package under the double-click point (null = unassigned / top level). */
+        pkgId: string | null;
+    }
+    let createMenu = $state<CreateMenuState | null>(null);
+    let createMenuEl = $state<HTMLDivElement | undefined>();
+    let createMenuSize = $state({ w: 0, h: 0 });
+    let lastBlankDown = { t: 0, x: 0, y: 0 };
+
+    const createMenuPos = $derived.by(() => {
+        if (!createMenu) {
+            return { left: 0, top: 0 };
+        }
+        const mw = createMenuSize.w > 0 ? createMenuSize.w : 168;
+        const mh = createMenuSize.h > 0 ? createMenuSize.h : 156;
+        const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+        return {
+            left: Math.min(Math.max(6, createMenu.clientX + 2), Math.max(6, vw - mw - 6)),
+            top: Math.min(Math.max(6, createMenu.clientY + 2), Math.max(6, vh - mh - 6))
+        };
+    });
 
     const selectedPackage = $derived(selection?.type === "package" ? model.packages.find((item) => item.id === selection?.id) ?? null : null);
     const selectedClassifier = $derived(
@@ -148,6 +179,220 @@
         confirmState = null;
     }
 
+    // ---- Double-click on blank canvas → create menu (v0.2.0 §10.1 / §10.2, AC-57–60) ----
+
+    function pkgDisplayName(pid: string): string {
+        const pkg = model.packages.find((item) => item.id === pid);
+        return pkg ? packageTreeName(pkg) : t("unnamedPackage");
+    }
+
+    async function openCreateMenu(clientX: number, clientY: number, vx: number, vy: number, pkgId: string | null): Promise<void> {
+        createMenu = { clientX, clientY, vx, vy, pkgId };
+        await tick();
+        if (!createMenu) {
+            return;
+        }
+        if (createMenuEl) {
+            const w = createMenuEl.offsetWidth;
+            const h = createMenuEl.offsetHeight;
+            if (w > 0 || h > 0) {
+                createMenuSize = { w, h };
+            }
+            createMenuEl.querySelector<HTMLButtonElement>(".uml-create-item")?.focus();
+        }
+    }
+
+    function closeCreateMenu(): void {
+        createMenu = null;
+        createMenuSize = { w: 0, h: 0 };
+    }
+
+    /** Maps the double-click point to view / page coordinates and opens the menu for the innermost package under it. */
+    function openCreateMenuAt(clientX: number, clientY: number): void {
+        const lang = english ? "en" : "zh";
+        const empty = isEmptyModel;
+        let vx: number;
+        let vy: number;
+        let pkgId: string | null = null;
+        if (empty) {
+            const rect = scrollEl?.getBoundingClientRect();
+            vx = Math.max(CLASS_GEOM.MARGIN, clientX - (rect?.left ?? 0) + (scrollEl?.scrollLeft ?? 0) - 14);
+            vy = Math.max(CLASS_GEOM.MARGIN, clientY - (rect?.top ?? 0) + (scrollEl?.scrollTop ?? 0) - 14);
+        } else {
+            const layout = computeClassLayout(model, lang);
+            const svg = svgInScroller();
+            const rect = svg?.getBoundingClientRect();
+            if (rect && rect.width > 0) {
+                const pt = clientToViewPoint(rect, zoom, layout.width, clientX, clientY);
+                vx = pt.x;
+                vy = pt.y;
+            } else {
+                const srect = scrollEl?.getBoundingClientRect();
+                vx = Math.max(CLASS_GEOM.MARGIN, clientX - (srect?.left ?? 0) + (scrollEl?.scrollLeft ?? 0));
+                vy = Math.max(CLASS_GEOM.MARGIN, clientY - (srect?.top ?? 0) + (scrollEl?.scrollTop ?? 0));
+            }
+            pkgId = innermostPackageAt(model, layout.pkgBoxes, { x: vx, y: vy });
+        }
+        void openCreateMenu(clientX, clientY, vx, vy, pkgId);
+    }
+
+    /**
+     * Capture-phase double-click detection on the canvas container (v0.2.0 §10.1 implementation note):
+     * package / node pointerdown calls preventDefault (for dragging), so browsers never synthesize
+     * dblclick. Two blank pointerdowns (primary button) within 450ms and 6px open the create menu;
+     * the second one is preventDefault + stopPropagation so it never reaches the canvas drag handlers.
+     */
+    function onCanvasPointerDownCapture(event: PointerEvent): void {
+        const reset = (): void => {
+            lastBlankDown = { t: 0, x: 0, y: 0 };
+        };
+        if (event.button !== 0 || confirmState || exportState || helpOpen) {
+            reset();
+            return;
+        }
+        const target = event.target as Element | null;
+        const closest = (selector: string): Element | null =>
+            target && typeof target.closest === "function" ? target.closest(selector) : null;
+        // Anything that is not blank canvas: class / interface frames, relations, handles, package tab,
+        // the empty-state card and the create menu itself never open the menu (v16 mutual exclusion).
+        const excluded =
+            closest("[data-node]") !== null ||
+            closest("[data-edge]") !== null ||
+            closest("[data-pkg-handle]") !== null ||
+            closest("[data-node-handle]") !== null ||
+            closest(".uml-pkg-tab") !== null ||
+            closest(".uml-pkg-tab-text") !== null ||
+            closest(".uml-empty-state") !== null ||
+            closest(".uml-create-menu") !== null ||
+            // The frame <g> itself is not painted (only its box / tab children are hit targets); a
+            // pointerdown landing on the group is a synthetic / non-visual target, not blank canvas.
+            (target !== null && typeof target.matches === "function" && target.matches(".uml-pkg-frame"));
+        if (excluded) {
+            reset();
+            return;
+        }
+        const now = performance.now();
+        const prev = lastBlankDown;
+        if (prev.t !== 0 && now - prev.t < 450 && Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 6) {
+            reset();
+            event.preventDefault();
+            event.stopPropagation();
+            openCreateMenuAt(event.clientX, event.clientY);
+            return;
+        }
+        lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
+    }
+
+    function onCreateMenuKeyDown(event: KeyboardEvent): void {
+        if (!createMenu) {
+            return;
+        }
+        // Keys inside the menu never leak to the global canvas shortcuts.
+        event.stopPropagation();
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeCreateMenu();
+            return;
+        }
+        const items = Array.from(createMenuEl?.querySelectorAll<HTMLButtonElement>(".uml-create-item") ?? []);
+        if (items.length === 0) {
+            return;
+        }
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            items[(index + 1) % items.length].focus();
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            items[(index - 1 + items.length) % items.length].focus();
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const item = index >= 0 ? items[index] : items[0];
+            const kind = item.getAttribute("data-create");
+            if (kind === "class" || kind === "interface" || kind === "pkg") {
+                createFromMenu(kind);
+            }
+        }
+    }
+
+    /** Creates the chosen element at the deterministic free spot near the double-click point (§10.2). */
+    function createFromMenu(kind: "class" | "interface" | "pkg"): void {
+        const cm = createMenu;
+        if (!cm) {
+            return;
+        }
+        createMenu = null;
+        createMenuSize = { w: 0, h: 0 };
+        const lang = english ? "en" : "zh";
+        const lay = computeClassLayout(model, lang);
+        const targetBox = cm.pkgId !== null && lay.pkgBoxes[cm.pkgId] ? lay.pkgBoxes[cm.pkgId] : null;
+        const pkgId = targetBox ? cm.pkgId : null;
+        const P = { x: cm.vx, y: cm.vy };
+        const sh = lay.shift;
+        const clampRel = (value: number, min: number): number => Math.max(min, Math.min(100000, Math.round(value)));
+        const clampAbs = (value: number): number => Math.max(-100000, Math.min(100000, Math.round(value)));
+        if (kind === "class" || kind === "interface") {
+            const name = kind === "interface" ? t("newInterfaceName") : t("newClassName");
+            const spot = findFreeSpot(model, lang, { kind, name }, P, pkgId);
+            const created: { id: string } = { id: "" };
+            store.update((m) => {
+                const node = addClassifier(m, kind, pkgId, name);
+                if (!node) {
+                    return;
+                }
+                created.id = node.id;
+                if (pkgId !== null && targetBox) {
+                    setClassifierLayoutOverride(m, node.id, {
+                        x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
+                        y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
+                    });
+                } else {
+                    setClassifierLayoutOverride(m, node.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
+                }
+            });
+            if (created.id === "") {
+                return;
+            }
+            selection = { type: "classifier", id: created.id };
+            void focusFormName("classifier");
+            return;
+        }
+        const name = t("newPackageName");
+        const spot = findFreeSpot(model, lang, { kind: "pkg", name }, P, pkgId);
+        const created: { id: string } = { id: "" };
+        store.update((m) => {
+            const pkg = addPackage(m, pkgId, name);
+            if (!pkg) {
+                return;
+            }
+            created.id = pkg.id;
+            if (pkgId !== null && targetBox) {
+                setPackageLayoutOverride(m, pkg.id, {
+                    x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
+                    y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
+                });
+            } else {
+                setPackageLayoutOverride(m, pkg.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
+            }
+        });
+        if (created.id === "") {
+            return;
+        }
+        selection = { type: "package", id: created.id };
+        void focusFormName("package");
+    }
+
+    function onDocumentMouseDown(event: MouseEvent): void {
+        if (!createMenu) {
+            return;
+        }
+        const target = event.target as Element | null;
+        if (target && typeof target.closest === "function" && target.closest(".uml-create-menu")) {
+            return;
+        }
+        closeCreateMenu();
+    }
+
     function onWindowKeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
             if (confirmState) {
@@ -163,14 +408,19 @@
             if (helpOpen) {
                 event.preventDefault();
                 helpOpen = false;
+                return;
+            }
+            if (createMenu) {
+                event.preventDefault();
+                closeCreateMenu();
             }
             return;
         }
-        // Ctrl/⌘ + = / - / 0 zoom shortcuts; ignored while any dialog is open (spec v1.2 §2.8).
+        // Ctrl/⌘ + = / - / 0 zoom shortcuts; ignored while any dialog / the create menu is open (spec v1.2 §2.8).
         if (!(event.ctrlKey || event.metaKey)) {
             return;
         }
-        if (confirmState || exportState || helpOpen || isEmptyModel) {
+        if (confirmState || exportState || helpOpen || createMenu || isEmptyModel) {
             return;
         }
         if (event.key === "=" || event.key === "+") {
@@ -667,9 +917,14 @@
         }
         // Wheel listeners need { passive: false } so Ctrl/⌘ + wheel can preventDefault and zoom.
         scrollEl?.addEventListener("wheel", onCanvasWheel, { passive: false });
+        // Capture-phase blank double-click detection (v0.2.0 §10.1): only on the canvas container.
+        scrollEl?.addEventListener("pointerdown", onCanvasPointerDownCapture, true);
+        document.addEventListener("mousedown", onDocumentMouseDown);
         return () => {
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
+            scrollEl?.removeEventListener("pointerdown", onCanvasPointerDownCapture, true);
+            document.removeEventListener("mousedown", onDocumentMouseDown);
         };
     });
 </script>
@@ -882,6 +1137,32 @@
 
     {#if confirmState}
         <ConfirmDialog title={confirmState.title} lines={confirmState.lines} confirmLabel={confirmState.confirmLabel} onConfirm={onConfirmOk} onCancel={onConfirmCancel} />
+    {/if}
+
+    {#if createMenu}
+        <div
+            class="uml-create-menu"
+            role="menu"
+            aria-label={t("createMenuAria")}
+            tabindex="-1"
+            data-testid="create-menu"
+            style={`left:${createMenuPos.left}px;top:${createMenuPos.top}px`}
+            bind:this={createMenuEl}
+            onkeydown={onCreateMenuKeyDown}
+        >
+            <div class="uml-create-target" data-testid="create-target">
+                {createMenu.pkgId !== null ? tf("createMenuInPkg", { pkg: pkgDisplayName(createMenu.pkgId) }) : t("createMenuTop")}
+            </div>
+            <button class="uml-create-item" type="button" role="menuitem" data-create="class" onclick={() => createFromMenu("class")}>
+                <span class="uml-create-ico class" aria-hidden="true">C</span><span>{t("createMenuClass")}</span>
+            </button>
+            <button class="uml-create-item" type="button" role="menuitem" data-create="interface" onclick={() => createFromMenu("interface")}>
+                <span class="uml-create-ico interface" aria-hidden="true">I</span><span>{t("createMenuInterface")}</span>
+            </button>
+            <button class="uml-create-item" type="button" role="menuitem" data-create="pkg" onclick={() => createFromMenu("pkg")}>
+                <span class="uml-create-ico pkg" aria-hidden="true">P</span><span>{t("createMenuPackage")}</span>
+            </button>
+        </div>
     {/if}
 
     {#if exportState}

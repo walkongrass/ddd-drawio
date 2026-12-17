@@ -17,6 +17,7 @@
     } from "@/model/drawio/classLayout";
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { umlLabels } from "@/model/drawio/umlLabels";
+    import { innermostPackageAt } from "@/model/drawio/placement";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
     import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
@@ -219,43 +220,12 @@
         return pkg ? packageTreeName(pkg) : t("unnamedPackage");
     }
 
-    function pkgDepth(pid: string): number {
-        let depth = 0;
-        let current = findPackage(model, pid);
-        let guard = 0;
-        while (current && current.parentId && guard < 50) {
-            depth += 1;
-            current = findPackage(model, current.parentId);
-            guard += 1;
-        }
-        return depth;
-    }
-
     /**
      * Geometric hit test against a fixed set of package frames (v0.2.0 §10.6): during a drag the
      * target package is resolved from the drag-start snapshot, never from the live expanded frame.
      */
     function pkgAtPointInBoxes(boxes: Record<string, { x: number; y: number; w: number; h: number }>, pt: { x: number; y: number }): string | null {
-        let best: string | null = null;
-        let bestDepth = -1;
-        let bestArea = Infinity;
-        for (const pkg of model.packages) {
-            const box = boxes[pkg.id];
-            if (!box) {
-                continue;
-            }
-            if (pt.x < box.x || pt.x > box.x + box.w || pt.y < box.y || pt.y > box.y + box.h) {
-                continue;
-            }
-            const depth = pkgDepth(pkg.id);
-            const area = box.w * box.h;
-            if (depth > bestDepth || (depth === bestDepth && area < bestArea)) {
-                best = pkg.id;
-                bestDepth = depth;
-                bestArea = area;
-            }
-        }
-        return best;
+        return innermostPackageAt(model, boxes, pt);
     }
 
     type MoveChipKind = "in" | "inside" | "out" | "free";
@@ -993,6 +963,19 @@
         drag = null;
     }
 
+    // v0.2.0 §10.3: a zoom change interrupts an in-flight drag (source node .lnk-source, ghost line
+    // and pending geometry are discarded) — mirrors the Demo v7 applyZoom behaviour.
+    let lastZoom: number | undefined;
+    $effect(() => {
+        const current = zoom;
+        if (lastZoom !== undefined && current !== lastZoom) {
+            if (drag) {
+                onDragCancel();
+            }
+        }
+        lastZoom = current;
+    });
+
     function onWindowKeyDown(event: KeyboardEvent): void {
         if (event.key === "Escape" && drag) {
             onDragCancel();
@@ -1122,6 +1105,7 @@
                     stroke-width="1.2"
                 />
                 <text
+                    class="uml-pkg-tab-text"
                     x={f1(pkgBox.x + pkgBox.tabW / 2)}
                     y={f1(pkgBox.y + CLASS_GEOM.PKG_TAB_H / 2 + 0.5)}
                     text-anchor="middle"
@@ -1216,11 +1200,14 @@
             {@const isIface = classifier.kind === "interface"}
             {@const stroke = isIface ? UML_COLORS.ifaceStroke : UML_COLORS.classStroke}
             {@const fill = isIface ? UML_COLORS.ifaceFill : UML_COLORS.classFill}
+            <!-- v0.2.0 §10.3: while dragging a link from this node's ＋ handle it stays visible (.lnk-source). -->
+            {@const linkSource = drag !== null && drag.kind === "link" && drag.active && drag.sourceId === classifier.id}
             <g
                 class="uml-node"
                 class:is-selected={isSelectedNode(classifier.id)}
                 class:lnk-ok={nodeHighlight(classifier.id) === "lnk-ok"}
                 class:lnk-bad={nodeHighlight(classifier.id) === "lnk-bad"}
+                class:lnk-source={linkSource}
                 class:iface={isIface}
                 class:class={!isIface}
                 data-node={classifier.id}

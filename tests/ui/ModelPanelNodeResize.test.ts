@@ -456,7 +456,7 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
     it("canvas hint and help dialog document class / interface resize, automatic package growth and the ＋ handle move (zh)", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小"
+            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包"
         );
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
@@ -476,7 +476,7 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         model.layout = { classifiers: { "n-product": { x: 16, y: 34, w: 225, h: 142 } } };
         const { container } = await mountPanel({ model, lang: "en_US" });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize"
+            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package"
         );
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
