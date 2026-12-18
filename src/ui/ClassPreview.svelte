@@ -19,6 +19,7 @@
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { umlLabels } from "@/model/drawio/umlLabels";
     import { innermostPackageAt } from "@/model/drawio/placement";
+    import { legalizeModel, type LegalizeResult } from "@/model/drawio/avoidance";
     import { moveRoutePoint, nearestRouteSegment, translateRouteSegment } from "@/model/drawio/routeEdit";
     import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
@@ -26,6 +27,7 @@
     import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind, RoutePoint } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
     import { classifierChipName, packageTreeName } from "./display";
+    import { appendAvoidSuffix, avoidSuffixText, type AvoidCommit } from "./avoid";
     import { localizeReason } from "./reasonI18n";
     import { clientToViewPoint } from "./zoom";
 
@@ -50,11 +52,11 @@
         interactive: boolean;
         onSelect: (selection: Selection | null) => void;
         onLink: (fromId: string, toId: string) => void;
-        /** Node body drop (v1.3): effective package ownership + manual position (relative to the target package frame, or world coords when unassigned). */
-        onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride) => void;
-        /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}. */
-        onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride) => void;
-        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
+        /** Node body drop (v1.3): effective package ownership + manual position (relative to the target package frame, or world coords when unassigned); v1.8 §17: extra overrides yielded by overlap avoidance. */
+        onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
+        /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}; v1.8 §17.6: extra overrides yielded by push avoidance. */
+        onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
+        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit) => void;
         /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
         onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
         /** v1.7 §14.2 / §14.3: route drag or waypoint handle drag release → raw world waypoints (rounded / clamped on commit). */
@@ -781,7 +783,11 @@
         };
     }
 
-    function nextShiftAfterPatch(pkgId: string, patch: PackageLayoutOverride): { x: number; y: number } {
+    /**
+     * v1.8 §17.6: candidate model for a package move / resize commit — the active package override
+     * (merged with any stored w / h, rounded like `setPackageLayoutOverride` will store it).
+     */
+    function modelWithPackagePatch(pkgId: string, patch: PackageLayoutOverride): { model: Model; active: PackageLayoutOverride } {
         const prev = model.layout?.packages?.[pkgId] ?? {};
         const merged: PackageLayoutOverride = { ...prev };
         for (const key of ["x", "y", "w", "h"] as const) {
@@ -790,17 +796,63 @@
                 merged[key] = Math.round(value);
             }
         }
-        const nextModel: Model = { ...model, layout: { packages: { ...(model.layout?.packages ?? {}), [pkgId]: merged } } };
-        return computeClassLayout(nextModel, currentExportLang()).shift;
+        const next: Model = { ...model, layout: { ...(model.layout ?? {}), packages: { ...(model.layout?.packages ?? {}), [pkgId]: merged } } };
+        return { model: next, active: merged };
     }
 
-    function commitPackageLayout(pkgId: string, patch: PackageLayoutOverride, frozenShift: { x: number; y: number } | null, toastText: string): void {
-        const nextShift = frozenShift ? nextShiftAfterPatch(pkgId, patch) : null;
+    /** v1.8 §17.6: candidate model for a class / interface resize commit — the active override {x, y, w, h}. */
+    function modelWithNodeResize(nodeId: string, patch: { x: number; y: number; w: number; h: number }): Model {
+        const next: ClassifierLayoutOverride = { x: patch.x, y: patch.y, w: patch.w, h: patch.h };
+        return { ...model, layout: { ...(model.layout ?? {}), classifiers: { ...(model.layout?.classifiers ?? {}), [nodeId]: next } } };
+    }
+
+    /** Candidate model + the overrides yielded by the F1 solver (for final shift / scroll compensation). */
+    function withAvoidOverrides(base: Model, result: LegalizeResult): Model {
+        const hasClassifiers = Object.keys(result.classifiers).length > 0;
+        const hasPackages = Object.keys(result.packages).length > 0;
+        if (!hasClassifiers && !hasPackages) {
+            return base;
+        }
+        const layout: ModelLayout = { ...(base.layout ?? {}) };
+        if (hasClassifiers) {
+            layout.classifiers = { ...(layout.classifiers ?? {}), ...result.classifiers };
+        }
+        if (hasPackages) {
+            layout.packages = { ...(layout.packages ?? {}), ...result.packages };
+        }
+        return { ...base, layout };
+    }
+
+    /** Extra overrides (everything except the active package's own override) + moved keys for the toast suffix. */
+    function avoidCommitOf(result: LegalizeResult, activeId: string, activeKind: "node" | "pkg"): AvoidCommit | undefined {
+        if (result.count === 0) {
+            return undefined;
+        }
+        const classifiers: Record<string, ClassifierLayoutOverride> = { ...result.classifiers };
+        const packages: Record<string, PackageLayoutOverride> = { ...result.packages };
+        if (activeKind === "node") {
+            delete classifiers[activeId];
+        } else {
+            delete packages[activeId];
+        }
+        return { classifiers, packages, moved: result.moved };
+    }
+
+    function commitPackageLayout(pkgId: string, patch: PackageLayoutOverride, frozenShift: { x: number; y: number } | null, toastText: string, push = false): void {
+        // v1.8 §17.5 / §17.6: legalise the commit before leaving the drag view — package moves use the
+        // default mode (active = the dragged package), resizes pass `push: true` (pressed shapes yield).
+        const lang = currentExportLang();
+        const candidate = modelWithPackagePatch(pkgId, patch);
+        const result = legalizeModel(candidate.model, lang, [`pkg:${pkgId}`], { push });
+        const finalActive: PackageLayoutOverride = result.packages[pkgId] ?? candidate.active;
+        const avoid = avoidCommitOf(result, pkgId, "pkg");
+        const finalModel = withAvoidOverrides(candidate.model, result);
+        const nextShift = frozenShift ? computeClassLayout(finalModel, lang).shift : null;
         // After a root drag the normalized layout may shift the whole diagram; compensate the scroll once.
         const extraLeft = frozenShift && nextShift ? (nextShift.x - frozenShift.x) * zoom : 0;
         const extraTop = frozenShift && nextShift ? (nextShift.y - frozenShift.y) * zoom : 0;
         const view = leaveDragView(extraLeft, extraTop);
-        onCommitPackageLayout(pkgId, patch);
+        onCommitPackageLayout(pkgId, finalActive, avoid);
         // Clamp to the new (possibly wider) page once the committed layout has rendered.
         if (view && (extraLeft !== 0 || extraTop !== 0)) {
             const targetLeft = view.left + extraLeft;
@@ -813,7 +865,7 @@
             });
         }
         if (toastText !== "") {
-            onToast(toastText);
+            onToast(appendAvoidSuffix(toastText, avoid ? avoidSuffixText(model, result.moved) : ""));
         }
     }
 
@@ -1358,7 +1410,8 @@
                     state.pkgId,
                     { x: p.x, y: p.y, w: p.w, h: p.h },
                     frozenShift,
-                    tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) })
+                    tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) }),
+                    true
                 );
             }
             return;
@@ -1369,9 +1422,43 @@
             }
             const p = state.pending;
             const classifier = classifierOf(state.nodeId);
-            leaveDragView();
-            onCommitClassifierLayout(state.nodeId, { x: p.x, y: p.y, w: p.w, h: p.h });
-            onToast(tf("toastNodeResized", { name: classifierChipName(classifier), w: String(p.w), h: String(p.h) }));
+            const lang = currentExportLang();
+            const patch: { x: number; y: number; w: number; h: number } = { x: p.x, y: p.y, w: p.w, h: p.h };
+            // v1.8 §17.6: resize commit → push avoidance (the active box keeps its new size; pressed
+            // shapes yield). The active override and every yielded override go out together.
+            const candidate = modelWithNodeResize(state.nodeId, patch);
+            const result = legalizeModel(candidate, lang, [`node:${state.nodeId}`], { push: true });
+            const finalActive: ClassifierLayoutOverride = result.classifiers[state.nodeId] ?? patch;
+            const avoid = avoidCommitOf(result, state.nodeId, "node");
+            const finalModel = withAvoidOverrides(candidate, result);
+            // Scroll compensation: compare the committed layout shift with the live preview shift.
+            const previewShift = computeClassLayout(model, lang, {
+                nodeOverrides: {
+                    [state.nodeId]: { packageId: state.packageId, x: p.x, y: p.y, w: p.w, h: p.h }
+                }
+            }).shift;
+            const nextShift = computeClassLayout(finalModel, lang).shift;
+            const extraLeft = (nextShift.x - previewShift.x) * zoom;
+            const extraTop = (nextShift.y - previewShift.y) * zoom;
+            const view = leaveDragView(extraLeft, extraTop);
+            onCommitClassifierLayout(state.nodeId, finalActive, avoid);
+            if (view && (extraLeft !== 0 || extraTop !== 0)) {
+                const targetLeft = view.left + extraLeft;
+                const targetTop = view.top + extraTop;
+                void tick().then(() => {
+                    if (view.scroller.isConnected) {
+                        view.scroller.scrollLeft = targetLeft;
+                        view.scroller.scrollTop = targetTop;
+                    }
+                });
+            }
+            const suffix = avoid ? avoidSuffixText(model, result.moved) : "";
+            onToast(
+                appendAvoidSuffix(
+                    tf("toastNodeResized", { name: classifierChipName(classifier), w: String(p.w), h: String(p.h) }),
+                    suffix
+                )
+            );
             return;
         }
         if (state.kind === "note-move") {
@@ -1471,12 +1558,21 @@
                 leaveDragView();
                 return;
             }
+            const lang = currentExportLang();
+            // v1.8 §17.5: default-mode legalisation (active = the dragged node) on the candidate model
+            // (new packageId + drop override). A legal landing spot is left untouched (no suffix).
+            const candidate = modelWithNodeDrop(state, pending);
+            const result = legalizeModel(candidate, lang, [`node:${state.sourceId}`]);
+            const candidateActive: ClassifierLayoutOverride = candidate.layout?.classifiers?.[state.sourceId] ?? { x: pending.x, y: pending.y };
+            const finalActive: ClassifierLayoutOverride = result.classifiers[state.sourceId] ?? candidateActive;
+            const avoid = avoidCommitOf(result, state.sourceId, "node");
+            const finalModel = withAvoidOverrides(candidate, result);
             const frozenShift = state.frozen?.shift ?? state.startWorld ?? { x: 0, y: 0 };
-            const nextShift = computeClassLayout(modelWithNodeDrop(state, pending), currentExportLang()).shift;
+            const nextShift = computeClassLayout(finalModel, lang).shift;
             const extraLeft = (nextShift.x - frozenShift.x) * zoom;
             const extraTop = (nextShift.y - frozenShift.y) * zoom;
             const view = leaveDragView(extraLeft, extraTop);
-            onDropClassifier(state.sourceId, pending.packageId, { x: pending.x, y: pending.y });
+            onDropClassifier(state.sourceId, pending.packageId, finalActive, avoid);
             // Clamp to the new (possibly wider) page once the committed layout has rendered.
             if (view && (extraLeft !== 0 || extraTop !== 0)) {
                 const targetLeft = view.left + extraLeft;

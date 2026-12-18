@@ -63,6 +63,7 @@
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
+    import { appendAvoidSuffix, avoidSuffixText, type AvoidCommit } from "@/ui/avoid";
     import { localizeNotice, localizeReason } from "@/ui/reasonI18n";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
     import { ZOOM_MAX, ZOOM_MIN, clampZoom, clientToViewPoint, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
@@ -1889,17 +1890,35 @@
         void focusFormName("classifier");
     }
 
-    /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four). */
-    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride): void {
+    /**
+     * v1.8 §17.4 / §17.6: applies the overrides yielded by overlap avoidance inside the SAME store
+     * update as the active object's own override (one rev increment, atomic commit).
+     */
+    function applyAvoidOverrides(m: Model, avoid?: AvoidCommit): void {
+        if (!avoid) {
+            return;
+        }
+        for (const [id, override] of Object.entries(avoid.classifiers)) {
+            setClassifierLayoutOverride(m, id, override);
+        }
+        for (const [id, patch] of Object.entries(avoid.packages)) {
+            setPackageLayoutOverride(m, id, patch);
+        }
+    }
+
+    /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four) + yielded overrides. */
+    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit): void {
         store.update((m) => {
             setPackageLayoutOverride(m, id, patch);
+            applyAvoidOverrides(m, avoid);
         });
     }
 
-    /** Class / interface resize release (v0.2.0 §10.10): persist {x, y, w, h}; moving later preserves w / h. */
-    function onCommitClassifierLayout(id: string, patch: ClassifierLayoutOverride): void {
+    /** Class / interface resize release (v0.2.0 §10.10): persist {x, y, w, h}; v1.8 §17.6: plus yielded overrides; moving later preserves w / h. */
+    function onCommitClassifierLayout(id: string, patch: ClassifierLayoutOverride, avoid?: AvoidCommit): void {
         store.update((m) => {
             setClassifierLayoutOverride(m, id, patch);
+            applyAvoidOverrides(m, avoid);
         });
     }
 
@@ -2020,7 +2039,7 @@
      * store update. `position` is relative to the target package frame, or world coordinates
      * (before page normalization) when the node is dropped outside every package.
      */
-    function onDropClassifier(id: string, targetPackageId: string | null, position: ClassifierLayoutOverride): void {
+    function onDropClassifier(id: string, targetPackageId: string | null, position: ClassifierLayoutOverride, avoid?: AvoidCommit): void {
         const node = model.classifiers.find((item) => item.id === id);
         if (!node) {
             return;
@@ -2046,14 +2065,19 @@
             }
             moveClassifier(m, id, targetPackageId);
             setClassifierLayoutOverride(m, id, moved);
+            // v1.8 §17.5: yielded overrides (if the landing spot conflicted) in the same store update.
+            applyAvoidOverrides(m, avoid);
         });
+        let base: string;
         if (targetPackageId !== null && targetPackageId !== current) {
-            showToast(tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) }));
+            base = tf("toastNodeMovedIn", { name, pkg: pkgLabel(targetPackageId) });
         } else if (targetPackageId === null && current !== null) {
-            showToast(tf("toastNodeMovedOut", { name }));
+            base = tf("toastNodeMovedOut", { name });
         } else {
-            showToast(tf("toastNodeMoved", { name }));
+            base = tf("toastNodeMoved", { name });
         }
+        // v1.8 §17.10: no avoidance → the original toast stays byte-identical; otherwise append the suffix.
+        showToast(appendAvoidSuffix(base, avoid ? avoidSuffixText(model, avoid.moved) : ""));
     }
 
     // ---- Export flow (spec v1.1 §6) ----

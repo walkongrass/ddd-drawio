@@ -263,26 +263,28 @@ describe("class / interface resize drag (AC-92 – AC-97)", () => {
     });
 
     it("nested package: growing a node right / down expands the parent and ancestors live; left / top clamp at 16 / 34 (AC-94)", async () => {
+        // v1.8 §17.6 (0.5.0): growing the first node 订单 Order pushes its auto sibling 订单行 to the
+        // nearest free spot; resize the column-tail node 订单行 instead so the growth lands conflict-free.
         const model = nestedModel();
         const base = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
         mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, base.width, base.height);
-        await selectClassifier(container, "n-order");
-        expect(base.boxes["n-order"]).toEqual({ x: 325, y: 130, w: 236, h: 102 });
+        await selectClassifier(container, "n-order-item");
+        expect(base.boxes["n-order-item"]).toEqual({ x: 325, y: 262, w: 152, h: 80 });
 
-        const expectedModel: Model = { ...model, layout: { classifiers: { "n-order": { x: 16, y: 34, w: 276, h: 132 } } } };
+        const expectedModel: Model = { ...model, layout: { classifiers: { "n-order-item": { x: 16, y: 166, w: 272, h: 110 } } } };
         const expected = computeClassLayout(expectedModel, "zh");
         expect(expected.pkgBoxes["p-aggregate"].w).toBeGreaterThan(base.pkgBoxes["p-aggregate"].w);
         expect(expected.pkgBoxes["p-order"].w).toBeGreaterThan(base.pkgBoxes["p-order"].w);
         expect(expected.pkgBoxes["p-platform"].w).toBeGreaterThan(base.pkgBoxes["p-platform"].w);
 
-        await fireEvent.pointerDown(handle(container, "se"), { button: 0, clientX: 561, clientY: 232 });
-        await fireEvent.pointerMove(window, { clientX: 601, clientY: 262 }); // dx = 40, dy = 30
-        expect(nodeNums(container, "n-order")).toEqual({
-            x: expected.boxes["n-order"].x,
-            y: expected.boxes["n-order"].y,
-            w: 276,
-            h: 132
+        await fireEvent.pointerDown(handle(container, "se"), { button: 0, clientX: 477, clientY: 342 });
+        await fireEvent.pointerMove(window, { clientX: 597, clientY: 372 }); // dx = +120, dy = +30 → 272 × 110
+        expect(nodeNums(container, "n-order-item")).toEqual({
+            x: expected.boxes["n-order-item"].x,
+            y: expected.boxes["n-order-item"].y,
+            w: 272,
+            h: 110
         });
         expect(pkgNums(container, "p-aggregate")).toEqual({
             x: expected.pkgBoxes["p-aggregate"].x,
@@ -303,9 +305,9 @@ describe("class / interface resize drag (AC-92 – AC-97)", () => {
             h: expected.pkgBoxes["p-platform"].h
         });
 
-        await fireEvent.pointerUp(window, { clientX: 601, clientY: 262 });
-        expect(store.getState().file.model.layout).toEqual({ classifiers: { "n-order": { x: 16, y: 34, w: 276, h: 132 } } });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「订单 Order」大小（276 × 132，导出同步；「重置布局」可恢复）");
+        await fireEvent.pointerUp(window, { clientX: 597, clientY: 372 });
+        expect(store.getState().file.model.layout).toEqual({ classifiers: { "n-order-item": { x: 16, y: 166, w: 272, h: 110 } } });
+        expect(byTestId(container, "toast").textContent).toBe("已调整「订单行 OrderItem」大小（272 × 110，导出同步；「重置布局」可恢复）");
         validatedXml(store);
 
         // Fresh mount: w / n handles cannot cross the package inner padding (16 / 34); right / bottom stay fixed → natural size.
@@ -372,23 +374,26 @@ describe("class / interface resize drag (AC-92 – AC-97)", () => {
         expect(after.pkgNatural["pkg-product"]).toEqual({ w: 277, h: 192 });
         expect(validatedXml(a.store)).toContain('<mxGeometry x="36" y="34" width="225" height="142" as="geometry" />');
 
-        // Into another package: drag from (450, 100) to (800, 100) — pkg-pay starts at x = 669 after the
-        // widened pkg-product; relative x = 752 − 669 = 83, y = 34.
+        // Into another package (v1.8 §17.5, 0.5.0): grab near the box's top-left corner and drop into
+        // the free strip below 支付's auto nodes (n-alipay ends at rel y = 320 → 328 keeps an 8px gap);
+        // the old rel (83, 34) landing overlapped n-channel and would be pushed away by avoidance.
+        // pkg-pay starts at x = 669 after the widened pkg-product; top-left rel = (685 − 669, 356 − 28) = (16, 328).
         const b = await mountPanel({ model: structuredClone(resized) });
         mockSvgRect(b.container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
-        await fireEvent.pointerDown(nodeEl(b.container, "n-product"), { button: 0, clientX: 450, clientY: 100 });
-        await fireEvent.pointerMove(window, { clientX: 800, clientY: 100 });
+        await fireEvent.pointerDown(nodeEl(b.container, "n-product"), { button: 0, clientX: 403, clientY: 63 });
+        await fireEvent.pointerMove(window, { clientX: 686, clientY: 357 });
         expect(queryByTestId(b.container, "node-chip")?.getAttribute("data-kind")).toBe("in");
-        expect(nodeNums(b.container, "n-product")).toEqual({ x: 752, y: 62, w: 225, h: 142 });
-        await fireEvent.pointerUp(window, { clientX: 800, clientY: 100 });
+        expect(nodeNums(b.container, "n-product")).toEqual({ x: 685, y: 356, w: 225, h: 142 });
+        await fireEvent.pointerUp(window, { clientX: 686, clientY: 357 });
         const state = b.store.getState().file.model;
         expect(state.classifiers.find((c) => c.id === "n-product")!.packageId).toBe("pkg-pay");
-        expect(state.layout).toEqual({ classifiers: { "n-product": { x: 83, y: 34, w: 225, h: 142 } } });
+        expect(state.layout).toEqual({ classifiers: { "n-product": { x: 16, y: 328, w: 225, h: 142 } } });
         expect(byTestId(b.container, "toast").textContent).toBe("已将「商品 Product」移入「支付」包（停在落点，位置已保存）");
-        // pkg-product is now empty (172 wide), pkg-pay shifts to x = 584; the node sits at 584 + 83 = 667.
+        // pkg-product is now empty (172 wide), pkg-pay shifts to x = 584 and grows 16px taller than the
+        // dropped node's bottom; the node sits at 584 + 16 = 600.
         const afterB = computeClassLayout(state, "zh");
         expect(afterB.pkgBoxes["pkg-pay"].x).toBe(584);
-        expect(afterB.boxes["n-product"]).toEqual({ x: 667, y: 62, w: 225, h: 142 });
+        expect(afterB.boxes["n-product"]).toEqual({ x: 600, y: 356, w: 225, h: 142 });
     });
 
     it("root-level node: se grows the box, w handle may cross the left margin (normalized shift); exports are valid", async () => {

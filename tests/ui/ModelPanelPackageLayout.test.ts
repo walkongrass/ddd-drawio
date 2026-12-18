@@ -67,32 +67,35 @@ describe("package drag to move (AC-42, AC-49, AC-44)", () => {
         expect(pkgNums(container, "pkg-pay").x).toBe(629);
 
         const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
+        // v1.8 §17.5 (0.5.0): the old landing (416, 48) overlapped 支付 (auto roots reflow to 订单 28..360,
+        // 支付 386..758 × 28..364) and would be pushed away by avoidance; land below them instead:
+        // delta (30, 344) → (416, 372) keeps an exact 8px gap to 支付's bottom edge (364).
         await fireEvent.pointerDown(frame, { button: 0, clientX: 100, clientY: 100 });
-        await fireEvent.pointerMove(window, { clientX: 130, clientY: 120 });
+        await fireEvent.pointerMove(window, { clientX: 130, clientY: 444 });
 
         // Frozen during the drag: the dragged package follows 1:1, other roots stay put, no normalization.
-        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 372, w: 217, h: 152 });
         expect(pkgNums(container, "pkg-order").x).toBe(28);
         expect(pkgNums(container, "pkg-pay").x).toBe(629);
         expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(true);
         expect(byTestId(container, "form-title").textContent).toBe("商品");
 
-        await fireEvent.pointerUp(window, { clientX: 130, clientY: 120 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 48 } } });
+        await fireEvent.pointerUp(window, { clientX: 130, clientY: 444 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 372 } } });
         expect(byTestId(container, "toast").textContent).toBe("已移动「商品」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
         expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(false);
 
         // After release the committed layout normalizes and reflows the remaining auto roots compactly.
         const after = computeClassLayout(store.getState().file.model, "zh");
-        expect(after.pkgBoxes["pkg-product"]).toMatchObject({ x: 416, y: 48 });
+        expect(after.pkgBoxes["pkg-product"]).toMatchObject({ x: 416, y: 372 });
         expect(after.pkgBoxes["pkg-order"].x).toBe(28);
         expect(after.pkgBoxes["pkg-pay"].x).toBe(386);
-        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 372, w: 217, h: 152 });
         expect(pkgNums(container, "pkg-pay").x).toBe(386);
 
         const xml = validatedXml(store);
-        expect(xml).toContain('<mxGeometry x="416" y="48" width="217" height="152" as="geometry" />');
+        expect(xml).toContain('<mxGeometry x="416" y="372" width="217" height="152" as="geometry" />');
     });
 
     it("moving a root package past the left edge: frozen negative coords, then normalization shift + scroll compensation", async () => {
@@ -103,11 +106,13 @@ describe("package drag to move (AC-42, AC-49, AC-44)", () => {
         const scroller = container.querySelector(".uml-canvas-scroll") as HTMLElement;
         scroller.scrollLeft = 100;
 
-        // pkg-order starts at world (28, 28); drag delta x = -200 → world x = -172.
+        // pkg-order starts at world (28, 28). v1.8 §17.5 (0.5.0): after commit the auto roots reflow to
+        // x = 28..245 / 271.., so the old x = -172 landing overlapped 商品 and would be pushed away;
+        // drag delta x = -344 → world x = -316 (right edge 16 → 12px gap to 商品 at 28).
         const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-order"]') as Element;
         await fireEvent.pointerDown(frame, { button: 0, clientX: 300, clientY: 120 });
-        await fireEvent.pointerMove(window, { clientX: 100, clientY: 120 });
-        expect(pkgNums(container, "pkg-order").x).toBe(-172);
+        await fireEvent.pointerMove(window, { clientX: -44, clientY: 120 });
+        expect(pkgNums(container, "pkg-order").x).toBe(-316);
         expect(pkgNums(container, "pkg-product").x).toBe(386);
         expect(scroller.classList.contains("is-pkg-drag")).toBe(true);
         // An overflow: visible scroller is no longer a scroll container: keep the stage visually in
@@ -116,19 +121,19 @@ describe("package drag to move (AC-42, AC-49, AC-44)", () => {
         expect(stage.style.transform).toBe("translate(-100px)");
         scroller.scrollLeft = 0;
 
-        await fireEvent.pointerUp(window, { clientX: 100, clientY: 120 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-order": { x: -172, y: 28 } } });
+        await fireEvent.pointerUp(window, { clientX: -44, clientY: 120 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-order": { x: -316, y: 28 } } });
         const after = computeClassLayout(store.getState().file.model, "zh");
-        expect(after.shift).toEqual({ x: 200, y: 0 });
+        expect(after.shift).toEqual({ x: 344, y: 0 });
         expect(after.pkgBoxes["pkg-order"].x).toBe(28);
-        // The remaining auto roots re-pack compactly from x = 28 in world coords, then shift by dx = 200.
-        expect(after.pkgBoxes["pkg-product"].x).toBe(228);
-        expect(after.pkgBoxes["pkg-pay"].x).toBe(471);
+        // The remaining auto roots re-pack compactly from x = 28 in world coords, then shift by dx = 344.
+        expect(after.pkgBoxes["pkg-product"].x).toBe(372);
+        expect(after.pkgBoxes["pkg-pay"].x).toBe(615);
         expect(pkgNums(container, "pkg-order").x).toBe(28);
         expect(scroller.classList.contains("is-pkg-drag")).toBe(false);
         expect(stage.style.transform).toBe("");
         // Compensation uses the scroll offset captured before the drag (100), not the snapped 0.
-        expect(scroller.scrollLeft).toBe(300);
+        expect(scroller.scrollLeft).toBe(444);
         expect(byTestId(container, "toast").textContent).toBe("已移动「订单」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
         const xml = validatedXml(store);
         expect(xml).toContain('<mxGeometry x="28" y="28" width="332" height="338" as="geometry" />');
@@ -160,13 +165,14 @@ describe("package drag to move (AC-42, AC-49, AC-44)", () => {
         await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
         expect(byTestId(container, "zoom-pct").textContent).toBe("50%");
 
-        // Screen delta (15, 10) at 50% zoom = view delta (30, 20).
+        // Screen delta (15, 172) at 50% zoom = view delta (30, 344) → (416, 372), below the reflowed auto
+        // roots (v1.8 §17.5: the old (416, 48) landing overlapped 支付).
         const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
         await fireEvent.pointerDown(frame, { button: 0, clientX: 200, clientY: 100 });
-        await fireEvent.pointerMove(window, { clientX: 215, clientY: 110 });
-        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 48, w: 217, h: 152 });
-        await fireEvent.pointerUp(window, { clientX: 215, clientY: 110 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 48 } } });
+        await fireEvent.pointerMove(window, { clientX: 215, clientY: 272 });
+        expect(pkgNums(container, "pkg-product")).toEqual({ x: 416, y: 372, w: 217, h: 152 });
+        await fireEvent.pointerUp(window, { clientX: 215, clientY: 272 });
+        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 416, y: 372 } } });
     });
 });
 
@@ -228,10 +234,19 @@ describe("nested packages (AC-43)", () => {
         expect(pkgNums(container, "child")).toEqual({ x: parentBox.x + 16, y: parentBox.y + 34, w: 284, h: 188 });
         expect(pkgNums(container, "parent")).toEqual({ x: parentBox.x, y: parentBox.y, w: 316, h: 238 });
         await fireEvent.pointerUp(window, { clientX: 400, clientY: 380 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 34, w: 284, h: 188 } } });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「子」包大小（284 × 188，导出同步）");
+        // v1.8 §17.6 (0.5.0): once 子 is a manual package its auto sibling node p (inside 父) would sit
+        // at (82, 34) on top of it → p is pinned as a manual node and pushed below 子 to (82, 234);
+        // 父 grows to enclose both (width 16 + 284 + 16 = 316, height 234 + 58 + 16 = 308).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: { child: { x: 16, y: 34, w: 284, h: 188 } },
+            classifiers: { p: { x: 82, y: 234 } }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「子」包大小（284 × 188，导出同步；已自动避让重叠：「P」 移到最近空位）"
+        );
         const after = computeClassLayout(store.getState().file.model, "zh");
-        expect(after.pkgNatural["parent"]).toEqual({ w: 316, h: 238 });
+        expect(after.pkgNatural["parent"]).toEqual({ w: 316, h: 308 });
+        expect(after.boxes.p).toMatchObject({ x: after.pkgBoxes.parent.x + 82, y: after.pkgBoxes.parent.y + 234 });
         validatedXml(store);
     });
 
@@ -249,7 +264,15 @@ describe("nested packages (AC-43)", () => {
         await fireEvent.pointerMove(window, { clientX: 900, clientY: 300 });
         expect(pkgNums(container, "child")).toEqual({ x: parentBox.x + 16, y: parentBox.y + 34, w: 184, h: 108 });
         await fireEvent.pointerUp(window, { clientX: 900, clientY: 300 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { child: { x: 16, y: 34, w: 184, h: 108 } } });
+        // v1.8 §17.6 (0.5.0): committing 子 as a manual package makes its auto sibling node p overlap it
+        // (p would auto-place at (32, 34)) → p is pinned and pushed below 子 to (32, 154).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: { child: { x: 16, y: 34, w: 184, h: 108 } },
+            classifiers: { p: { x: 32, y: 154 } }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「子」包大小（184 × 108，导出同步；已自动避让重叠：「P」 移到最近空位）"
+        );
         validatedXml(store);
     });
 });
@@ -285,8 +308,14 @@ describe("package resize handles (AC-43, AC-49)", () => {
         await fireEvent.pointerMove(window, { clientX: 340, clientY: 330 });
         expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 257, h: 182 });
         await fireEvent.pointerUp(window, { clientX: 340, clientY: 330 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28, w: 257, h: 182 } } });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（257 × 182，导出同步）");
+        // v1.8 §17.6 (0.5.0): resizing 商品 commits a manual override at its spot; the automatic root
+        // 支付 reflows to (386, 28) underneath it → 支付 is pushed below 商品 (bottom 210 → y = 220).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: { "pkg-product": { x: 386, y: 28, w: 257, h: 182 }, "pkg-pay": { x: 386, y: 220 } }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「商品」包大小（257 × 182，导出同步；已自动避让重叠：「支付」包 移到最近空位）"
+        );
         expect(container.querySelector(".uml-pkg-frame.is-selected")?.getAttribute("data-pkg")).toBe("pkg-product");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
         const xml = validatedXml(store);
@@ -306,8 +335,14 @@ describe("package resize handles (AC-43, AC-49)", () => {
         // Cannot shrink below the natural size 217×152.
         expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 217, h: 152 });
         await fireEvent.pointerUp(window, { clientX: 20, clientY: 20 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28, w: 217, h: 152 } } });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（217 × 152，导出同步）");
+        // v1.8 §17.6 (0.5.0): even a shrink-to-natural commit makes 商品 manual at (386, 28), so the
+        // automatic root 支付 reflowing underneath is pushed below it (bottom 180 → y = 188).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: { "pkg-product": { x: 386, y: 28, w: 217, h: 152 }, "pkg-pay": { x: 386, y: 188 } }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「商品」包大小（217 × 152，导出同步；已自动避让重叠：「支付」包 移到最近空位）"
+        );
     });
 
     it("nw handle moves the origin and grows both axes (including negative y)", async () => {
@@ -323,10 +358,21 @@ describe("package resize handles (AC-43, AC-49)", () => {
         // Frozen frame during the drag: the origin moves left/up by 30/20, width/height grow by 30/20.
         expect(pkgNums(container, "pkg-product")).toEqual({ x: 356, y: 8, w: 247, h: 172 });
         await fireEvent.pointerUp(window, { clientX: 70, clientY: 80 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: 356, y: 8, w: 247, h: 172 } } });
-        // y = 8 overflows the top margin → normalized page y is 28 (shift dy = 20).
+        // v1.8 §17.6 (0.5.0): the enlarged 商品 box (356..603 × 8..180) pushes the automatic roots:
+        // 支付 yields below it to (386, 188) and 订单 yields left to (12, 28).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: {
+                "pkg-product": { x: 356, y: 8, w: 247, h: 172 },
+                "pkg-pay": { x: 386, y: 188 },
+                "pkg-order": { x: 12, y: 28 }
+            }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「商品」包大小（247 × 172，导出同步；已自动避让重叠：「支付」包、「订单」包 移到最近空位）"
+        );
+        // x = 12 / y = 8 overflow the top-left margin → shift (16, 20), page y of 商品 = 28.
         const after = computeClassLayout(store.getState().file.model, "zh");
-        expect(after.shift).toEqual({ x: 0, y: 20 });
+        expect(after.shift).toEqual({ x: 16, y: 20 });
         expect(after.pkgBoxes["pkg-product"].y).toBe(28);
         validatedXml(store);
     });
@@ -347,14 +393,24 @@ describe("package resize handles (AC-43, AC-49)", () => {
         expect(pkgNums(container, "pkg-product")).toEqual({ x: -34, y: 28, w: 637, h: 152 });
         expect(pkgNums(container, "pkg-order").x).toBe(28);
         await fireEvent.pointerUp(window, { clientX: 80, clientY: 300 });
-        expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-product": { x: -34, y: 28, w: 637, h: 152 } } });
+        // v1.8 §17.6 (0.5.0): the widened 商品 box (-34..603 × 28..180) pushes the automatic roots:
+        // 订单 yields below to (28, 372), 支付 yields above to (28, -316).
+        expect(store.getState().file.model.layout).toEqual({
+            packages: {
+                "pkg-product": { x: -34, y: 28, w: 637, h: 152 },
+                "pkg-order": { x: 28, y: 372 },
+                "pkg-pay": { x: 28, y: -316 }
+            }
+        });
+        expect(byTestId(container, "toast").textContent).toBe(
+            "已调整「商品」包大小（637 × 152，导出同步；已自动避让重叠：「订单」包、「支付」包 移到最近空位）"
+        );
         const after = computeClassLayout(store.getState().file.model, "zh");
-        expect(after.shift).toEqual({ x: 62, y: 0 });
+        expect(after.shift).toEqual({ x: 62, y: 344 });
         expect(after.pkgBoxes["pkg-product"].x).toBe(28);
         expect(after.pkgBoxes["pkg-product"].w).toBe(637);
-        expect(pkgNums(container, "pkg-product")).toMatchObject({ x: 28, y: 28, w: 637, h: 152 });
+        expect(pkgNums(container, "pkg-product")).toMatchObject({ x: 28, y: 372, w: 637, h: 152 });
         expect(scroller.scrollLeft).toBe(112);
-        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（637 × 152，导出同步）");
         validatedXml(store);
     });
 
