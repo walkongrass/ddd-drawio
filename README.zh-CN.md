@@ -28,25 +28,6 @@
 
 导出图中会显示：包名与包几何（含手动位置 / 尺寸覆盖）、类 / 接口框的手动位置与手动宽高、类 / 接口名、抽象类标记、所有属性 / 方法行（含可见性符号与 static / abstract 样式）、关系线型、关系标签、起点 / 终点多重度、关联类连接虚线。模型中的原始成员文本（包括 `{static}` / `{abstract}` 标记）保持原样（标记仅不出现在图中）。
 
-## 导出文件说明
-
-- 非压缩 XML，单页 `<diagram id="class-diagram">`（中文界面「类图」/ 英文界面「Class Diagram」）；`agent="siyuan-uml-class-diagram"`，可直接用文本 diff。
-- **包**：透明虚线容器 + 左上角 `«package» 包名` 标签页，支持嵌套（子包 / 类框的 `parent` 指向所属包，坐标为相对父包）。手动移动 / 改大小后按覆盖后的相对几何与尺寸导出；根包拖出左 / 上缘时整图已归一化平移，所有页面坐标恒为非负、页面按内容外扩。
-- **类 / 接口**：draw.io 原生 `swimlane` 三分区（类名 / 属性 / 方法）；接口为 `«interface»` 双行头，抽象类名斜体；`{static}` 成员下划线、`{abstract}` 成员斜体；空分区保留一条窄带；每个成员行都是独立子 cell，在 draw.io 中可直接双击改字，拖动类框时子行随框移动。手动拖动过的类 / 接口框 `parent` 不变（仍为所属包或根层），几何按最终布局盒写出（包内相对包原点、未分包为根坐标，均为非负页面坐标）；手动改过大小的类 / 接口框（`layout.classifiers[id].w / h`，有效尺寸 = max(自然尺寸, 手动宽高)）按最终有效宽高写出；页面尺寸包含手动节点。
-- **7 种关系**：draw.io 官方 UML 2.5 线型、箭头与菱形——继承 `endArrow=block;endFill=0`；实现另加 `dashed=1`；聚合 `startArrow=diamondThin;startFill=0`；组合 `startFill=1`；依赖 `endArrow=open;dashed=1`；关联与有向关联两端 / 起点无箭头，其中有向关联为实线 + 目标端开放箭头 `startArrow=none;endArrow=open;endFill=0;endSize=10`（无 `dashed`）。未被遮挡的关系为直线，被遮挡的关系为 `orthogonalEdgeStyle` 折线（2 个中间拐点 + 锁定端口）。关系边都在根层，支持跨包连线。
-- **关联类**：被挂为关联类（`relations[].associationClassId`）的关系额外导出一条自由端点虚线边 `rel-assoc-{edgeId}`（`edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#475569;strokeWidth=1.5`；`sourcePoint` 为关系线中段锚点、`targetPoint` 为关联类框最近落点；无 `value` / `source` / `target`）；原关系边不变，页面尺寸包含关联类。
-- **关系标签与多重度**：关系边 cell 的 `value` 为空；标签非空时是独立文本顶点（`rel-label-*`），多重度非空时各是独立文本顶点（`rel-mf-*` / `rel-mt-*`），矩形与预览一致（多重度贴近端点、不压类框与标签）。
-- 可在 draw.io 桌面版、diagrams.net 网页版或 VS Code Draw.io 插件中打开并继续编辑。
-
-## 数据与隐私
-
-- **多工程存储**（`data/storage/petal/ddd-drawio/`）：工程索引 `index.json`（`schemaVersion: 4`，`rev`、`activeProjectId`、`projects[]` 每项 `{ id, name, createdAt }`；`name` 是 `model.name` 的列表镜像，权威值在工程文件里）+ 滚动备份 `index.bak.json`（`index.json` 损坏时自动从备份恢复、重写索引并在面板顶部提示）+ 每工程一个文件 `projects/<projectId>.json`（`{ schemaVersion: 4, rev, updatedAt, model }`）。每工程独立 `rev`：写前重读该工程文件的磁盘 `rev`，较新则以最后保存为准并在顶部提示冲突；索引写入一律读-改-写合并，多窗口新建 / 重命名工程不会互相覆盖。文件随工作空间同步与备份，插件不联网、不上传任何数据。
-- **旧单模型迁移**：升级后首次打开若只有旧 `model.json`（v2 / v3 或裸模型），自动迁移为第一个工程 `prj-legacy`（沿用原模型名，空名保持为空；内容、`layout`、`rev` 与 `updatedAt` 无损）；`model.json` 原样保留为只读备份、不再改写；迁移幂等，中途写失败时内存中的模型仍可用，重试即可完成（不产生重复工程）；`index.json` 与 `index.bak.json` 均损坏时若有 `model.json` 会据此重建 `prj-legacy`（其余 `projects/*.json` 不删除）。
-- **模型字段**：`Model` 既有结构不变；0.2.0 新增可选字段 `relations[].associationClassId`（关联类节点 id；缺省 / 无关联类时不序列化）与 `layout.classifiers[id].w / h`（类 / 接口手动宽高；有限数取整并钳 [1, 100000]，实际生效下限为内容自然尺寸；无此字段时按自然尺寸）；`layout.packages[id]` 仍保存手动包位置 / 尺寸；`layout.classifiers[id]` 的 `x / y` 为包内相对所属包有效框左上角的坐标，未分包为世界坐标（归一化前，可为负，整数 ±100000）；`layout` 仅当 `packages` 或 `classifiers` 任一非空时出现。旧 `schemaVersion: 2 / 3` 的工程文件照常读入，下次保存写回 v4（旧 v3 `model.json` 由迁移路径升级）。
-- **兼容说明**：有向关联与关联类仅 0.2.0+ 识别——旧版 0.1.x 打开含新字段的工程会忽略关联类虚线、有向关联退化为普通关联（原关系本身不受影响）。
-- 导出文件通过系统「另存为」对话框写入你选择的本地目录；导出内容只包含模型数据与固定文案。
-- **旧版 DDD 数据**：如工作空间中存在旧 DDD 版模型（`schemaVersion: 1` 或含 `contexts / aggregates / relationships / domainServices` 键），加载时不会崩溃也不会自动转换——空旧模型静默重置为空 UML 模型；非空旧模型先备份到同目录 `model.v1.backup.json`，再以空工程启动并在面板顶部给出提示。
-
 ## 截图
 
 建模面板：顶栏「工程 [名称 ▾]」——名称输入框直接改当前工程名，▾ 打开工程列表；左侧模型结构树、中间实时预览、右侧属性表单；「＋」连线把手悬停才显示。
