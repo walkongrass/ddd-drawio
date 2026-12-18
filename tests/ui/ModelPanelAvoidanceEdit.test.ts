@@ -1,11 +1,12 @@
-import { fireEvent, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layoutConflicts } from "@/model/drawio/avoidance";
 import { computeClassLayout } from "@/model/drawio/classLayout";
 import { createSampleModel } from "@/model/uml/sample";
 import type { Classifier, Model, ModelFile } from "@/model/uml/types";
 import type { WorkspaceIndexFile } from "@/model/uml/storage";
-import { byTestId, fakePlugin, mountPanel, queryByTestId, wait } from "./helpers";
+import ModelPanel from "@/ui/ModelPanel.svelte";
+import { FIXED_NOW, byTestId, fakePlugin, mountPanel, queryByTestId, wait } from "./helpers";
 
 // ---------------------------------------------------------------------------
 // Fixtures (offsets come from the plugin layout geometry; see legalizeModel)
@@ -821,6 +822,42 @@ describe("legacy project opening on the panel (§17.9 UI: startup toast, switch,
         expect(store.getState().file.rev).toBe(1);
         expect(store.getState().file.model.layout).toEqual({ packages: { "pkg-order": { x: 900, y: 420 } } });
         expect(plugin.files["projects/prj-legacy.json"]).toMatchObject({ rev: 1 });
+    });
+
+    it("F7 (AC-184e): a panel instance torn down before the deferred load-avoid toast fires does not swallow it — the next mount shows it exactly once", async () => {
+        // SiYuan auto-restoring the custom tab at boot: a transient instance mounts and is destroyed
+        // within AVOID_LOAD_TOAST_DELAY_MS; the surviving instance must still show the toast.
+        const first = await mountPanel({ model: manualPFixture(122) });
+        expect(toastText(first.container)).toBe("");
+        first.unmount();
+        // Cleanup only cancels the timer — the pending moves were NOT consumed by the dead instance.
+        expect(first.store.peekAvoidMoved()).toEqual(["node:b"]);
+        await wait(220);
+        expect(first.store.peekAvoidMoved()).toEqual(["node:b"]);
+
+        const second = render(ModelPanel, { props: { store: first.store, now: () => FIXED_NOW } });
+        await waitFor(() => expect(toastText(second.container)).toBe(avoidToast("「订单行 OrderItem」")), { timeout: 1500 });
+        // Consumed exactly once by the instance that actually showed the toast.
+        expect(first.store.peekAvoidMoved()).toEqual([]);
+        expect(first.store.consumeAvoidMoved()).toEqual([]);
+
+        // "只弹一次": after the surviving instance is gone, a later mount has nothing pending → no toast.
+        second.unmount();
+        const third = render(ModelPanel, { props: { store: first.store, now: () => FIXED_NOW } });
+        await wait(220);
+        expect(toastText(third.container)).toBe("");
+    });
+
+    it("F7 (AC-184e): two panel instances mounted within the same delay window still emit the load-avoid toast only once", async () => {
+        const first = await mountPanel({ model: manualPFixture(122) });
+        const second = render(ModelPanel, { props: { store: first.store, now: () => FIXED_NOW } });
+        const texts = (): string[] => [toastText(first.container), toastText(second.container)];
+        await waitFor(() => expect(texts().filter((text) => text !== "")).toEqual([avoidToast("「订单行 OrderItem」")]), {
+            timeout: 1500
+        });
+        await wait(220);
+        expect(texts().filter((text) => text !== "")).toHaveLength(1);
+        expect(first.store.peekAvoidMoved()).toEqual([]);
     });
 
     it("switching to a project with legacy overlaps legalises it on open and shows the avoid toast instead of the switch toast; switching back keeps the plain toast", async () => {

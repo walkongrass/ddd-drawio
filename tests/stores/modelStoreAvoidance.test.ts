@@ -169,6 +169,26 @@ describe("modelStore — §17.9 load-time avoidance (startup active project)", (
         store.dispose();
     });
 
+    it("peekAvoidMoved() returns a non-destructive copy of the pending moves; consumeAvoidMoved() still clears them (F7 / AC-184e)", async () => {
+        const plugin = fakePlugin(seedWorkspace([{ id: "prj-a", name: "旧工程", model: conflictingSample(), rev: 3 }], "prj-a"));
+        const store = createModelStore(plugin, { debounceMs: 1000, now });
+        await store.load();
+
+        // Repeated peeks return the same pending keys and never clear them; the result is a copy.
+        const peeked = store.peekAvoidMoved();
+        expect(peeked).toEqual(CONFLICTING_MOVED);
+        peeked.push("node:tampered");
+        expect(store.peekAvoidMoved()).toEqual(CONFLICTING_MOVED);
+        expect(store.peekAvoidMoved()).toEqual(CONFLICTING_MOVED);
+
+        // Consuming (the panel does this only once the toast is really shown) clears peek too.
+        expect(store.consumeAvoidMoved()).toEqual(CONFLICTING_MOVED);
+        expect(store.peekAvoidMoved()).toEqual([]);
+        expect(store.consumeAvoidMoved()).toEqual([]);
+        expect(store.peekAvoidMoved()).toEqual([]);
+        store.dispose();
+    });
+
     it("is idempotent: a second store instance loading the same files writes nothing, keeps rev / bytes and reports no moved keys", async () => {
         const plugin = fakePlugin(seedWorkspace([{ id: "prj-a", name: "旧工程", model: conflictingSample(), rev: 3 }], "prj-a"));
         const first = createModelStore(plugin, { debounceMs: 1000, now });

@@ -108,3 +108,11 @@ export type CommitEdit = (mutate: (m: Model) => void, active?: EditActive, opts?
 
 /** §17.9: short delay (ms) before the load-avoidance toast appears once the panel is visible. */
 export const AVOID_LOAD_TOAST_DELAY_MS = 120;
+
+/**
+ * §17.9 (0.5.0 F7): how long (ms) the load-avoidance toast stays up. When SiYuan restores the panel tab
+ * at boot the workspace was already legalised during the plugin's initial load, so this one-shot
+ * notice appears while the app is still starting — keep it on screen longer than the regular action
+ * feedback (2.6–3.6s) so the user actually sees that their shapes were moved and saved.
+ */
+export const AVOID_LOAD_TOAST_MS = 8000;

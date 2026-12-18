@@ -113,6 +113,13 @@ export interface ModelStore {
      * read. The panel formats the avoidance toast from the current model.
      */
     consumeAvoidMoved(): string[];
+    /**
+     * v1.8 §17.9 (0.5.0 F7): non-destructive copy of the pending moves above. The panel peeks when it
+     * schedules the deferred load-avoidance toast and only consumes once the toast is really shown, so
+     * a panel instance torn down before the timer fires (SiYuan restoring the tab at boot) cannot
+     * swallow the notice — the next mount still sees the moves pending.
+     */
+    peekAvoidMoved(): string[];
     /** Clears pending timers (call flush() first when unloading). */
     dispose(): void;
 }
@@ -787,6 +794,10 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             const moved = pendingAvoidMoved;
             pendingAvoidMoved = [];
             return moved;
+        },
+
+        peekAvoidMoved(): string[] {
+            return [...pendingAvoidMoved];
         },
 
         dispose(): void {

@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createSampleModel } from "@/model/uml/sample";
 import type { Model } from "@/model/uml/types";
-import { appendAvoidSuffix, avoidMovedList, avoidNamesText, avoidSuffixText, avoidToastText, type AvoidCommit } from "@/ui/avoid";
+import { appendAvoidSuffix, avoidMovedList, avoidNamesText, avoidSuffixText, avoidToastText, AVOID_LOAD_TOAST_DELAY_MS, AVOID_LOAD_TOAST_MS, type AvoidCommit } from "@/ui/avoid";
 import { useEn, useZh } from "./helpers";
 
 afterEach(() => {
     useZh();
+});
+
+describe("load-avoidance toast timing (§17.9, 0.5.0 F7)", () => {
+    it("keeps the short 120ms deferral but shows the startup load-avoid toast long enough to be seen during boot", () => {
+        expect(AVOID_LOAD_TOAST_DELAY_MS).toBe(120);
+        // The restored-tab path shows this one-shot notice while SiYuan is still booting: it must stay
+        // up clearly longer than the regular action feedback (2.6–3.6s) — see AC-184e / F7.
+        expect(AVOID_LOAD_TOAST_MS).toBe(8000);
+        expect(AVOID_LOAD_TOAST_MS).toBeGreaterThan(3600);
+    });
 });
 
 function tinyModel(): Model {

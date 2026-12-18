@@ -69,6 +69,7 @@
         avoidSuffixText,
         avoidToastText,
         AVOID_LOAD_TOAST_DELAY_MS,
+        AVOID_LOAD_TOAST_MS,
         type AvoidCommit,
         type EditActive,
         type EditOutcome
@@ -403,6 +404,18 @@
         }
     });
 
+    // v1.8 §17.9 (0.5.0 F7): the load-avoidance toast is scheduled whenever the workspace is loaded and
+    // moves are still pending. Reading `storeState.loaded` / `storeState.file` makes this re-run on
+    // mount (the panel usually mounts after `store.load()` — including SiYuan auto-restoring the tab at
+    // boot) and after later store publishes (a cold boot where the restored panel mounts before the
+    // plugin's initial load finishes). The moves are consumed inside the timer, not here.
+    $effect(() => {
+        if (!storeState.loaded || !storeState.file) {
+            return;
+        }
+        scheduleLoadAvoidToast();
+    });
+
     const saveState = $derived(storeState.error ? "error" : storeState.saving ? "saving" : storeState.savedAt ? "saved" : storeState.dirty ? "dirty" : "idle");
     const saveText = $derived.by(() => {
         if (storeState.error) {
@@ -438,6 +451,33 @@
             toastMsg = "";
             toastTimer = null;
         }, ms);
+    }
+
+    /**
+     * v1.8 §17.9 (0.5.0 F7): a project was legalised while the workspace loaded → show the deferred
+     * load-avoidance toast. The pending moves are only *peeked* when scheduling and *consumed* when the
+     * toast is really shown: an instance torn down before the timer fires (SiYuan restoring the custom
+     * tab at boot) neither swallows the notice nor consumes it, so the next mount schedules it again
+     * and the toast appears exactly once on whichever instance survives.
+     */
+    function scheduleLoadAvoidToast(): void {
+        if (loadAvoidTimer !== null || store.peekAvoidMoved().length === 0) {
+            return;
+        }
+        loadAvoidTimer = setTimeout(() => {
+            loadAvoidTimer = null;
+            if (!panelEl || !panelEl.isConnected) {
+                return;
+            }
+            const moved = store.consumeAvoidMoved();
+            if (moved.length === 0) {
+                return;
+            }
+            const text = avoidToastText(store.getState().file.model, moved);
+            if (text !== "") {
+                showToast(text, AVOID_LOAD_TOAST_MS);
+            }
+        }, AVOID_LOAD_TOAST_DELAY_MS);
     }
 
     function askConfirm(title: string, lines: string[], onConfirm: () => void, confirmLabel?: string): void {
@@ -2380,18 +2420,6 @@
         // v1.6 §12.7: keep the ⛶ 系统全屏 button state in sync with the browser's fullscreen state.
         document.addEventListener("fullscreenchange", syncSystemFs);
         document.addEventListener("webkitfullscreenchange", syncSystemFs);
-        // v1.8 §17.9: a project legalised when the workspace loaded (the panel mounts after
-        // `store.load()`) → show the avoidance toast shortly after the panel appears.
-        const loadMoved = store.consumeAvoidMoved();
-        if (loadMoved.length > 0) {
-            loadAvoidTimer = setTimeout(() => {
-                loadAvoidTimer = null;
-                const text = avoidToastText(store.getState().file.model, loadMoved);
-                if (text !== "") {
-                    showToast(text, 3600);
-                }
-            }, AVOID_LOAD_TOAST_DELAY_MS);
-        }
         return () => {
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
@@ -2399,6 +2427,8 @@
             document.removeEventListener("mousedown", onDocumentMouseDown);
             document.removeEventListener("fullscreenchange", syncSystemFs);
             document.removeEventListener("webkitfullscreenchange", syncSystemFs);
+            // v1.8 §17.9 (0.5.0 F7): a pending load-avoidance toast is only cancelled here — never
+            // consumed — so the instance that replaces this one (tab restore at boot) shows it.
             if (loadAvoidTimer !== null) {
                 clearTimeout(loadAvoidTimer);
                 loadAvoidTimer = null;

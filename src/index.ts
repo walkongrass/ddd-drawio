@@ -40,8 +40,14 @@ export default class UmlClassDiagramPlugin extends Plugin {
     async onload(): Promise<void> {
         setMessages(this.i18n as Record<string, string>, window.siyuan?.config?.lang);
         this.store = createModelStore(this);
-        await this.store.load();
-
+        // v1.8 §17.9 (0.5.0 F7): register the panel tab type (and the other entries) BEFORE awaiting the
+        // initial workspace load. SiYuan restores the previous session's tabs right after the plugins
+        // start loading; when the restore runs while `store.load()` is still in flight, the custom tab
+        // must already find this plugin's model factory — otherwise it stays stuck on SiYuan's
+        // "plugin tab unavailable" placeholder and the restored panel (and its load-avoidance toast)
+        // never appears. The panel mounted during that window renders the empty state briefly; the
+        // store publishes the loaded workspace as soon as `load()` settles (the panel's load-avoid
+        // toast effect waits for `storeState.loaded`).
         this.addIcons(ICON_SVG);
         this.registerTab();
         this.addTopBar({
@@ -61,6 +67,8 @@ export default class UmlClassDiagramPlugin extends Plugin {
         window.addEventListener("blur", this.onWindowBlur);
         document.addEventListener("visibilitychange", this.onVisibilityChange);
         window.addEventListener("beforeunload", this.onBeforeUnload);
+
+        await this.store.load();
     }
 
     onunload(): void {
