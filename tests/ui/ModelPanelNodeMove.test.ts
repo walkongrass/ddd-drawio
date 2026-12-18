@@ -563,7 +563,7 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
     it("updates the canvas hint and adds the two 'v6 改需口径' help items", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除"
+            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏"
         );
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
@@ -581,7 +581,7 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
         model.layout = { classifiers: { "n-order": { x: 16, y: 126 } } };
         const { container } = await mountPanel({ model, lang: "en_US" });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item"
+            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane"
         );
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
