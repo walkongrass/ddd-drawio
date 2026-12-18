@@ -268,3 +268,51 @@ export function directedAssociationModel(): Model {
         ]
     };
 }
+
+/**
+ * Ninth golden fixture (v1.5 §11.2 / §11.3 / §11.6): note labels + dashed links.
+ * ① note on class 订单 Order inside 订单 package (auto placement: outermost container R right,
+ *    pushed down by the neighbouring 营销 package);
+ * ② note on package 订单 (auto placement: R right, shifted below note ①);
+ * ③ note on the 订单 → 支付 relation, routed as a between-lanes polyline around 优惠券 and also
+ *    carrying an association class anchored below the midpoint (note sits on the other side);
+ * ④ manual note (layout.notes world x = −60 / y = −30) on 支付 Payment with a line break →
+ *    negative-coordinate normalization shift dx / dy and page growth.
+ */
+export function notesModel(): Model {
+    return {
+        name: "备注示例",
+        packages: [
+            { id: "p-order", parentId: null, name: "订单" },
+            { id: "p-mid", parentId: null, name: "营销" },
+            { id: "p-pay", parentId: null, name: "支付" }
+        ],
+        classifiers: [
+            classifier("n-order", "class", "p-order", "订单 Order", ["- id: UUID", "- total: Money"], ["+ submit(): void"]),
+            classifier("n-item", "class", "p-order", "订单行 OrderItem", ["- qty: int"], []),
+            classifier("n-mid", "class", "p-mid", "优惠券 Coupon", ["- code: String"], []),
+            classifier("n-pay", "class", "p-pay", "支付 Payment", ["- amount: Money"], ["+ pay(): boolean"]),
+            classifier("n-link", "class", null, "关联类 Link", ["- note: String"], [])
+        ],
+        relations: [
+            {
+                id: "r-order-pay",
+                kind: "ASSOCIATION",
+                fromId: "n-order",
+                toId: "n-pay",
+                label: "支付",
+                fromMultiplicity: "1",
+                toMultiplicity: "0..*",
+                associationClassId: "n-link"
+            },
+            relation("r-order-item", "COMPOSITION", "n-order", "n-item", "包含", "1", "0..*")
+        ],
+        notes: [
+            { id: "nt-order", text: "订单聚合根，状态变更需通知订单行", targetKind: "classifier", targetId: "n-order" },
+            { id: "nt-package", text: "订单上下文边界", targetKind: "package", targetId: "p-order" },
+            { id: "nt-relation", text: "下单后 30 分钟内完成支付", targetKind: "relation", targetId: "r-order-pay" },
+            { id: "nt-manual", text: "手动位置备注\n第二行：归一化平移示例", targetKind: "classifier", targetId: "n-pay" }
+        ],
+        layout: { notes: { "nt-manual": { x: -60, y: -30 } } }
+    };
+}

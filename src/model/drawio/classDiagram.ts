@@ -10,7 +10,10 @@
  *   with two intermediate waypoints and fixed exit/entry ports;
  * - multiplicities: independent text vertices `rel-mf-{id}` / `rel-mt-{id}`;
  * - relation labels: independent text vertices `rel-label-{id}` (edge value ""),
- *   geometry shared with the preview through `layout.labelBoxes`.
+ *   geometry shared with the preview through `layout.labelBoxes`;
+ * - notes (v1.5 §11.6): label vertices `note-{id}` (purple rounded note, pre-wrapped
+ *   `<br>` text) each immediately followed by a free-endpoint dashed edge
+ *   `note-link-{id}` (sourcePoint = note side S, targetPoint = target anchor E).
  *
  * Two-layer escaping: user text is HTML-escaped into html=1 values, then the
  * whole attribute value is XML-escaped on serialization.
@@ -88,6 +91,12 @@ export const RELATION_LABEL_STYLE = `text;html=1;strokeColor=none;fillColor=none
 /** v0.2.0 §10.8: association-class dashed edge style (free-endpoint edge: sourcePoint + targetPoint, no arrows). */
 export const ASSOC_EDGE_STYLE = `edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=${UML_COLORS.edge};strokeWidth=1.5;`;
 
+/** v1.5 §11.6: note label vertex style — purple rounded sticky note, pre-wrapped html text. */
+export const NOTE_STYLE = `rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=${UML_COLORS.noteFill};strokeColor=${UML_COLORS.noteStroke};strokeWidth=1.2;fontSize=11.5;fontColor=${UML_COLORS.noteText};align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;`;
+
+/** v1.5 §11.6: note dashed-link style — purple dashed free-endpoint edge (distinct from the grey association-class dash). */
+export const NOTE_LINK_STYLE = `edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=${UML_COLORS.noteLink};strokeWidth=1.2;`;
+
 export interface ClassDiagramOptions {
     lang?: ExportLang;
     /** ISO-8601 UTC timestamp injected into mxfile@modified (tests pass a fixed value). */
@@ -152,9 +161,10 @@ export function relationEdgeStyle(relation: ClassRelation, layout: ClassLayout):
 
 /**
  * Generates the complete uncompressed .drawio XML for a model (single page).
- * Cell order is fixed (#15 §4.3): root cells → packages (pre-order, each
+ * Cell order is fixed (#15 §4.3, v1.5 §11.6): root cells → packages (pre-order, each
  * followed by its tab) → classifiers (each followed by its children) →
- * relations (each followed by its multiplicity vertices).
+ * relations (each followed by its multiplicity vertices) → notes (each label
+ * vertex immediately followed by its dashed link edge).
  */
 export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions = {}): ClassDiagramBuild {
     const lang: ExportLang = options.lang ?? "zh";
@@ -240,6 +250,28 @@ export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions 
             out.push('          <mxGeometry relative="1" as="geometry">');
             out.push(`            <mxPoint x="${num(assoc.sx)}" y="${num(assoc.sy)}" as="sourcePoint" />`);
             out.push(`            <mxPoint x="${num(assoc.ex)}" y="${num(assoc.ey)}" as="targetPoint" />`);
+            out.push("          </mxGeometry>");
+            out.push("        </mxCell>");
+        }
+    }
+
+    // 4) Notes (v1.5 §11.6): after every relation cell, in model.notes order — each note is a
+    //    label vertex `note-{id}` immediately followed by its free-endpoint dashed link
+    //    `note-link-{id}` (sourcePoint = S on the note box, targetPoint = E on the target).
+    for (const note of model.notes ?? []) {
+        const box = layout.noteBoxes[note.id];
+        const lines = layout.noteLines[note.id];
+        if (!box || !lines) {
+            continue;
+        }
+        const value = lines.map((line) => escapeHtml(line)).join("<br>");
+        vertexCell(out, `note-${note.id}`, "1", value, NOTE_STYLE, box.x, box.y, box.w, box.h);
+        const link = layout.noteEdges[note.id];
+        if (link) {
+            out.push(`        <mxCell id="${escapeAttr(`note-link-${note.id}`)}" style="${escapeAttr(NOTE_LINK_STYLE)}" edge="1" parent="1">`);
+            out.push('          <mxGeometry relative="1" as="geometry">');
+            out.push(`            <mxPoint x="${num(link.sx)}" y="${num(link.sy)}" as="sourcePoint" />`);
+            out.push(`            <mxPoint x="${num(link.ex)}" y="${num(link.ey)}" as="targetPoint" />`);
             out.push("          </mxGeometry>");
             out.push("        </mxCell>");
         }

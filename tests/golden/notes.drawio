@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="class-diagram" name="类图">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="748" pageHeight="384" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="pkg-p-order" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="116" y="86" width="184" height="226" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-order" value="«package» 订单" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-p-mid" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="326" y="86" width="184" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-mid" value="«package» 营销" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-mid">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-p-pay" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=none;strokeColor=#c9b25c;strokeWidth=1.3;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="536" y="86" width="184" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="pkg-tab-p-pay" value="«package» 支付" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#c9b25c;fontStyle=1;fontSize=11.5;fontColor=#7c5a12;align=center;verticalAlign=middle;" vertex="1" parent="pkg-p-pay">
+          <mxGeometry x="0" y="0" width="109" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order" value="订单 Order" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="16" y="34" width="152" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a1" value="- id: UUID" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-a-m-order-a2" value="- total: Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="48" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="66" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-order-m-m-order-m1" value="+ submit(): void" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-order">
+          <mxGeometry x="0" y="66" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-item" value="订单行 OrderItem" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-order">
+          <mxGeometry x="16" y="148" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-item-a-m-item-a1" value="- qty: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-item">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-item-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-item">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-mid" value="优惠券 Coupon" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-mid">
+          <mxGeometry x="16" y="34" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-mid-a-m-mid-a1" value="- code: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-mid">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-mid-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-mid">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-pay" value="支付 Payment" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="pkg-p-pay">
+          <mxGeometry x="16" y="34" width="152" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-pay-a-m-pay-a1" value="- amount: Money" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-pay">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-pay-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-pay">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-pay-m-m-pay-m1" value="+ pay(): boolean" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-pay">
+          <mxGeometry x="0" y="48" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link" value="关联类 Link" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="347" y="206" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link-a-m-link-a1" value="- note: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-link">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-link">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-order-pay" value="" style="edgeStyle=orthogonalEdgeStyle;jettySize=auto;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;startArrow=none;endArrow=none;" edge="1" parent="1" source="node-n-order" target="node-n-pay">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="516" y="162" />
+              <mxPoint x="516" y="153" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-label-r-order-pay" value="支付" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="383.5" y="95" width="33" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mf-r-order-pay" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="288" y="166" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-order-pay" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="514" y="133" width="34" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-assoc-r-order-pay" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="422.5" y="162" as="sourcePoint" />
+            <mxPoint x="422.5" y="206" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-r-order-item" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;startArrow=diamondThin;startFill=1;startSize=10;endArrow=none;endFill=0;" edge="1" parent="1" source="node-n-order" target="node-n-item">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-label-r-order-item" value="包含" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="254" y="211" width="33" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mf-r-order-item" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="184" y="208" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-order-item" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="212" y="214" width="34" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="note-nt-order" value="订单聚合根，状态变更需通知订单行" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="324" y="280" width="206" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="note-link-nt-order" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=#9c85d6;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="324" y="280" as="sourcePoint" />
+            <mxPoint x="284" y="204" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="note-nt-package" value="订单上下文边界" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="116" y="328" width="103" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="note-link-nt-package" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=#9c85d6;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="167.5" y="328" as="sourcePoint" />
+            <mxPoint x="167.5" y="312" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="note-nt-relation" value="下单后 30 分钟内完成支付" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="341" y="322" width="163" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="note-link-nt-relation" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=#9c85d6;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="422.5" y="322" as="sourcePoint" />
+            <mxPoint x="422.5" y="162" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="note-nt-manual" value="手动位置备注&lt;br&gt;第二行：归一化平移示例" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="28" y="28" width="149" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="note-link-nt-manual" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=#9c85d6;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="177" y="72" as="sourcePoint" />
+            <mxPoint x="552" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

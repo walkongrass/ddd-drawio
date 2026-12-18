@@ -7,8 +7,8 @@
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
 import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
-import type { Classifier, ClassRelation, Model, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
-import { estTextWidth } from "./textMetrics";
+import type { Classifier, ClassRelation, Model, Note, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
+import { estTextWidth, wrapLines } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
 
 export interface Point {
@@ -79,6 +79,16 @@ export interface AssocEdgeGeometry {
     ey: number;
 }
 
+/** v1.5 §11.2: dashed link between a note label and its target anchor (page coordinates). */
+export interface NoteLinkGeometry {
+    /** Label-end point S: point on the note box nearest to the target anchor E. */
+    sx: number;
+    sy: number;
+    /** Target anchor E: nearest point on the target box / relation polyline to the note centre. */
+    ex: number;
+    ey: number;
+}
+
 /** Snapshot of one root package in world coordinates (drag-start frozen frame). */
 export interface FrozenRootSnapshot {
     x: number;
@@ -115,6 +125,10 @@ export interface ClassLayoutOptions {
     nodeOverrides?: Record<string, NodeLayoutOverride>;
     /** Frozen frame used while dragging a root package / a node. */
     frozen?: FrozenLayoutFrame;
+    /** v1.5 §11.4: transient note position overrides (world coordinates) that win over model.layout.notes (note drag preview). */
+    noteOverrides?: Record<string, { x: number; y: number }>;
+    /** v1.5 §11.4: drag-start world boxes of every note — other notes stay put while one note is dragged. */
+    frozenNotes?: Record<string, Box>;
 }
 
 /** Transient drag-preview override for one class / interface: effective package ownership + coordinates (+ optional v0.2.0 §10.10 size). */
@@ -141,6 +155,12 @@ export interface ClassLayout {
     multBoxes: Record<string, MultiplicityBoxes>;
     /** v0.2.0 §10.8: association-class dashed lines, keyed by relation id. */
     assocEdges: Record<string, AssocEdgeGeometry>;
+    /** v1.5 §11.2: note label boxes in page coordinates (+shift), keyed by note id. */
+    noteBoxes: Record<string, Box>;
+    /** v1.5 §11.2: pre-wrapped note label lines (shared by preview tspans and export <br> value). */
+    noteLines: Record<string, string[]>;
+    /** v1.5 §11.2: note dashed-link endpoints in page coordinates, keyed by note id. */
+    noteEdges: Record<string, NoteLinkGeometry>;
     /** Natural (content-driven) package sizes used as the resize minimum. */
     pkgNatural: Record<string, { w: number; h: number }>;
     /** World→page normalization shift (dx, dy) applied to all root-level coordinates. */
@@ -162,7 +182,11 @@ export const UML_COLORS = {
     edge: "#475569",
     edgeLabel: "#334155",
     accent: "#2563eb",
-    danger: "#dc2626"
+    danger: "#dc2626",
+    noteFill: "#f5f0ff",
+    noteStroke: "#9c85d6",
+    noteText: "#4a3a7a",
+    noteLink: "#9c85d6"
 } as const;
 
 export const CLASS_GEOM = {
@@ -677,6 +701,153 @@ export function assocDashGeometry(mid: Point, box: Box): AssocEdgeGeometry {
     const ex = Math.min(Math.max(sx, box.x), box.x + box.w);
     const ey = Math.min(Math.max(sy, box.y), box.y + box.h);
     return { ax: mid.x, ay: mid.y, sx, sy, ex, ey };
+}
+
+// ---- Notes (v1.5 §11.2 / §11.3) ----
+
+/** Note label geometry tokens (frozen by golden notes.drawio). */
+export const NOTE_GEOM = {
+    FS: 11.5,
+    LINE_H: 16,
+    PAD_X: 8,
+    PAD_Y: 6,
+    MAX_TEXT_W: 200,
+    MIN_W: 56,
+    MAX_W: 222,
+    RADIUS: 4,
+    GAP: 24,
+    CLEAR: 8,
+    STEP: 8,
+    MAX_STEPS: 300,
+    EDGE_MIN: 4
+} as const;
+
+export interface NoteMetrics {
+    /** Pre-wrapped text lines (wrapLines(text, 200, 11.5)). */
+    lines: string[];
+    w: number;
+    h: number;
+}
+
+/**
+ * v1.5 §11.2: deterministic note label size. Width = clamp(56, 222, round(longest line width) + 16 + 6),
+ * height = lines × 16 + 12 (single line = 28). Size depends only on the text.
+ */
+export function noteMetrics(text: string): NoteMetrics {
+    const lines = wrapLines(text, NOTE_GEOM.MAX_TEXT_W, NOTE_GEOM.FS);
+    let longest = 0;
+    for (const line of lines) {
+        longest = Math.max(longest, estTextWidth(line, NOTE_GEOM.FS));
+    }
+    const w = Math.min(NOTE_GEOM.MAX_W, Math.max(NOTE_GEOM.MIN_W, Math.round(longest) + 2 * NOTE_GEOM.PAD_X + 6));
+    const h = lines.length * NOTE_GEOM.LINE_H + 2 * NOTE_GEOM.PAD_Y;
+    return { lines, w, h };
+}
+
+/** Two boxes conflict when both expanded by `gap` (default 8px) intersect (same rule as association-class anchoring). */
+export function boxesConflict(a: Box, b: Box, gap: number = NOTE_GEOM.CLEAR): boolean {
+    return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+}
+
+/** Clamps a point to a box (the nearest point on the box when the point lies outside it). */
+function clampPointToBox(box: Box, point: Point): Point {
+    return {
+        x: Math.min(Math.max(point.x, box.x), box.x + box.w),
+        y: Math.min(Math.max(point.y, box.y), box.y + box.h)
+    };
+}
+
+/**
+ * v1.5 §11.2: the nearest point on `box` to `point`. Outside → per-axis clamp to the box;
+ * strictly inside → intersection of the ray from the box centre through `point` with the box
+ * boundary; `point` coincides with the centre → `degenerate` (target box: top-centre; note box:
+ * bottom-centre).
+ */
+export function nearestPointOnBox(box: Box, point: Point, degenerate: Point): Point {
+    const inside = point.x > box.x && point.x < box.x + box.w && point.y > box.y && point.y < box.y + box.h;
+    if (!inside) {
+        return clampPointToBox(box, point);
+    }
+    const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) {
+        return { x: degenerate.x, y: degenerate.y };
+    }
+    const len = Math.hypot(dx, dy);
+    return rectEdge(center, box.w, box.h, dx / len, dy / len);
+}
+
+/**
+ * v1.5 §11.2: nearest point on a polyline to `point` — per-segment projection clamped to [0, 1];
+ * the smallest distance wins, ties keep the earlier segment.
+ */
+export function nearestPointOnPolyline(point: Point, points: Point[]): Point | null {
+    if (!points || points.length === 0) {
+        return null;
+    }
+    if (points.length === 1) {
+        return { x: points[0].x, y: points[0].y };
+    }
+    let best: Point | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        const a = points[i];
+        const b = points[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        let t = len2 > 0 ? ((point.x - a.x) * dx + (point.y - a.y) * dy) / len2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        const q = { x: a.x + dx * t, y: a.y + dy * t };
+        const dist = Math.hypot(q.x - point.x, q.y - point.y);
+        if (dist < bestDist) {
+            bestDist = dist;
+            best = q;
+        }
+    }
+    return best;
+}
+
+/**
+ * v1.5 §11.3: arc-length midpoint of a polyline together with the unit direction of the segment
+ * the midpoint lies on (same arithmetic as `polylineMidpoint`, used as the base normal for
+ * relation-note auto placement).
+ */
+export function midpointSegmentDirection(points: Point[]): { mid: Point; u: Point } {
+    if (!points || points.length === 0) {
+        return { mid: { x: 0, y: 0 }, u: { x: 1, y: 0 } };
+    }
+    if (points.length === 1) {
+        return { mid: { x: points[0].x, y: points[0].y }, u: { x: 1, y: 0 } };
+    }
+    const lens: number[] = [];
+    let total = 0;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+        lens.push(len);
+        total += len;
+    }
+    let half = total / 2;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        const len = lens[i];
+        if (half <= len && len > 0) {
+            const t = half / len;
+            const mid = {
+                x: points[i].x + (points[i + 1].x - points[i].x) * t,
+                y: points[i].y + (points[i + 1].y - points[i].y) * t
+            };
+            return { mid, u: unitVec(points[i], points[i + 1]) };
+        }
+        half -= len;
+    }
+    const last = points[points.length - 1];
+    for (let i = points.length - 2; i >= 0; i -= 1) {
+        if (lens[i] > 0) {
+            return { mid: { x: last.x, y: last.y }, u: unitVec(points[i], points[i + 1]) };
+        }
+    }
+    return { mid: { x: last.x, y: last.y }, u: { x: 1, y: 0 } };
 }
 
 /** Computes the deterministic class diagram layout for a model (world frame + page normalization, spec v1.2 §5.1). */
@@ -1206,6 +1377,243 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         assocEdges[relation.id] = assocDashGeometry(polylineMidpoint(geo.points), box);
     }
 
+    // ---- Notes (v1.5 §11.2 / §11.3) ----
+    // Notes are pure annotations solved last in world coordinates: they never affect nodes,
+    // package natural sizes, relation routing, association-class anchoring or edge annotations
+    // (labels / multiplicities); earlier notes only become obstacles for later notes.
+    const committedNotes = model.layout?.notes ?? {};
+    const transientNotes = options.noteOverrides ?? {};
+    const frozenNotes = options.frozenNotes ?? {};
+    const noteBoxesWorld: Record<string, Box> = {};
+    const noteLines: Record<string, string[]> = {};
+    const classBoxList = Object.values(boxes);
+    const pkgBoxList = Object.values(pkgBoxes);
+    const labelList: Box[] = [];
+    for (const box of Object.values(labelBoxes)) {
+        if (box) {
+            labelList.push(box);
+        }
+    }
+    const multList: Box[] = [];
+    for (const mult of Object.values(multBoxes)) {
+        if (mult.from) {
+            multList.push(mult.from);
+        }
+        if (mult.to) {
+            multList.push(mult.to);
+        }
+    }
+    const pkgTabList: Box[] = pkgBoxList.map((pkg) => ({ x: pkg.x, y: pkg.y, w: pkg.tabW, h: CLASS_GEOM.PKG_TAB_H }));
+    const clampNoteCoord = (value: number): number => Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(value)));
+    const classifierById = (id: string): Classifier | undefined => model.classifiers.find((classifier) => classifier.id === id);
+    /** Outermost ancestor package id of `packageId` (itself when top-level; cycle-guarded). */
+    const rootPackageIdOf = (packageId: string): string => {
+        let cursor = packageId;
+        const guard = new Set<string>();
+        for (;;) {
+            const pkg = pkgById(cursor);
+            if (!pkg || pkg.parentId === null || guard.has(cursor)) {
+                return cursor;
+            }
+            guard.add(cursor);
+            cursor = pkg.parentId;
+        }
+    };
+    const noteHits = (candidate: Box, obstacles: Box[]): boolean => {
+        for (const obstacle of obstacles) {
+            if (boxesConflict(candidate, obstacle)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /**
+     * §11.3 class / interface / package notes: outermost container R right (top-aligned with the
+     * target, shifting down but not past R's bottom edge) → R below (left-aligned with the target)
+     * → R left (x < 4 void) → fallback right of every obstacle shifted down from the target's top.
+     */
+    const autoPlaceBoxNote = (note: Note, w: number, h: number): Box | null => {
+        let T: Box | undefined;
+        let R: Box | undefined;
+        if (note.targetKind === "classifier") {
+            const classifier = classifierById(note.targetId);
+            T = boxes[note.targetId];
+            if (!classifier || !T) {
+                return null;
+            }
+            const ownerPkg = effectivePackageId(classifier);
+            R = ownerPkg === null ? T : pkgBoxes[rootPackageIdOf(ownerPkg)] ?? T;
+        } else if (note.targetKind === "package") {
+            T = pkgBoxes[note.targetId];
+            if (!T) {
+                return null;
+            }
+            R = pkgBoxes[rootPackageIdOf(note.targetId)] ?? T;
+        } else {
+            return null;
+        }
+        const obstacles: Box[] = [...classBoxList, ...pkgBoxList, ...labelList, ...multList, ...Object.values(noteBoxesWorld)];
+        const fits = (x: number, y: number): boolean => !noteHits({ x, y, w, h }, obstacles);
+        // Candidate 1: right of R, top-aligned with the target; may shift down, never past R's bottom edge.
+        {
+            const x = R.x + R.w + NOTE_GEOM.GAP;
+            const maxY = R.y + R.h;
+            let y = T.y;
+            for (let step = 0; step <= NOTE_GEOM.MAX_STEPS && y <= maxY; step += 1) {
+                if (fits(x, y)) {
+                    return { x, y, w, h };
+                }
+                y += NOTE_GEOM.STEP;
+            }
+        }
+        // Candidate 2: below R, left-aligned with the target.
+        {
+            const x = T.x;
+            let y = R.y + R.h + 16;
+            for (let step = 0; step <= NOTE_GEOM.MAX_STEPS; step += 1) {
+                if (fits(x, y)) {
+                    return { x, y, w, h };
+                }
+                y += NOTE_GEOM.STEP;
+            }
+        }
+        // Candidate 3: left of R (void when x < 4).
+        {
+            const x = R.x - NOTE_GEOM.GAP - w;
+            if (x >= NOTE_GEOM.EDGE_MIN) {
+                const maxY = R.y + R.h;
+                let y = T.y;
+                for (let step = 0; step <= NOTE_GEOM.MAX_STEPS && y <= maxY; step += 1) {
+                    if (fits(x, y)) {
+                        return { x, y, w, h };
+                    }
+                    y += NOTE_GEOM.STEP;
+                }
+            }
+        }
+        // Fallback: right of every obstacle's right edge, shifting down from the target's top.
+        let right = R.x;
+        for (const obstacle of obstacles) {
+            right = Math.max(right, obstacle.x + obstacle.w);
+        }
+        const x = right + NOTE_GEOM.GAP;
+        let y = T.y;
+        for (let step = 0; step <= NOTE_GEOM.MAX_STEPS; step += 1) {
+            if (fits(x, y)) {
+                return { x, y, w, h };
+            }
+            y += NOTE_GEOM.STEP;
+        }
+        return { x, y, w, h };
+    };
+
+    /**
+     * §11.3 relation notes: perpendicular to the segment at the polyline length-midpoint, on the
+     * up / right side first (n.y < 0, or n.y = 0 && n.x > 0), centre = M + n × (dist + half
+     * projection), dist 24 + 8 per conflict step; a candidate leaving the page's left / top edge
+     * (x < 4 or y < 4) voids that direction and switches to −n. v18 fallback: both sides fail →
+     * the last examined in-page candidate (or −n at dist 24 when none was in-page).
+     */
+    const autoPlaceLineNote = (note: Note, w: number, h: number): Box | null => {
+        const geo = edges[note.targetId];
+        if (!geo || geo.points.length === 0) {
+            return null;
+        }
+        const { mid, u } = midpointSegmentDirection(geo.points);
+        let nx = -u.y;
+        let ny = u.x;
+        if (ny > 0 || (ny === 0 && nx < 0)) {
+            nx = -nx;
+            ny = -ny;
+        }
+        const obstacles: Box[] = [...classBoxList, ...labelList, ...multList, ...pkgTabList, ...Object.values(noteBoxesWorld)];
+        const half = (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
+        const placeAt = (sign: number, dist: number): { x: number; y: number } => {
+            const cx = mid.x + sign * nx * (dist + half);
+            const cy = mid.y + sign * ny * (dist + half);
+            return { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
+        };
+        let lastValid: Box | null = null;
+        for (const sign of [1, -1]) {
+            let dist = NOTE_GEOM.GAP;
+            for (let step = 0; step <= NOTE_GEOM.MAX_STEPS; step += 1) {
+                const pos = placeAt(sign, dist);
+                if (pos.x < NOTE_GEOM.EDGE_MIN || pos.y < NOTE_GEOM.EDGE_MIN) {
+                    break;
+                }
+                const candidate: Box = { x: pos.x, y: pos.y, w, h };
+                lastValid = candidate;
+                if (!noteHits(candidate, obstacles)) {
+                    return candidate;
+                }
+                dist += NOTE_GEOM.STEP;
+            }
+        }
+        if (lastValid) {
+            return lastValid;
+        }
+        return { ...placeAt(-1, NOTE_GEOM.GAP), w, h };
+    };
+
+    for (const note of model.notes ?? []) {
+        const metrics = noteMetrics(note.text);
+        noteLines[note.id] = metrics.lines;
+        const { w, h } = metrics;
+        let box: Box | null = null;
+        const transient = transientNotes[note.id];
+        const frozenBox = frozenNotes[note.id];
+        const committed = committedNotes[note.id];
+        if (transient !== undefined && typeof transient.x === "number" && Number.isFinite(transient.x) && typeof transient.y === "number" && Number.isFinite(transient.y)) {
+            box = { x: clampNoteCoord(transient.x), y: clampNoteCoord(transient.y), w, h };
+        } else if (frozenBox !== undefined) {
+            box = { x: clampNoteCoord(frozenBox.x), y: clampNoteCoord(frozenBox.y), w: frozenBox.w, h: frozenBox.h };
+        } else if (committed !== undefined && typeof committed.x === "number" && Number.isFinite(committed.x) && typeof committed.y === "number" && Number.isFinite(committed.y)) {
+            box = { x: clampNoteCoord(committed.x), y: clampNoteCoord(committed.y), w, h };
+        } else if (note.targetKind === "relation") {
+            box = autoPlaceLineNote(note, w, h);
+        } else if (note.targetKind === "classifier" || note.targetKind === "package") {
+            box = autoPlaceBoxNote(note, w, h);
+        }
+        if (box) {
+            noteBoxesWorld[note.id] = box;
+        }
+    }
+
+    // Dashed links (world frame): E = nearest point on the target box / polyline to the note centre;
+    // S = nearest point on the note box to E. Computed from the final boxes, so links follow target
+    // moves / resizes / reroutes and manual note positions automatically.
+    const noteEdgesWorld: Record<string, NoteLinkGeometry> = {};
+    for (const note of model.notes ?? []) {
+        const box = noteBoxesWorld[note.id];
+        if (!box) {
+            continue;
+        }
+        const center: Point = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+        let anchor: Point | null = null;
+        if (note.targetKind === "classifier") {
+            const targetBox = boxes[note.targetId];
+            if (targetBox) {
+                anchor = nearestPointOnBox(targetBox, center, { x: targetBox.x + targetBox.w / 2, y: targetBox.y });
+            }
+        } else if (note.targetKind === "package") {
+            const targetBox = pkgBoxes[note.targetId];
+            if (targetBox) {
+                anchor = nearestPointOnBox(targetBox, center, { x: targetBox.x + targetBox.w / 2, y: targetBox.y });
+            }
+        } else if (note.targetKind === "relation") {
+            const geo = edges[note.targetId];
+            if (geo) {
+                anchor = nearestPointOnPolyline(center, geo.points);
+            }
+        }
+        if (!anchor) {
+            continue;
+        }
+        const start = nearestPointOnBox(box, anchor, { x: box.x + box.w / 2, y: box.y + box.h });
+        noteEdgesWorld[note.id] = { sx: start.x, sy: start.y, ex: anchor.x, ey: anchor.y };
+    }
+
     // World bounding box: every placed box plus all annotation boxes (labels / multiplicities).
     let minX: number = CLASS_GEOM.MARGIN;
     let minY: number = CLASS_GEOM.MARGIN;
@@ -1232,6 +1640,14 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         minY = Math.min(minY, assoc.sy, assoc.ey);
         maxX = Math.max(maxX, assoc.sx, assoc.ex);
         maxY = Math.max(maxY, assoc.sy, assoc.ey);
+    }
+    // v1.5 §11.6: note labels (and link endpoints as a safety net) participate in the page size.
+    Object.values(noteBoxesWorld).forEach(include);
+    for (const link of Object.values(noteEdgesWorld)) {
+        minX = Math.min(minX, link.sx, link.ex);
+        minY = Math.min(minY, link.sy, link.ey);
+        maxX = Math.max(maxX, link.sx, link.ex);
+        maxY = Math.max(maxY, link.sy, link.ey);
     }
 
     // World → page normalization (spec v1.2 §5.1): shift right / down only when content crosses the
@@ -1290,6 +1706,15 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
             assoc.ex = noNegZero(assoc.ex + dx);
             assoc.ey = noNegZero(assoc.ey + dy);
         }
+        for (const id of Object.keys(noteBoxesWorld)) {
+            noteBoxesWorld[id] = shiftBox(noteBoxesWorld[id]);
+        }
+        for (const link of Object.values(noteEdgesWorld)) {
+            link.sx = noNegZero(link.sx + dx);
+            link.sy = noNegZero(link.sy + dy);
+            link.ex = noNegZero(link.ex + dx);
+            link.ey = noNegZero(link.ey + dy);
+        }
     }
     const pkgNatural: Record<string, { w: number; h: number }> = {};
     for (const [id, measured] of pkgCache) {
@@ -1306,6 +1731,9 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         labelBoxes,
         multBoxes,
         assocEdges,
+        noteBoxes: noteBoxesWorld,
+        noteLines,
+        noteEdges: noteEdgesWorld,
         pkgNatural,
         shift: { x: dx, y: dy }
     };
