@@ -9,6 +9,7 @@
     } from "@/model/uml/operations";
     import { RELATION_KINDS, type RelationKind } from "@/model/uml/types";
     import type { ModelStore } from "@/stores/modelStore";
+    import type { CommitEdit } from "./avoid";
     import { classifierChipName, classifierOptionLabel, classifierTreeName, packageTreeName, relShort } from "./display";
     import MemberListEditor from "./MemberListEditor.svelte";
     import NoteSection from "./NoteSection.svelte";
@@ -23,7 +24,8 @@
         onDuplicate,
         onDelete,
         onSelectNote,
-        onAddNote
+        onAddNote,
+        commitEdit
     }: {
         store: ModelStore;
         classifierId: string;
@@ -35,6 +37,8 @@
         onSelectNote: (noteId: string) => void;
         /** v1.5 §11.4: "＋ 添加备注" → create a default note on this classifier and select it. */
         onAddNote: () => void;
+        /** v1.8 §17.8: ModelPanel's commit-layer legalisation wrapper (default-mode avoidance, active = this node). */
+        commitEdit?: CommitEdit;
     } = $props();
 
     const english = isEnglish();
@@ -51,6 +55,15 @@
     let newKind = $state<RelationKind>("ASSOCIATION");
     let newTarget = $state("");
 
+    /** Runs the edit through ModelPanel's `afterEdit` wrapper when provided (falls back to a plain store update). */
+    const commit: CommitEdit = (mutate, active, opts) => {
+        if (commitEdit) {
+            return commitEdit(mutate, active, opts);
+        }
+        store.update(mutate);
+        return { moved: [], toast: "", suffix: "" };
+    };
+
     export function focusName(): void {
         nameEl?.focus();
         try {
@@ -61,27 +74,39 @@
     }
 
     function onNameInput(value: string): void {
-        store.update((m) => {
-            const target = m.classifiers.find((item) => item.id === classifierId);
-            if (target) {
-                target.name = value;
-            }
-        });
+        // v1.8 §17.8: a longer name can grow the box → default-mode avoidance (active = this node).
+        commit(
+            (m) => {
+                const target = m.classifiers.find((item) => item.id === classifierId);
+                if (target) {
+                    target.name = value;
+                }
+            },
+            [`node:${classifierId}`]
+        );
     }
 
     function onPackageChange(value: string): void {
-        store.update((m) => {
-            moveClassifier(m, classifierId, value === "" ? null : value);
-        });
+        // v1.8 §17.4 #7: clearing the override returns the node to the target package's automatic
+        // flow; if that flow change collides with a manual unit, the manual unit yields.
+        commit(
+            (m) => {
+                moveClassifier(m, classifierId, value === "" ? null : value);
+            },
+            [`node:${classifierId}`]
+        );
     }
 
     function onAbstractChange(checked: boolean): void {
-        store.update((m) => {
-            const target = m.classifiers.find((item) => item.id === classifierId);
-            if (target && target.kind === "class") {
-                target.abstract = checked;
-            }
-        });
+        commit(
+            (m) => {
+                const target = m.classifiers.find((item) => item.id === classifierId);
+                if (target && target.kind === "class") {
+                    target.abstract = checked;
+                }
+            },
+            [`node:${classifierId}`]
+        );
     }
 
     function addNewRelation(): void {
@@ -169,13 +194,13 @@
             {t("attributesLabel")}
             <span class="uml-cnt" data-count="attributes">{classifier.attributes.length}</span>
         </div>
-        <MemberListEditor {store} {classifier} field="attributes" {onToast} />
+        <MemberListEditor {store} {classifier} field="attributes" {onToast} {commitEdit} />
 
         <div class="uml-fsec-title">
             {t("methodsLabel")}
             <span class="uml-cnt" data-count="methods">{classifier.methods.length}</span>
         </div>
-        <MemberListEditor {store} {classifier} field="methods" {onToast} />
+        <MemberListEditor {store} {classifier} field="methods" {onToast} {commitEdit} />
 
         <div class="uml-fsec-title">
             {t("relationsLabel")}

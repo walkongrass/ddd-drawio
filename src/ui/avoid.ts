@@ -84,3 +84,27 @@ export function appendAvoidSuffix(base: string, suffix: string): string {
     const close = base.endsWith("）") ? "）" : base.endsWith(")") ? ")" : "";
     return close === "" ? base + suffix : base.slice(0, -close.length) + suffix + close;
 }
+
+/** Shape keys the edit acted on (`node:<id>` / `pkg:<id>`); a function is resolved against the mutated draft (creation). */
+export type EditActive = readonly string[] | null | ((draft: Model) => readonly string[] | null);
+
+/** Outcome of a commit wrapped by `ModelPanel.afterEdit` (all fields empty / unchanged when nothing moved). */
+export interface EditOutcome {
+    /** Moved shape keys in move order (may repeat); empty = the layout was already legal. */
+    moved: string[];
+    /** Standalone avoidance toast (§17.10) resolved against the post-edit model; "" when nothing moved. */
+    toast: string;
+    /** Suffix for an existing base toast (`；已自动避让重叠：… 移到最近空位`); "" when nothing moved. */
+    suffix: string;
+}
+
+/**
+ * Edit-commit wrapper (v1.8 §17.4 #5–9 / §17.8): mutate the draft, run the default-mode solver with
+ * `active` = the edited / created shape(s) and write yielded overrides strictly inside the SAME
+ * store update (one rev increment, one autosave). `opts.toast === false` suppresses the automatic
+ * standalone toast for callers that merge `outcome.suffix` into their own toast.
+ */
+export type CommitEdit = (mutate: (m: Model) => void, active?: EditActive, opts?: { toast?: boolean }) => EditOutcome;
+
+/** §17.9: short delay (ms) before the load-avoidance toast appears once the panel is visible. */
+export const AVOID_LOAD_TOAST_DELAY_MS = 120;

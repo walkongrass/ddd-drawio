@@ -11,6 +11,7 @@
     import type { Classifier, ClassRelation, RelationKind } from "@/model/uml/types";
     import { allowedRelationKinds, canLink } from "@/model/uml/validate";
     import type { ModelStore } from "@/stores/modelStore";
+    import { appendAvoidSuffix, type CommitEdit } from "./avoid";
     import { arrowGlyph, classifierChipName, classifierOptionLabel, relShort } from "./display";
     import MultiplicityCombobox from "./MultiplicityCombobox.svelte";
     import NoteSection from "./NoteSection.svelte";
@@ -23,7 +24,8 @@
         onDelete,
         onSelectClassifier,
         onSelectNote,
-        onAddNote
+        onAddNote,
+        commitEdit
     }: {
         store: ModelStore;
         relationId: string;
@@ -35,6 +37,8 @@
         onSelectNote: (noteId: string) => void;
         /** v1.5 §11.4: "＋ 添加备注" → create a default note on this relation and select it. */
         onAddNote: () => void;
+        /** v1.8 §17.4 #9: ModelPanel's commit-layer legalisation wrapper (default-mode avoidance, active = the association class). */
+        commitEdit?: CommitEdit;
     } = $props();
 
     const english = isEnglish();
@@ -130,13 +134,27 @@
         return `${kindLabel} · ${classifierChipName(item)}`;
     }
 
+    /** Runs an edit through ModelPanel's `afterEdit` wrapper when provided (falls back to a plain store update). */
+    const commit: CommitEdit = (mutate, active, opts) => {
+        if (commitEdit) {
+            return commitEdit(mutate, active, opts);
+        }
+        store.update(mutate);
+        return { moved: [], toast: "", suffix: "" };
+    };
+
     function onAssocChange(event: Event): void {
         const select = event.currentTarget as HTMLSelectElement;
         const nextId = select.value === "" ? null : select.value;
         const box: { res?: { ok: boolean; reason?: string } } = {};
-        store.update((m) => {
-            box.res = setRelationAssociationClass(m, relationId, nextId);
-        });
+        // v1.8 §17.4 #9: selecting an existing association class re-anchors it → default-mode avoidance
+        // with active = that classifier (clearing the association class has no active object).
+        commit(
+            (m) => {
+                box.res = setRelationAssociationClass(m, relationId, nextId);
+            },
+            nextId === null ? null : [`node:${nextId}`]
+        );
         const res = box.res;
         if (res && !res.ok) {
             onToast(tf("toastAssocFailed", { reason: localizeReason(res.reason ?? "", english) }));
@@ -146,20 +164,26 @@
 
     function onNewAssoc(): void {
         const box: { id: string } = { id: "" };
-        store.update((m) => {
-            const created = addClassifier(m, "class", null, t("newAssociationClassName"));
-            if (created) {
-                const res = setRelationAssociationClass(m, relationId, created.id);
-                if (res.ok) {
-                    box.id = created.id;
+        // v1.8 §17.4 #9: the new association class keeps the existing anchoring rule; a default-mode
+        // pass (active = the new node) clears any residual conflict. No avoidance → toast unchanged.
+        const outcome = commit(
+            (m) => {
+                const created = addClassifier(m, "class", null, t("newAssociationClassName"));
+                if (created) {
+                    const res = setRelationAssociationClass(m, relationId, created.id);
+                    if (res.ok) {
+                        box.id = created.id;
+                    }
                 }
-            }
-        });
+            },
+            () => (box.id === "" ? null : [`node:${box.id}`]),
+            { toast: false }
+        );
         if (box.id === "") {
             return;
         }
         onSelectClassifier(box.id);
-        onToast(tf("toastAssocCreated", { name: t("newAssociationClassName") }));
+        onToast(appendAvoidSuffix(tf("toastAssocCreated", { name: t("newAssociationClassName") }), outcome.suffix));
     }
 
     /** v1.7 §14.3: right-panel fallback entry — clears this relation's manual route and keeps it selected. */

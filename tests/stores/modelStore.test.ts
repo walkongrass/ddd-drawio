@@ -286,7 +286,10 @@ describe("modelStore — single project basics (schema v4)", () => {
 describe("modelStore — legacy migration through load()", () => {
     it("migrates a v3 model.json to prj-legacy once; ordinary saves write only the project file", async () => {
         const model = namedModel("订单系统");
-        model.layout = { packages: { "pkg-order": { x: 10, y: 20, w: 300, h: 200 } } };
+        // v0.5.0 §17.9: a layout loaded from storage must already satisfy the 8px invariant, otherwise
+        // load legalises it (moves pkg-order and writes rev + 1); this fixture stays legal so the
+        // migration's lossless rev / updatedAt preservation is what is being verified.
+        model.layout = { packages: { "pkg-order": { x: 900, y: 420, w: 300, h: 200 } } };
         const raw = { schemaVersion: 3, rev: 41, updatedAt: "2026-12-15T10:00:00.000Z", model };
         const plugin = fakePlugin({ "model.json": structuredClone(raw) });
         const store = createModelStore(plugin, { debounceMs: 5, now });
@@ -531,9 +534,11 @@ describe("modelStore — createProject", () => {
 describe("modelStore — copyProject", () => {
     it("copies the active project with its manual layout, appends it, activates it and keeps the source intact", async () => {
         const sourceModel = namedModel("订单");
+        // v0.5.0 §17.9: legal manual layout (gap ≥ 8px to every non-containing shape) so opening the
+        // project leaves it untouched and the copy is a pure deep clone of the manual layout.
         sourceModel.layout = {
-            packages: { "pkg-order": { x: 10, y: 20, w: 320, h: 220 } },
-            classifiers: { "n-order": { x: 15, y: 40, w: 300, h: 180 } }
+            packages: { "pkg-order": { x: 900, y: 420, w: 320, h: 220 } },
+            classifiers: { "n-order": { x: 16, y: 150, w: 300, h: 180 } }
         };
         const plugin = fakePlugin(seedWorkspace([{ id: "prj-a", name: "订单", model: sourceModel }], "prj-a"));
         const store = createModelStore(plugin, { debounceMs: 1000, now });
@@ -580,7 +585,8 @@ describe("modelStore — copyProject", () => {
 
     it("copies a non-active source loaded from its own project file", async () => {
         const sourceModel = namedModel("订单");
-        sourceModel.layout = { packages: { "pkg-order": { x: 10, y: 20, w: 320, h: 220 } } };
+        // v0.5.0 §17.9: legal manual layout (opening a project with overlaps legalises it on load).
+        sourceModel.layout = { packages: { "pkg-order": { x: 900, y: 420, w: 320, h: 220 } } };
         const plugin = fakePlugin(
             seedWorkspace(
                 [

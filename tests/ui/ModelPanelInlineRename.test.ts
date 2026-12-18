@@ -195,7 +195,9 @@ describe("inline rename heat zones and overlay (v0.2.0 §10.9 / AC-84, AC-88)", 
 describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
     it("Enter commits trim() to the model, syncs tree / form / preview / export, keeps id / packageId / relations / layout", async () => {
         const model = createSampleModel();
-        model.layout = { packages: { "pkg-product": { x: 386, y: 28 } } };
+        // v0.5.0 §17.9: a legal manual layout (far right/bottom of the auto row, gap ≥ 8px) so opening
+        // the project keeps it untouched; the long rename only widens the package in place.
+        model.layout = { packages: { "pkg-product": { x: 900, y: 420 } } };
         const { container, store, plugin } = await mountPanel({ model, debounceMs: 5 });
         const before = structuredClone(model);
         const input = await openRenameByDblClick(container, "node:n-product");
@@ -215,8 +217,9 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
         expect(state.classifiers.map((c) => c.packageId)).toEqual(before.classifiers.map((c) => c.packageId));
         expect(state.relations).toEqual(before.relations);
         expect(state.packages).toEqual(before.packages);
-        // Manual layout override untouched.
-        expect(state.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28 } } });
+        // Manual layout override untouched (and still legal after the long rename → no avoidance).
+        expect(state.layout).toEqual({ packages: { "pkg-product": { x: 900, y: 420 } } });
+        expect(byTestId(container, "toast").textContent).toBe("");
 
         // Tree row + form title + form name input + preview text + box width follow the natural size.
         await waitFor(() => expect(container.querySelector('[data-sel="classifier:n-product"] .uml-t-name')?.textContent).toBe(nextName));
@@ -357,7 +360,8 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
 
     it("renaming a package updates tab / tree / form; children and relations are untouched", async () => {
         const model = createSampleModel();
-        model.layout = { packages: { "pkg-product": { x: 386, y: 28, w: 240 } } };
+        // v0.5.0 §17.9: legal manual layout so opening the project keeps it untouched.
+        model.layout = { packages: { "pkg-product": { x: 900, y: 420, w: 240 } } };
         const { container, store } = await mountPanel({ model });
         const childrenBefore = model.classifiers.filter((c) => c.packageId === "pkg-product");
         const input = await openRenameByDblClick(container, "pkg:pkg-product");
@@ -370,7 +374,7 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
         expect(state.classifiers.map((c) => [c.id, c.packageId])).toEqual(model.classifiers.map((c) => [c.id, c.packageId]));
         expect(state.classifiers.filter((c) => c.packageId === "pkg-product").map((c) => c.id)).toEqual(childrenBefore.map((c) => c.id));
         expect(state.relations).toEqual(model.relations);
-        expect(state.layout).toEqual({ packages: { "pkg-product": { x: 386, y: 28, w: 240 } } });
+        expect(state.layout).toEqual({ packages: { "pkg-product": { x: 900, y: 420, w: 240 } } });
         await waitFor(() => expect(container.querySelector('[data-sel="package:pkg-product"] .uml-t-name')?.textContent).toBe("商品目录"));
         expect(byTestId(container, "form-title").textContent).toBe("商品目录");
         expect((container.querySelector('.uml-finput[data-bind="pkg.name"]') as HTMLInputElement).value).toBe("商品目录");

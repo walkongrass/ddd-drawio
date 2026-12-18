@@ -491,12 +491,14 @@ describe("node drag past the left edge + zoom + scroll compensation (AC-54, R4 r
 describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-56)", () => {
     it("reset layout is enabled for a classifier-only override, shows the v1.3 confirm copy and clears packages + classifiers", async () => {
         const model = createSampleModel();
-        model.layout = { classifiers: { "n-order": { x: 16, y: 126 } } };
+        // v0.5.0 §17.9: legal manual position (y 150 keeps a 14px gap to the auto sibling above) so
+        // opening the project leaves the override untouched; earlier fixtures used y 126 (overlap).
+        model.layout = { classifiers: { "n-order": { x: 16, y: 150 } } };
         const { container, store } = await mountPanel({ model });
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.disabled).toBe(false);
         expect(resetBtn.title).toBe("重置布局：清除手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
-        expect(nodePos(container, "n-order")).toEqual({ x: 44, y: 154 });
+        expect(nodePos(container, "n-order")).toEqual({ x: 44, y: 178 });
 
         await fireEvent.click(resetBtn);
         const dialog = byTestId(container, "confirm-dialog");
@@ -539,9 +541,14 @@ describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-5
                 records.push({ fileName, blob });
             }
         };
-        const { container } = await mountPanel({ model: nodeOverridesModel(), saveDeps, now: () => new Date(NOW) });
+        const { container, store } = await mountPanel({ model: createSampleModel(), saveDeps, now: () => new Date(NOW) });
+        // v1.8 §17.9: opening a project with overlapping overrides legalises it on load. This test
+        // verifies the EXPORT layer stays byte-identical for the legacy overlapping fixture (AC-189:
+        // 「含重叠 fixture 的导出输出不变（合法化只在打开 / 提交层）」) → swap the fixture in directly
+        // through replaceModel (the sample / clear path, which does not legalise).
+        store.replaceModel(nodeOverridesModel());
         await fireEvent.click(container.querySelector("#uml-btn-export") as HTMLElement);
-        expect(byTestId(container, "export-page-size").textContent).toBe("930 × 964");
+        await waitFor(() => expect(byTestId(container, "export-page-size").textContent).toBe("930 × 964"));
         await fireEvent.click(byTestId(container, "export-confirm"));
         await waitFor(() => expect(records).toHaveLength(1));
         expect(records[0].fileName).toBe("电商订单系统.drawio");

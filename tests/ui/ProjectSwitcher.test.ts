@@ -325,9 +325,11 @@ describe("ProjectSwitcher — create / copy / rename (AC-64)", () => {
 
     it("copies the active project with a deep-cloned model and manual layout, activates it and focuses the name", async () => {
         const sourceModel = namedModel("订单");
+        // v0.5.0 §17.9: legal manual layout (gap ≥ 8px to every non-containing shape) so opening the
+        // source project leaves it untouched and the copy is a pure deep clone of the manual layout.
         sourceModel.layout = {
-            packages: { "pkg-order": { x: 10, y: 20, w: 320, h: 220 } },
-            classifiers: { "n-order": { x: 15, y: 40, w: 300, h: 180 } }
+            packages: { "pkg-order": { x: 900, y: 420, w: 320, h: 220 } },
+            classifiers: { "n-order": { x: 16, y: 150, w: 300, h: 180 } }
         };
         const plugin = fakePlugin(
             seedFiles(

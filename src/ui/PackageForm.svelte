@@ -2,6 +2,7 @@
     import { t, tf } from "@/i18n";
     import { listPackageOptions, movePackage, packageStats } from "@/model/uml/operations";
     import type { ModelStore } from "@/stores/modelStore";
+    import type { CommitEdit } from "./avoid";
     import { packageTreeName } from "./display";
     import NoteSection from "./NoteSection.svelte";
 
@@ -12,7 +13,8 @@
         onDelete,
         onToast,
         onSelectNote,
-        onAddNote
+        onAddNote,
+        commitEdit
     }: {
         store: ModelStore;
         packageId: string;
@@ -23,6 +25,8 @@
         onSelectNote: (noteId: string) => void;
         /** v1.5 §11.4: "＋ 添加备注" → create a default note on this package and select it. */
         onAddNote: () => void;
+        /** v1.8 §17.8: ModelPanel's commit-layer legalisation wrapper (default-mode avoidance, active = this package). */
+        commitEdit?: CommitEdit;
     } = $props();
 
     let storeState = $derived($store);
@@ -32,6 +36,15 @@
     const stats = $derived(packageStats(model, packageId));
 
     let nameEl: HTMLInputElement | undefined = $state();
+
+    /** Runs the edit through ModelPanel's `afterEdit` wrapper when provided (falls back to a plain store update). */
+    const commit: CommitEdit = (mutate, active, opts) => {
+        if (commitEdit) {
+            return commitEdit(mutate, active, opts);
+        }
+        store.update(mutate);
+        return { moved: [], toast: "", suffix: "" };
+    };
 
     export function focusName(): void {
         nameEl?.focus();
@@ -43,18 +56,27 @@
     }
 
     function onNameInput(value: string): void {
-        store.update((m) => {
-            const target = m.packages.find((item) => item.id === packageId);
-            if (target) {
-                target.name = value;
-            }
-        });
+        // v1.8 §17.8: a longer package name can widen the package box → default-mode avoidance (active = this package).
+        commit(
+            (m) => {
+                const target = m.packages.find((item) => item.id === packageId);
+                if (target) {
+                    target.name = value;
+                }
+            },
+            [`pkg:${packageId}`]
+        );
     }
 
     function onParentChange(value: string): void {
-        store.update((m) => {
-            movePackage(m, packageId, value === "" ? null : value);
-        });
+        // v1.8 §17.4 #7: clearing the override returns the package to its new parent's automatic flow;
+        // if that flow change collides with a manual unit, the manual unit yields.
+        commit(
+            (m) => {
+                movePackage(m, packageId, value === "" ? null : value);
+            },
+            [`pkg:${packageId}`]
+        );
     }
 </script>
 

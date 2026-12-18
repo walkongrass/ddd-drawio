@@ -12,18 +12,31 @@
     } from "@/model/uml/operations";
     import type { Classifier } from "@/model/uml/types";
     import type { ModelStore } from "@/stores/modelStore";
+    import { appendAvoidSuffix, type CommitEdit } from "./avoid";
 
     let {
         store,
         classifier,
         field,
-        onToast
+        onToast,
+        commitEdit
     }: {
         store: ModelStore;
         classifier: Classifier;
         field: MemberField;
         onToast: (message: string) => void;
+        /** v1.8 §17.8: ModelPanel's commit-layer legalisation wrapper (default-mode avoidance, active = this node). */
+        commitEdit?: CommitEdit;
     } = $props();
+
+    /** Runs the edit through ModelPanel's `afterEdit` wrapper when provided (falls back to a plain store update). */
+    const commit: CommitEdit = (mutate, active, opts) => {
+        if (commitEdit) {
+            return commitEdit(mutate, active, opts);
+        }
+        store.update(mutate);
+        return { moved: [], toast: "", suffix: "" };
+    };
 
     const isAttr = $derived(field === "attributes");
     const lines = $derived(classifier[field]);
@@ -64,12 +77,18 @@
             quickEl?.focus();
             return;
         }
-        store.update((m) => {
-            addMemberLines(m, classifier.id, field, parts);
-        });
+        // v1.8 §17.8 / §17.10: quick add can grow the box → avoidance suffix merged after「已添加 {n} 条」/「已添加」.
+        const outcome = commit(
+            (m) => {
+                addMemberLines(m, classifier.id, field, parts);
+            },
+            [`node:${classifier.id}`],
+            { toast: false }
+        );
         quickText = "";
         quickEl?.focus();
-        onToast(parts.length > 1 ? tf("toastAddedN", { n: parts.length }) : t("toastAdded"));
+        const base = parts.length > 1 ? tf("toastAddedN", { n: parts.length }) : t("toastAdded");
+        onToast(appendAvoidSuffix(base, outcome.suffix));
     }
 
     function onQuickKeydown(event: KeyboardEvent): void {
@@ -94,19 +113,28 @@
         if (parts.length === 0) {
             return;
         }
-        store.update((m) => {
-            addMemberLines(m, classifier.id, field, parts);
-        });
+        // v1.8 §17.8 / §17.10: pasted lines can grow the box → avoidance suffix merged after「已添加 {n} 条」.
+        const outcome = commit(
+            (m) => {
+                addMemberLines(m, classifier.id, field, parts);
+            },
+            [`node:${classifier.id}`],
+            { toast: false }
+        );
         quickText = "";
-        onToast(tf("toastAddedN", { n: parts.length }));
+        onToast(appendAvoidSuffix(tf("toastAddedN", { n: parts.length }), outcome.suffix));
         quickEl?.focus();
     }
 
     function onInlineInput(lineId: string, event: Event): void {
         const value = (event.currentTarget as HTMLInputElement).value;
-        store.update((m) => {
-            updateMemberLine(m, classifier.id, field, lineId, value);
-        });
+        // v1.8 §17.8: typing can grow the row / box → default-mode avoidance (standalone toast on move).
+        commit(
+            (m) => {
+                updateMemberLine(m, classifier.id, field, lineId, value);
+            },
+            [`node:${classifier.id}`]
+        );
     }
 
     async function onInlineKeydown(lineId: string, index: number, event: KeyboardEvent): Promise<void> {
@@ -121,20 +149,28 @@
             }
             const value = input.value;
             let newId: string | null = null;
-            store.update((m) => {
-                updateMemberLine(m, classifier.id, field, lineId, value);
-                const inserted = insertMemberLine(m, classifier.id, field, lineId, "");
-                newId = inserted?.id ?? null;
-            });
+            commit(
+                (m) => {
+                    updateMemberLine(m, classifier.id, field, lineId, value);
+                    const inserted = insertMemberLine(m, classifier.id, field, lineId, "");
+                    newId = inserted?.id ?? null;
+                },
+                [`node:${classifier.id}`]
+            );
             if (newId) {
                 await focusLine(newId);
             }
         } else if (event.key === "Backspace" && input.value === "") {
             event.preventDefault();
             const previousId = index > 0 ? lines[index - 1]?.id : undefined;
-            store.update((m) => {
-                deleteMemberLine(m, classifier.id, field, lineId);
-            });
+            // v1.8 §17.8: deletion only releases space (no conflict can arise) — still committed through the
+            // default-mode wrapper with active = this node (a no-op whenever the layout is legal).
+            commit(
+                (m) => {
+                    deleteMemberLine(m, classifier.id, field, lineId);
+                },
+                [`node:${classifier.id}`]
+            );
             if (previousId) {
                 await focusLine(previousId);
             } else {
@@ -144,15 +180,21 @@
     }
 
     function removeLine(lineId: string): void {
-        store.update((m) => {
-            deleteMemberLine(m, classifier.id, field, lineId);
-        });
+        commit(
+            (m) => {
+                deleteMemberLine(m, classifier.id, field, lineId);
+            },
+            [`node:${classifier.id}`]
+        );
     }
 
     function moveLine(lineId: string, delta: -1 | 1): void {
-        store.update((m) => {
-            moveMemberLine(m, classifier.id, field, lineId, delta);
-        });
+        commit(
+            (m) => {
+                moveMemberLine(m, classifier.id, field, lineId, delta);
+            },
+            [`node:${classifier.id}`]
+        );
     }
 </script>
 

@@ -1,5 +1,6 @@
 import { writable, type Readable } from "svelte/store";
-import { t } from "@/i18n";
+import { currentExportLang, t } from "@/i18n";
+import { legalizeLoadedModel } from "@/model/drawio/avoidanceLoad";
 import { createId } from "@/model/uml/ids";
 import {
     PROJECT_NAME_MAX,
@@ -106,6 +107,12 @@ export interface ModelStore {
     renameProject(id: string, name: string): Promise<ProjectOpResult>;
     /** Deletes a project (the last one cannot be deleted). Deleting the active one activates its neighbour. */
     deleteProject(id: string): Promise<ProjectOpResult>;
+    /**
+     * v1.8 §17.9: shape keys (`node:<id>` / `pkg:<id>`) moved when the project activated by the last
+     * `load` / `switchProject` / `copyProject` / `deleteProject` was legalised on open; cleared on
+     * read. The panel formats the avoidance toast from the current model.
+     */
+    consumeAvoidMoved(): string[];
     /** Clears pending timers (call flush() first when unloading). */
     dispose(): void;
 }
@@ -149,6 +156,8 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
     let indexPersisted = false;
     /** True after a failed load: an untouched workspace must not be persisted by a stray flush. */
     let loadFailed = false;
+    /** v1.8 §17.9: moved shape keys of the project opened by the last load / switch / copy / delete-activation. */
+    let pendingAvoidMoved: string[] = [];
 
     const publish = (next: ModelState): void => {
         state = next;
@@ -191,6 +200,30 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
     const defaultNewProjectName = (): string => t("newProjectName", "未命名工程");
     const copySuffix = (): string => t("copyProjectSuffix", " 副本");
     const notFoundError = (): string => t("projectNotFound", "工程不存在");
+
+    /**
+     * v1.8 §17.9: a project opened from storage may contain overlapping manual overrides (0.4.0 and
+     * earlier allowed them) — run the default-mode avoidance solver once (no active shape). When
+     * nothing conflicts the file is returned untouched (no write, no rev, no toast — idempotent).
+     * When shapes moved, the legalised model is written back immediately with rev + 1; if that write
+     * fails the legalised model stays in memory marked dirty/error so flush() / retry persists it.
+     */
+    const legalizeOpenedFile = async (
+        projectId: string,
+        file: ModelFile
+    ): Promise<{ file: ModelFile; moved: string[]; error: string }> => {
+        const legal = legalizeLoadedModel(file.model, currentExportLang());
+        if (!legal.changed) {
+            return { file, moved: [], error: "" };
+        }
+        const nextFile = nextModelFile(file, legal.model, now(), file.rev);
+        try {
+            await saveProjectFile(plugin, projectId, nextFile, timeoutOptions);
+            return { file: nextFile, moved: legal.moved, error: "" };
+        } catch (error) {
+            return { file: { ...file, model: legal.model }, moved: legal.moved, error: errorMessage(error) };
+        }
+    };
 
     /**
      * Persists the active project (and its index mirror when needed). Runs inside the queue.
@@ -388,6 +421,9 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             );
             const clone = structuredClone(sourceModel);
             clone.name = name;
+            // v1.8 §17.9: a copied project's initial model is legalised before its first write (the
+            // new file is still written once at rev 1; an active source was already legal on open).
+            const legal = legalizeLoadedModel(clone, currentExportLang());
             const id = createId(
                 "prj",
                 state.projects.map((project) => project.id)
@@ -397,9 +433,13 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 schemaVersion: SCHEMA_VERSION,
                 rev: 1,
                 updatedAt: createdAt,
-                model: clone
+                model: legal.model
             };
-            return persistNewProject({ id, name, createdAt }, file);
+            const persisted = await persistNewProject({ id, name, createdAt }, file);
+            if (persisted.ok) {
+                pendingAvoidMoved = legal.moved;
+            }
+            return persisted;
         });
 
     return {
@@ -418,14 +458,19 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     loadFailed = false;
                     revision = 0;
                     const failedPersist = result.persistError !== undefined;
+                    // v1.8 §17.9: startup opens the active project (incl. a legacy model.json migration).
+                    const opened = await legalizeOpenedFile(result.index.activeProjectId, result.file);
+                    pendingAvoidMoved = opened.moved;
+                    const dirty = failedPersist || opened.error !== "";
+                    const error = result.persistError ?? opened.error;
                     publish({
                         ...state,
-                        file: result.file,
+                        file: opened.file,
                         loaded: true,
-                        dirty: failedPersist,
+                        dirty,
                         saving: false,
-                        savedAt: failedPersist ? "" : result.file.updatedAt,
-                        error: result.persistError ?? "",
+                        savedAt: dirty ? "" : opened.file.updatedAt,
+                        error,
                         loadWarning: result.warning ?? "",
                         notice: result.notice ?? "",
                         conflict: "",
@@ -433,7 +478,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                         activeProjectId: result.index.activeProjectId,
                         switching: false
                     });
-                    return result;
+                    return { ...result, file: opened.file };
                 } catch (error) {
                     const id = createId("prj", []);
                     const createdAt = now().toISOString();
@@ -544,6 +589,8 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     // Missing / corrupt project file: keep the project's last known name from the list.
                     loaded.file.model.name = target.name;
                 }
+                // v1.8 §17.9: the project is being opened — legalise legacy overlaps once, write back rev + 1.
+                const opened = await legalizeOpenedFile(id, loaded.file);
                 let nextProjects = state.projects;
                 const healedName = loaded.status === "loaded" && loaded.file.model.name !== target.name ? loaded.file.model.name : null;
                 if (healedName !== null) {
@@ -570,15 +617,17 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 } catch {
                     // Best effort.
                 }
+                const dirty = opened.error !== "";
+                pendingAvoidMoved = opened.moved;
                 publish({
                     ...state,
-                    file: loaded.file,
+                    file: opened.file,
                     activeProjectId: id,
                     projects: nextProjects,
-                    dirty: false,
+                    dirty,
                     saving: false,
-                    savedAt: loaded.file.updatedAt,
-                    error: "",
+                    savedAt: dirty ? "" : opened.file.updatedAt,
+                    error: opened.error,
                     loadWarning: loaded.warning ?? "",
                     notice: "",
                     conflict: "",
@@ -709,15 +758,19 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 await removeProjectFile(plugin, id, timeoutOptions).catch(() => false);
                 const remaining = state.projects.filter((project) => project.id !== id);
                 if (deletingActive && nextLoaded !== null) {
+                    // v1.8 §17.9: the neighbouring project activated by the delete is being opened.
+                    const opened = await legalizeOpenedFile(nextSummary.id, nextLoaded.file);
+                    const dirty = opened.error !== "";
+                    pendingAvoidMoved = opened.moved;
                     publish({
                         ...state,
-                        file: nextLoaded.file,
+                        file: opened.file,
                         projects: remaining,
                         activeProjectId: nextSummary.id,
-                        dirty: false,
+                        dirty,
                         saving: false,
-                        savedAt: nextLoaded.file.updatedAt,
-                        error: "",
+                        savedAt: dirty ? "" : opened.file.updatedAt,
+                        error: opened.error,
                         loadWarning: nextLoaded.warning ?? "",
                         notice: "",
                         conflict: "",
@@ -728,6 +781,12 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 }
                 return { ok: true, id };
             });
+        },
+
+        consumeAvoidMoved(): string[] {
+            const moved = pendingAvoidMoved;
+            pendingAvoidMoved = [];
+            return moved;
         },
 
         dispose(): void {

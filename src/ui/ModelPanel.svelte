@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
     import { isEnglish, t, tf } from "@/i18n";
+    import { legalizeModel } from "@/model/drawio/avoidance";
     import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import { removeRoutePoint } from "@/model/drawio/routeEdit";
@@ -63,7 +64,15 @@
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
     import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
-    import { appendAvoidSuffix, avoidSuffixText, type AvoidCommit } from "@/ui/avoid";
+    import {
+        appendAvoidSuffix,
+        avoidSuffixText,
+        avoidToastText,
+        AVOID_LOAD_TOAST_DELAY_MS,
+        type AvoidCommit,
+        type EditActive,
+        type EditOutcome
+    } from "@/ui/avoid";
     import { localizeNotice, localizeReason } from "@/ui/reasonI18n";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
     import { ZOOM_MAX, ZOOM_MIN, clampZoom, clientToViewPoint, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
@@ -94,6 +103,8 @@
     let noticeDismissed = $state(false);
     let toastMsg = $state("");
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
+    /** v1.8 §17.9: deferred toast for a project legalised on load (shown shortly after the panel appears). */
+    let loadAvoidTimer: ReturnType<typeof setTimeout> | null = null;
     let packageForm: any = $state();
     let classifierForm: any = $state();
     let switcher: any = $state();
@@ -827,19 +838,23 @@
         if (value === originalTrimmed) {
             return; // unchanged (incl. trim-equal) → no write, no save
         }
-        store.update((m) => {
-            if (type === "node") {
-                const classifier = m.classifiers.find((item) => item.id === id);
-                if (classifier) {
-                    classifier.name = value;
+        // v1.8 §17.8: a longer name can grow the box / package → default-mode avoidance (active = the renamed shape).
+        afterEdit(
+            (m) => {
+                if (type === "node") {
+                    const classifier = m.classifiers.find((item) => item.id === id);
+                    if (classifier) {
+                        classifier.name = value;
+                    }
+                } else {
+                    const pkg = m.packages.find((item) => item.id === id);
+                    if (pkg) {
+                        pkg.name = value;
+                    }
                 }
-            } else {
-                const pkg = m.packages.find((item) => item.id === id);
-                if (pkg) {
-                    pkg.name = value;
-                }
-            }
-        });
+            },
+            [type === "node" ? `node:${id}` : `pkg:${id}`]
+        );
     }
 
     function onRenameKeyDown(event: KeyboardEvent): void {
@@ -919,9 +934,10 @@
         if (lines.length === 0) {
             return;
         }
-        store.update((m) => {
+        // v1.8 §17.8: inline member rows can grow the box → default-mode avoidance (active = the edited node).
+        afterEdit((m) => {
             addMemberLines(m, mu.nodeId, mu.list, lines);
-        });
+        }, [`node:${mu.nodeId}`]);
     }
 
     function onMemberKeyDown(event: KeyboardEvent): void {
@@ -1111,9 +1127,9 @@
             const committed = [...mu.committed];
             memberUi = null;
             if (committed.length > 0) {
-                store.update((m) => {
+                afterEdit((m) => {
                     addMemberLines(m, mu.nodeId, mu.list, committed);
-                });
+                }, [`node:${mu.nodeId}`]);
             }
         }
     }
@@ -1170,21 +1186,26 @@
             const name = kind === "interface" ? t("newInterfaceName") : t("newClassName");
             const spot = findFreeSpot(model, lang, { kind, name }, P, pkgId);
             const created: { id: string } = { id: "" };
-            store.update((m) => {
-                const node = addClassifier(m, kind, pkgId, name);
-                if (!node) {
-                    return;
-                }
-                created.id = node.id;
-                if (pkgId !== null && targetBox) {
-                    setClassifierLayoutOverride(m, node.id, {
-                        x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
-                        y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
-                    });
-                } else {
-                    setClassifierLayoutOverride(m, node.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
-                }
-            });
+            // v1.8 §17.4 #5: findFreeSpot stays the placement rule (manual override at the free spot);
+            // a default-mode pass afterwards is normally a no-op and only resolves abnormal conflicts.
+            afterEdit(
+                (m) => {
+                    const node = addClassifier(m, kind, pkgId, name);
+                    if (!node) {
+                        return;
+                    }
+                    created.id = node.id;
+                    if (pkgId !== null && targetBox) {
+                        setClassifierLayoutOverride(m, node.id, {
+                            x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
+                            y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
+                        });
+                    } else {
+                        setClassifierLayoutOverride(m, node.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
+                    }
+                },
+                () => (created.id === "" ? null : [`node:${created.id}`])
+            );
             if (created.id === "") {
                 return;
             }
@@ -1195,21 +1216,24 @@
         const name = t("newPackageName");
         const spot = findFreeSpot(model, lang, { kind: "pkg", name }, P, pkgId);
         const created: { id: string } = { id: "" };
-        store.update((m) => {
-            const pkg = addPackage(m, pkgId, name);
-            if (!pkg) {
-                return;
-            }
-            created.id = pkg.id;
-            if (pkgId !== null && targetBox) {
-                setPackageLayoutOverride(m, pkg.id, {
-                    x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
-                    y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
-                });
-            } else {
-                setPackageLayoutOverride(m, pkg.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
-            }
-        });
+        afterEdit(
+            (m) => {
+                const pkg = addPackage(m, pkgId, name);
+                if (!pkg) {
+                    return;
+                }
+                created.id = pkg.id;
+                if (pkgId !== null && targetBox) {
+                    setPackageLayoutOverride(m, pkg.id, {
+                        x: clampRel(spot.x - targetBox.x, CLASS_GEOM.PKG_PAD),
+                        y: clampRel(spot.y - targetBox.y, CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP)
+                    });
+                } else {
+                    setPackageLayoutOverride(m, pkg.id, { x: clampAbs(spot.x - sh.x), y: clampAbs(spot.y - sh.y) });
+                }
+            },
+            () => (created.id === "" ? null : [`pkg:${created.id}`])
+        );
         if (created.id === "") {
             return;
         }
@@ -1588,8 +1612,11 @@
             return;
         }
         resetProjectViewState();
-        const switched = store.getState().projects.find((project) => project.id === id);
-        showToast(tf("projSwitchToast", { name: projectDisplayName(switched?.name ?? "") }), 2200);
+        // v1.8 §17.9: opening a project with overlapping overrides legalises it on load and toasts.
+        if (!showLoadAvoidToast(store.consumeAvoidMoved(), store.getState().file.model)) {
+            const switched = store.getState().projects.find((project) => project.id === id);
+            showToast(tf("projSwitchToast", { name: projectDisplayName(switched?.name ?? "") }), 2200);
+        }
     }
 
     async function onProjectCreate(): Promise<void> {
@@ -1621,7 +1648,10 @@
         }
         resetProjectViewState();
         const created = store.getState().projects.find((project) => project.id === result.id);
-        showToast(tf("projCopyToast", { name: projectDisplayName(created?.name ?? "") }));
+        // v1.8 §17.9: a copied project's initial model may have been legalised (legacy source overlaps).
+        if (!showLoadAvoidToast(store.consumeAvoidMoved(), store.getState().file.model)) {
+            showToast(tf("projCopyToast", { name: projectDisplayName(created?.name ?? "") }));
+        }
         await tick();
         switcher?.focusName?.();
     }
@@ -1665,7 +1695,11 @@
         if (wasActive) {
             resetProjectViewState();
         }
-        showToast(tf("projDeleteToast", { name }), 2400);
+        // v1.8 §17.9: deleting the active project opens its neighbour — overlaps are legalised on load.
+        const opened = wasActive ? store.consumeAvoidMoved() : [];
+        if (!showLoadAvoidToast(opened, store.getState().file.model)) {
+            showToast(tf("projDeleteToast", { name }), 2400);
+        }
     }
 
     async function focusFormName(kind: "package" | "classifier"): Promise<void> {
@@ -1679,12 +1713,17 @@
 
     function addTopPackage(): void {
         const box: { id: string } = { id: "" };
-        store.update((m) => {
-            const created = addPackage(m, null, t("newPackageName"));
-            if (created) {
-                box.id = created.id;
-            }
-        });
+        // v1.8 §17.4 #6 / §17.8: the new package enters the automatic flow (no override); if the flow
+        // change collides with a manual unit, the manual unit yields (active = the new package).
+        afterEdit(
+            (m) => {
+                const created = addPackage(m, null, t("newPackageName"));
+                if (created) {
+                    box.id = created.id;
+                }
+            },
+            () => (box.id === "" ? null : [`pkg:${box.id}`])
+        );
         if (box.id === "") {
             return;
         }
@@ -1694,12 +1733,15 @@
 
     function createClassifierIn(packageId: string | null, kind: "class" | "interface"): void {
         const box: { id: string } = { id: "" };
-        store.update((m) => {
-            const created = addClassifier(m, kind, packageId, kind === "interface" ? t("newInterfaceName") : t("newClassName"));
-            if (created) {
-                box.id = created.id;
-            }
-        });
+        afterEdit(
+            (m) => {
+                const created = addClassifier(m, kind, packageId, kind === "interface" ? t("newInterfaceName") : t("newClassName"));
+                if (created) {
+                    box.id = created.id;
+                }
+            },
+            () => (box.id === "" ? null : [`node:${box.id}`])
+        );
         if (box.id === "") {
             return;
         }
@@ -1726,12 +1768,15 @@
         if (kind === "package") {
             const parentId = selectedPackage.id;
             const box: { id: string } = { id: "" };
-            store.update((m) => {
-                const created = addPackage(m, parentId, t("newSubpackageName"));
-                if (created) {
-                    box.id = created.id;
-                }
-            });
+            afterEdit(
+                (m) => {
+                    const created = addPackage(m, parentId, t("newSubpackageName"));
+                    if (created) {
+                        box.id = created.id;
+                    }
+                },
+                () => (box.id === "" ? null : [`pkg:${box.id}`])
+            );
             if (box.id !== "") {
                 selection = { type: "package", id: box.id };
                 void focusFormName("package");
@@ -1847,18 +1892,24 @@
         }
         const box: { id: string } = { id: "" };
         const options = english ? { suffix: t("duplicateSuffix"), unnamed: t("duplicateBase") } : undefined;
-        store.update((m) => {
-            const copy = duplicateClassifier(m, classifier.id, undefined, options);
-            if (copy) {
-                box.id = copy.id;
-            }
-        });
+        // v1.8 §17.4 #6: the copy enters the automatic flow (no override); a manual unit displaced by
+        // the flow change yields. No avoidance → the original「已复制」toast stays byte-identical.
+        const outcome = afterEdit(
+            (m) => {
+                const copy = duplicateClassifier(m, classifier.id, undefined, options);
+                if (copy) {
+                    box.id = copy.id;
+                }
+            },
+            () => (box.id === "" ? null : [`node:${box.id}`]),
+            { toast: false }
+        );
         if (box.id === "") {
             return;
         }
         selection = { type: "classifier", id: box.id };
         void focusFormName("classifier");
-        showToast(t("toastDuplicated"));
+        showToast(appendAvoidSuffix(t("toastDuplicated"), outcome.suffix));
     }
 
     function onLink(fromId: string, toId: string): void {
@@ -1904,6 +1955,47 @@
         for (const [id, patch] of Object.entries(avoid.packages)) {
             setPackageLayoutOverride(m, id, patch);
         }
+    }
+
+    /**
+     * v1.8 §17.4 #5–9 / §17.8 / §17.10: commit-layer legalisation wrapper (Demo `afterModelEdit`).
+     * Runs `mutate` on the draft, then the default-mode solver with `active` = the edited / created
+     * shape(s) — strictly inside ONE store update (one rev increment, one autosave). Only overrides
+     * of shapes the solver actually moved are written back; when nothing conflicts the model is
+     * untouched and no avoidance toast appears. Moved shapes → standalone `avoidToast` (or the
+     * returned `suffix` merged into the caller's own toast, §17.10 quick add / paste).
+     */
+    function afterEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean } = {}): EditOutcome {
+        const outcome: EditOutcome = { moved: [], toast: "", suffix: "" };
+        store.update((m) => {
+            mutate(m);
+            const resolved = typeof active === "function" ? active(m) : active;
+            const result = legalizeModel(m, english ? "en" : "zh", resolved);
+            if (result.count === 0) {
+                return;
+            }
+            applyAvoidOverrides(m, result);
+            outcome.moved = result.moved;
+            outcome.toast = avoidToastText(m, result.moved);
+            outcome.suffix = avoidSuffixText(m, result.moved);
+        });
+        if (opts.toast !== false && outcome.toast !== "") {
+            showToast(outcome.toast);
+        }
+        return outcome;
+    }
+
+    /** §17.9: shows the load-avoidance toast for `moved` names resolved against `source`; false when nothing to show. */
+    function showLoadAvoidToast(moved: readonly string[], source: Model): boolean {
+        if (moved.length === 0) {
+            return false;
+        }
+        const text = avoidToastText(source, moved);
+        if (text === "") {
+            return false;
+        }
+        showToast(text, 3400);
+        return true;
     }
 
     /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four) + yielded overrides. */
@@ -2182,6 +2274,18 @@
         // v1.6 §12.7: keep the ⛶ 系统全屏 button state in sync with the browser's fullscreen state.
         document.addEventListener("fullscreenchange", syncSystemFs);
         document.addEventListener("webkitfullscreenchange", syncSystemFs);
+        // v1.8 §17.9: a project legalised when the workspace loaded (the panel mounts after
+        // `store.load()`) → show the avoidance toast shortly after the panel appears.
+        const loadMoved = store.consumeAvoidMoved();
+        if (loadMoved.length > 0) {
+            loadAvoidTimer = setTimeout(() => {
+                loadAvoidTimer = null;
+                const text = avoidToastText(store.getState().file.model, loadMoved);
+                if (text !== "") {
+                    showToast(text, 3600);
+                }
+            }, AVOID_LOAD_TOAST_DELAY_MS);
+        }
         return () => {
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
@@ -2189,6 +2293,10 @@
             document.removeEventListener("mousedown", onDocumentMouseDown);
             document.removeEventListener("fullscreenchange", syncSystemFs);
             document.removeEventListener("webkitfullscreenchange", syncSystemFs);
+            if (loadAvoidTimer !== null) {
+                clearTimeout(loadAvoidTimer);
+                loadAvoidTimer = null;
+            }
             if (fsScrollRaf !== null) {
                 cancelAnimationFrame(fsScrollRaf);
                 fsScrollRaf = null;
@@ -2479,6 +2587,7 @@
                         bind:this={packageForm}
                         {store}
                         packageId={selectedPackage.id}
+                        commitEdit={afterEdit}
                         onAddChild={onPackageAddChild}
                         onDelete={requestDeletePackage}
                         onToast={showToast}
@@ -2492,6 +2601,7 @@
                         bind:this={classifierForm}
                         {store}
                         classifierId={selectedClassifier.id}
+                        commitEdit={afterEdit}
                         onToast={showToast}
                         onSelectRelation={onSelectRelation}
                         onDuplicate={onDuplicateClassifier}
@@ -2505,6 +2615,7 @@
                     <RelationForm
                         {store}
                         relationId={selectedRelation.id}
+                        commitEdit={afterEdit}
                         onToast={showToast}
                         onDelete={requestDeleteRelation}
                         onSelectClassifier={onSelectClassifierFromRelation}
