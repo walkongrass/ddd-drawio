@@ -1346,7 +1346,7 @@
 
     function onWindowKeyDown(event: KeyboardEvent): void {
         if (event.key === "Escape" && drag) {
-            // v1.6 §12.2: a drag-cancel Escape is consumed here (the panel's window handler skips it).
+            // v1.6 §12.2: cancel the drag; the panel's window handler skips this Escape while canvasDragging.
             event.preventDefault();
             onDragCancel();
         }

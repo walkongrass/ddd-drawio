@@ -45,6 +45,23 @@ async function altShiftF(target: Element | Window = window, extra: Record<string
     await fireEvent.keyDown(target, { key: "F", code: "KeyF", altKey: true, shiftKey: true, ...extra });
 }
 
+/**
+ * Simulates the SiYuan desktop host: its own window keydown listener is registered before the plugin's
+ * and calls preventDefault() on every trusted Escape (walkthrough #67; main.8a3856442113ddc0cc30.js `ws`).
+ * The plugin must still resolve Esc — `canvasDragging` (not `event.defaultPrevented`) owns drag priority.
+ */
+function installHostEscapeGuard(): { calls: KeyboardEvent[]; dispose: () => void } {
+    const calls: KeyboardEvent[] = [];
+    const guard = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") {
+            calls.push(event);
+            event.preventDefault();
+        }
+    };
+    window.addEventListener("keydown", guard);
+    return { calls, dispose: () => window.removeEventListener("keydown", guard) };
+}
+
 /** jsdom has no Fullscreen API: stub document.fullscreenElement + exitFullscreen per test. */
 let fsEl: Element | null = null;
 
@@ -340,6 +357,104 @@ describe("canvas fullscreen (v1.6 §12 / AC-122–AC-130)", () => {
         await fireEvent.keyDown(window, { key: "Escape" });
         await waitFor(() => expect(isFs(container)).toBe(false));
         expect(toastText(container)).toBe("已退出画布全屏");
+    });
+
+    it("still handles Esc when the SiYuan host pre-cancels Escape: dialogs, project menu, system and canvas fullscreen, Alt+Shift+F (P0 regression, #67)", async () => {
+        const host = installHostEscapeGuard();
+        try {
+            const { container } = await mountPanel({ model: createSampleModel() });
+            const panel = panelOf(container);
+            const doc = document as Document & { exitFullscreen?: () => Promise<void> };
+            stubFullscreenElement();
+            const request = vi.fn(async () => {
+                fsEl = panel;
+                document.dispatchEvent(new Event("fullscreenchange"));
+            });
+            const exit = vi.fn(async () => {
+                fsEl = null;
+                document.dispatchEvent(new Event("fullscreenchange"));
+            });
+            Object.defineProperty(panel, "requestFullscreen", { configurable: true, value: request });
+            doc.exitFullscreen = exit;
+
+            // Help dialog: Esc closes it even though the host already called preventDefault().
+            await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+            expect(queryByTestId(container, "help-dialog")).not.toBeNull();
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(queryByTestId(container, "help-dialog")).toBeNull());
+
+            // Confirm dialog.
+            await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
+            expect(queryByTestId(container, "confirm-dialog")).not.toBeNull();
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).toBeNull());
+
+            // Export dialog.
+            await fireEvent.click(container.querySelector("#uml-btn-export") as HTMLElement);
+            await waitFor(() => expect(queryByTestId(container, "export-dialog")).not.toBeNull());
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(queryByTestId(container, "export-dialog")).toBeNull());
+
+            // Project menu.
+            await fireEvent.click(container.querySelector("#uml-btn-proj-menu") as HTMLElement);
+            await waitFor(() => expect(queryByTestId(container, "project-menu")).not.toBeNull());
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(queryByTestId(container, "project-menu")).toBeNull());
+
+            // Canvas fullscreen: Alt+Shift+F toggles both ways; Esc exits.
+            await altShiftF();
+            await waitFor(() => expect(isFs(container)).toBe(true));
+            await altShiftF();
+            await waitFor(() => expect(isFs(container)).toBe(false));
+            await enterFs(container);
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(isFs(container)).toBe(false));
+            expect(toastText(container)).toBe("已退出画布全屏");
+
+            // System fullscreen: first Esc exits only system fullscreen, second exits canvas fullscreen.
+            await enterFs(container);
+            await fireEvent.click(sysBtn(container) as HTMLElement);
+            await waitFor(() => expect(sysBtn(container)?.getAttribute("aria-pressed")).toBe("true"));
+            await fireEvent.keyDown(window, { key: "Escape" });
+            expect(exit).toHaveBeenCalledTimes(1);
+            await waitFor(() => expect(sysBtn(container)?.getAttribute("aria-pressed")).toBe("false"));
+            expect(isFs(container)).toBe(true);
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(isFs(container)).toBe(false));
+
+            // The host guard really did pre-cancel every Escape the plugin then handled.
+            expect(host.calls.length).toBeGreaterThanOrEqual(7);
+            expect(host.calls.every((event) => event.defaultPrevented)).toBe(true);
+        } finally {
+            host.dispose();
+        }
+    });
+
+    it("a drag-cancel Esc under the host pre-cancel only cancels the drag; the next Esc exits fullscreen (#67)", async () => {
+        const host = installHostEscapeGuard();
+        try {
+            const { container } = await mountPanel({ model: createSampleModel() });
+            await enterFs(container);
+            const node = container.querySelector('.uml-diagram [data-node="n-order"] .uml-nd-box') as Element;
+            const nodeGroup = () => container.querySelector('.uml-diagram [data-node="n-order"]') as Element;
+            const before = nodeGroup().getAttribute("transform");
+            await fireEvent.pointerDown(node, { button: 0, clientX: 400, clientY: 300 });
+            await fireEvent.pointerMove(window, { clientX: 460, clientY: 340 });
+            expect(nodeGroup().getAttribute("transform")).not.toBe(before);
+
+            // First Esc: host pre-cancels it; ClassPreview cancels the drag and the panel leaves fullscreen alone.
+            await fireEvent.keyDown(window, { key: "Escape" });
+            expect(isFs(container)).toBe(true);
+            expect(nodeGroup().getAttribute("transform")).toBe(before);
+
+            // Second Esc (drag state settled): now exits canvas fullscreen.
+            await waitFor(() => expect(nodeGroup().getAttribute("transform")).toBe(before));
+            await fireEvent.keyDown(window, { key: "Escape" });
+            await waitFor(() => expect(isFs(container)).toBe(false));
+            expect(host.calls.length).toBe(2);
+        } finally {
+            host.dispose();
+        }
     });
 
     it("shows English labels when the UI locale is en_US", async () => {

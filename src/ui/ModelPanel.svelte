@@ -1167,10 +1167,9 @@
     }
 
     function onWindowKeydown(event: KeyboardEvent): void {
-        // Another handler (e.g. ClassPreview cancelling an in-flight drag on Escape) already consumed the key.
-        if (event.defaultPrevented) {
-            return;
-        }
+        // Do NOT bail on `event.defaultPrevented`: the SiYuan host's own window keydown listener is
+        // registered before ours and calls preventDefault() on every trusted Escape (#67). Drag-cancel
+        // priority comes from `canvasDragging` below (ClassPreview cancels the drag on its own handler).
         // Inline editors own the keyboard: no global shortcuts / Escape / F2 handling while editing.
         if (renameUi || memberUi || noteUi) {
             return;
