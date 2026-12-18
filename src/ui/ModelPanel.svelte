@@ -115,9 +115,12 @@
     /** v1.6 §12 (0.4.0): canvas fullscreen — pure view state, never persisted. */
     let canvasFs = $state(false);
     let systemFs = $state(false);
+    /** v1.8 §16 (0.5.0): non-fullscreen left / right pane hide — pure view state, never persisted. */
+    let leftHidden = $state(false);
+    let rightHidden = $state(false);
     let panelEl: HTMLDivElement | undefined = $state();
     let canvasDragging = $state(false);
-    let fsScrollRaf: number | null = null;
+    let scrollRestoreRaf: number | null = null;
 
     // ---- v0.2.0 §10.1 / §10.2: double-click on blank canvas → create menu (class / interface / package) ----
     interface CreateMenuState {
@@ -1597,11 +1600,11 @@
         await tick();
         apply();
         if (typeof requestAnimationFrame === "function") {
-            if (fsScrollRaf !== null) {
-                cancelAnimationFrame(fsScrollRaf);
+            if (scrollRestoreRaf !== null) {
+                cancelAnimationFrame(scrollRestoreRaf);
             }
-            fsScrollRaf = requestAnimationFrame(() => {
-                fsScrollRaf = null;
+            scrollRestoreRaf = requestAnimationFrame(() => {
+                scrollRestoreRaf = null;
                 apply();
             });
         }
@@ -1636,6 +1639,30 @@
         }
     }
 
+    // ---- v1.8 §16 (0.5.0 F5): non-fullscreen left / right pane hide (pure view state, never persisted) ----
+
+    /**
+     * Shows / hides one side pane (§16.2). Only the panel display changes: zoom, selection, the model,
+     * open dialogs and menus are untouched; the canvas scroll offsets are written back because hiding a
+     * pane widens / narrows the canvas (again on the next frame, like the fullscreen toggle). Fullscreen
+     * never calls this — it only hides the toggle buttons and restores the pane state on exit (§16.4).
+     */
+    function togglePane(side: "left" | "right"): void {
+        const left = scrollEl ? scrollEl.scrollLeft : 0;
+        const top = scrollEl ? scrollEl.scrollTop : 0;
+        if (side === "left") {
+            leftHidden = !leftHidden;
+        } else {
+            rightHidden = !rightHidden;
+        }
+        void restoreCanvasScroll(left, top);
+        if (side === "left") {
+            showToast(t(leftHidden ? "toastPaneLeftHidden" : "toastPaneLeftShown"), 2000);
+        } else {
+            showToast(t(rightHidden ? "toastPaneRightHidden" : "toastPaneRightShown"), 2000);
+        }
+    }
+
     function setSelection(next: Selection | null): void {
         selection = next;
     }
@@ -1658,6 +1685,9 @@
         if (canvasFs) {
             setCanvasFs(false, { silent: true, keepScroll: false });
         }
+        // v1.8 §16.3 / AC-168: pane hide is pure view state — a project change shows both panes again.
+        leftHidden = false;
+        rightHidden = false;
         selection = null;
         zoom = 1;
         closeCreateMenu();
@@ -2373,15 +2403,22 @@
                 clearTimeout(loadAvoidTimer);
                 loadAvoidTimer = null;
             }
-            if (fsScrollRaf !== null) {
-                cancelAnimationFrame(fsScrollRaf);
-                fsScrollRaf = null;
+            if (scrollRestoreRaf !== null) {
+                cancelAnimationFrame(scrollRestoreRaf);
+                scrollRestoreRaf = null;
             }
         };
     });
 </script>
 
-<div class="uml-model-panel" class:uml-canvas-fs={canvasFs} class:is-canvas-fs={canvasFs} bind:this={panelEl}>
+<div
+    class="uml-model-panel"
+    class:uml-canvas-fs={canvasFs}
+    class:is-canvas-fs={canvasFs}
+    class:uml-tree-hidden={leftHidden}
+    class:uml-form-hidden={rightHidden}
+    bind:this={panelEl}
+>
     <div class="uml-topbar-shell">
     <header class="uml-topbar">
         <div class="uml-brand">
@@ -2506,6 +2543,30 @@
                             disabled={!hasManualLayout}
                             title={t("resetLayoutTitle")}
                             onclick={requestResetLayout}>{t("resetLayout")}</button
+                        >
+                        <button
+                            id="btn-pane-left"
+                            class="uml-btn ghost sm uml-pane-btn"
+                            class:is-on={leftHidden}
+                            type="button"
+                            data-testid="btn-pane-left"
+                            aria-pressed={leftHidden ? "false" : "true"}
+                            aria-controls="uml-tree-pane"
+                            aria-label={leftHidden ? t("paneLeftShowTitle") : t("paneLeftHideTitle")}
+                            title={leftHidden ? t("paneLeftShowTitle") : t("paneLeftHideTitle")}
+                            onclick={() => togglePane("left")}>{leftHidden ? t("paneLeftShow") : t("paneLeft")}</button
+                        >
+                        <button
+                            id="btn-pane-right"
+                            class="uml-btn ghost sm uml-pane-btn"
+                            class:is-on={rightHidden}
+                            type="button"
+                            data-testid="btn-pane-right"
+                            aria-pressed={rightHidden ? "false" : "true"}
+                            aria-controls="uml-form"
+                            aria-label={rightHidden ? t("paneRightShowTitle") : t("paneRightHideTitle")}
+                            title={rightHidden ? t("paneRightShowTitle") : t("paneRightHideTitle")}
+                            onclick={() => togglePane("right")}>{rightHidden ? t("paneRightShow") : t("paneRight")}</button
                         >
                         {#if canvasFs}
                             <span class="uml-canvas-fs-hint" id="uml-canvas-fs-hint" data-testid="canvas-fs-hint" role="status">{t("canvasFsHint")}</span>

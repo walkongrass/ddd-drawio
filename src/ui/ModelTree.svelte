@@ -99,7 +99,7 @@
     }
 </script>
 
-<aside class="uml-pane uml-tree-pane" aria-label={t("treeAria")}>
+<aside id="uml-tree-pane" class="uml-pane uml-tree-pane" aria-label={t("treeAria")}>
     <div class="uml-pane-head">
         <span class="uml-pane-title">{t("paneTitleTree")}</span>
         <span class="uml-pane-sub" data-testid="tree-counts">{tf("treeCounts", { pkgs: counts.packages, classes: counts.classes, interfaces: counts.interfaces, pkgsNoun: noun("treeNounPackage", counts.packages), classesNoun: noun("treeNounClass", counts.classes), interfacesNoun: noun("treeNounInterface", counts.interfaces) })}</span>

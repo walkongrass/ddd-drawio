@@ -80,7 +80,7 @@ describe("canvas fullscreen (v1.6 §12 / AC-122–AC-130)", () => {
     it("exposes the ⤢ 全屏 entry at the right end of the zoom toolbar and starts in the normal state (AC-122)", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         const toolbar = container.querySelector('.uml-zoom-tools[role="toolbar"]');
-        expect(toolbar?.getAttribute("aria-label")).toBe("画布缩放、布局与全屏");
+        expect(toolbar?.getAttribute("aria-label")).toBe("画布缩放、布局、侧栏与全屏");
         const btn = fsBtn(container);
         expect(toolbar?.contains(btn)).toBe(true);
         expect(btn.textContent?.trim()).toBe("⤢ 全屏");
@@ -459,7 +459,7 @@ describe("canvas fullscreen (v1.6 §12 / AC-122–AC-130)", () => {
 
     it("shows English labels when the UI locale is en_US", async () => {
         const { container } = await mountPanel({ model: createSampleModel(), lang: "en_US" });
-        expect(container.querySelector('.uml-zoom-tools[role="toolbar"]')?.getAttribute("aria-label")).toBe("Canvas zoom, layout and fullscreen");
+        expect(container.querySelector('.uml-zoom-tools[role="toolbar"]')?.getAttribute("aria-label")).toBe("Canvas zoom, layout, panes and fullscreen");
         expect(fsBtn(container).textContent?.trim()).toBe("⤢ Fullscreen");
         expect(fsBtn(container).getAttribute("aria-label")).toBe("Fullscreen canvas");
         await enterFs(container);

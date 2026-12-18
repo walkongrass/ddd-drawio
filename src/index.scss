@@ -2267,6 +2267,27 @@
     }
 }
 
+/* ---------- v1.8 §16 (0.5.0 F5): non-fullscreen left / right pane hide (pure view state) ---------- */
+
+/* Hidden state highlight (aria-pressed="false"): same pattern as the fullscreen "退出全屏" button,
+   with the accent text colour; every colour comes from the theme variables (dark mode included). */
+.uml-model-panel .uml-pane-btn.is-on {
+    border-color: var(--uml-accent-line);
+    background: var(--uml-accent-soft);
+    color: var(--uml-accent);
+}
+
+.uml-model-panel.uml-tree-hidden .uml-tree-pane,
+.uml-model-panel.uml-form-hidden .uml-form-pane {
+    display: none;
+}
+
+/* Fullscreen (§12) already collapses both panes: the two pane toggles are hidden there and the
+   pane state is left untouched, so exiting fullscreen restores it (§16.4). */
+.uml-model-panel.uml-canvas-fs .uml-pane-btn {
+    display: none;
+}
+
 /* Narrow widths */
 @media (max-width: 1180px) {
     .uml-tree-pane {
@@ -2347,4 +2368,17 @@
         flex-wrap: wrap;
     }
 
+    /* v1.8 §16.5 (AC-171): on narrow screens the canvas toolbar wraps as a whole row, left-aligned,
+       so the two pane toggles stay visible and clickable without overflowing the viewport. Their
+       labels never shrink to a bare icon. */
+    .uml-zoom-tools {
+        flex: 1 1 100%;
+        min-width: 0;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+
+    .uml-zoom-tools .uml-pane-btn {
+        flex: none;
+    }
 }
