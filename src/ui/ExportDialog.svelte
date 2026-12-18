@@ -28,6 +28,29 @@
             onClose();
         }
     }
+
+    /** v1.5 §11.6: the base counts line is unchanged for 0 notes; notes > 0 appends "· N 条备注". */
+    const countsText = $derived.by(() => {
+        const counts = result.counts;
+        const base = tf("exportCounts", {
+            packages: counts.packages,
+            classes: counts.classes,
+            interfaces: counts.interfaces,
+            attributes: counts.attributes,
+            methods: counts.methods,
+            relations: counts.relations,
+            packagesNoun: noun("exportNounPackage", counts.packages),
+            classesNoun: noun("exportNounClass", counts.classes),
+            interfacesNoun: noun("exportNounInterface", counts.interfaces),
+            attributesNoun: noun("exportNounAttribute", counts.attributes),
+            methodsNoun: noun("exportNounMethod", counts.methods),
+            relationsNoun: noun("exportNounRelation", counts.relations)
+        });
+        if (counts.notes > 0) {
+            return `${base} ${tf("exportCountsNotes", { n: counts.notes, notesNoun: noun("exportNounNote", counts.notes) })}`;
+        }
+        return base;
+    });
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
@@ -51,20 +74,7 @@
                 <div class="uml-export-rowtext">
                     <b>{t("exportPageName")}</b>
                     <span data-testid="export-counts">
-                        {tf("exportCounts", {
-                            packages: result.counts.packages,
-                            classes: result.counts.classes,
-                            interfaces: result.counts.interfaces,
-                            attributes: result.counts.attributes,
-                            methods: result.counts.methods,
-                            relations: result.counts.relations,
-                            packagesNoun: noun("exportNounPackage", result.counts.packages),
-                            classesNoun: noun("exportNounClass", result.counts.classes),
-                            interfacesNoun: noun("exportNounInterface", result.counts.interfaces),
-                            attributesNoun: noun("exportNounAttribute", result.counts.attributes),
-                            methodsNoun: noun("exportNounMethod", result.counts.methods),
-                            relationsNoun: noun("exportNounRelation", result.counts.relations)
-                        })}
+                        {countsText}
                     </span>
                 </div>
             </div>

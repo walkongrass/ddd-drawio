@@ -26,7 +26,10 @@ const FIXED: Record<string, string> = {
     "包名称不能为空": "Package name cannot be empty",
     "类名称不能为空": "Class name cannot be empty",
     "接口名称不能为空": "Interface name cannot be empty",
-    "工程名称不能为空": "Project name cannot be empty"
+    "工程名称不能为空": "Project name cannot be empty",
+    "备注内容不能为空": "Note cannot be empty",
+    "备注挂靠的对象不存在": "The note's target no longer exists",
+    "备注数量不能超过 100 条": "At most 100 notes are allowed"
 };
 
 export const RELATION_SHORT_EN: Record<RelationKind, string> = {
@@ -67,7 +70,8 @@ export function localizeReason(reason: string, english: boolean): string {
             类名称: "Class name",
             接口名称: "Interface name",
             关系标签: "Relation label",
-            多重度: "Multiplicity"
+            多重度: "Multiplicity",
+            备注: "Note"
         };
         return `${map[tooLong[1]] ?? tooLong[1]} cannot exceed ${tooLong[2]} characters`;
     }

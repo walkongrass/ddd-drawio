@@ -11,24 +11,39 @@
     import {
         addClassifier,
         addMemberLines,
+        addNote,
         addPackage,
         addRelation,
         classifierDeleteImpact,
         clearLayoutOverrides,
         contextPackageId,
         deleteClassifier,
+        deleteNote,
         deletePackage,
         deleteRelation,
         duplicateClassifier,
         moveClassifier,
+        noteDeleteImpact,
         packageStats,
         setClassifierLayoutOverride,
+        setNoteLayoutOverride,
         setPackageLayoutOverride,
+        updateNote,
         type RelationResult,
         type Selection
     } from "@/model/uml/operations";
     import { createSampleModel } from "@/model/uml/sample";
-    import { createEmptyModel, type Classifier, type ClassifierLayoutOverride, type MemberLine, type Model, type PackageLayoutOverride } from "@/model/uml/types";
+    import {
+        LIMITS,
+        createEmptyModel,
+        type Classifier,
+        type ClassifierLayoutOverride,
+        type MemberLine,
+        type Model,
+        type Note,
+        type NoteTargetKind,
+        type PackageLayoutOverride
+    } from "@/model/uml/types";
     import type { ValidationIssue } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
@@ -39,6 +54,7 @@
     import HelpDialog from "@/ui/HelpDialog.svelte";
     import ModelInfoForm from "@/ui/ModelInfoForm.svelte";
     import ModelTree from "@/ui/ModelTree.svelte";
+    import NoteForm from "@/ui/NoteForm.svelte";
     import PackageForm from "@/ui/PackageForm.svelte";
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
@@ -98,6 +114,21 @@
     let lastBlankDown = { t: 0, x: 0, y: 0 };
     let lastNameDown = { t: 0, x: 0, y: 0, key: "" };
     let lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+    let lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+
+    // ---- v1.5 §11.4: inline note edit overlay (#inline-note) ----
+    interface NoteUiState {
+        id: string;
+        /** Stored text when the editor opened; unchanged input (trim-equal) closes without a write. */
+        original: string;
+    }
+    let noteUi = $state<NoteUiState | null>(null);
+    let noteError = $state(false);
+    let noteInputEl = $state<HTMLInputElement | undefined>();
+    let noteWrapEl = $state<HTMLDivElement | undefined>();
+    /** Note id that should receive focus + select-all when its NoteForm mounts (freshly added note). */
+    let noteFocusId = $state<string | null>(null);
+    const NOTE_MAX = LIMITS.noteText;
 
     // ---- v0.2.0 §10.9: inline rename overlay (#inline-rename) ----
     type InlineRenameType = "node" | "pkg";
@@ -143,9 +174,12 @@
         selection?.type === "classifier" ? model.classifiers.find((item) => item.id === selection?.id) ?? null : null
     );
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
+    const selectedNote = $derived(selection?.type === "note" ? (model.notes ?? []).find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
     const hasManualLayout = $derived(
-        Object.keys(model.layout?.packages ?? {}).length > 0 || Object.keys(model.layout?.classifiers ?? {}).length > 0
+        Object.keys(model.layout?.packages ?? {}).length > 0 ||
+            Object.keys(model.layout?.classifiers ?? {}).length > 0 ||
+            Object.keys(model.layout?.notes ?? {}).length > 0
     );
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
@@ -187,6 +221,15 @@
         const mu = memberUi;
         if (mu && !model.classifiers.some((item) => item.id === mu.nodeId)) {
             memberUi = null;
+        }
+        const nu = noteUi;
+        if (nu && !(model.notes ?? []).some((item) => item.id === nu.id)) {
+            closeNoteUi();
+        }
+        // v1.5 §11.4: a cascade delete removes notes — clear a stale note selection.
+        const sel = selection;
+        if (sel?.type === "note" && !(model.notes ?? []).some((item) => item.id === sel.id)) {
+            selection = null;
         }
     });
 
@@ -298,6 +341,26 @@
             width: round1(width * z),
             height: round1((rowH + 1) * z),
             fontSize: round1(CLASS_GEOM.MEM_FS * z)
+        };
+    });
+
+    /** v1.5 §11.4: inline note editor overlay geometry — covers the note label box × zoom, font 11.5 × zoom. */
+    const noteGeometry = $derived.by(() => {
+        const nu = noteUi;
+        if (!nu) {
+            return null;
+        }
+        const z = zoom > 0 ? zoom : 1;
+        const box = currentLayout.noteBoxes[nu.id];
+        if (!box) {
+            return null;
+        }
+        return {
+            left: round1(box.x * z),
+            top: round1(box.y * z),
+            width: round1(box.w * z),
+            height: round1(box.h * z),
+            fontSize: round1(11.5 * z)
         };
     });
 
@@ -428,18 +491,33 @@
         lastBlankDown = { t: 0, x: 0, y: 0 };
         lastNameDown = { t: 0, x: 0, y: 0, key: "" };
         lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+        lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
     }
 
-    type CanvasHit = { kind: "name"; key: string } | { kind: "member"; key: string } | { kind: "blank" } | { kind: "excluded" };
+    type CanvasHit =
+        | { kind: "name"; key: string }
+        | { kind: "member"; key: string }
+        | { kind: "note"; id: string }
+        | { kind: "blank" }
+        | { kind: "excluded" };
 
     /**
-     * Classifies a canvas pointerdown target for the three mutually exclusive double-click
-     * actions (v16): name zone / package tab → inline rename, attribute / method section → inline
-     * member row, anything else blank → create menu. Everything else (frames, edges, handles, card)
-     * is excluded. The ＋ link handle always wins over the name zone.
+     * Classifies a canvas pointerdown target for the four mutually exclusive double-click
+     * actions (v16 + v1.5): name zone / package tab → inline rename, attribute / method section →
+     * inline member row, note label ([data-note]) → inline note edit, anything else blank → create
+     * menu. Everything else (frames, edges, note link hit areas, handles, card) is excluded. The
+     * ＋ link handle always wins over the name zone.
      */
     function classifyCanvasTarget(target: Element | null, closest: (selector: string) => Element | null): CanvasHit {
         if (closest(".uml-lnk-dot") !== null) {
+            return { kind: "excluded" };
+        }
+        const noteHit = closest("[data-note]");
+        if (noteHit) {
+            return { kind: "note", id: noteHit.getAttribute("data-note") ?? "" };
+        }
+        if (closest("[data-note-link]") !== null) {
+            // The dashed-line hit area only selects the note; it never opens a menu or editor.
             return { kind: "excluded" };
         }
         const nameHit = closest("[data-name-hit]");
@@ -490,12 +568,12 @@
         const closest = (selector: string): Element | null =>
             target && typeof target.closest === "function" ? target.closest(selector) : null;
         // Clicks / double-clicks inside an inline editor input never count as canvas double-clicks.
-        if (closest(".inline-rename-wrap") !== null || closest(".inline-member-wrap") !== null) {
+        if (closest(".inline-rename-wrap") !== null || closest(".inline-member-wrap") !== null || closest(".inline-note-wrap") !== null) {
             resetAllPointerTimers();
             return;
         }
         const now = performance.now();
-        const editing = renameUi !== null || memberUi !== null;
+        const editing = renameUi !== null || memberUi !== null || noteUi !== null;
         if (editing) {
             // First click outside the editor: commit (blur rules) / close, block canvas select / drag / link.
             finishActiveInlineEditorFromCanvas();
@@ -506,14 +584,22 @@
             if (hit.kind === "name") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastNameDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "member") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastMemberDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            } else if (hit.kind === "note") {
+                lastBlankDown = { t: 0, x: 0, y: 0 };
+                lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
             } else if (hit.kind === "blank") {
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
             } else {
                 resetAllPointerTimers();
@@ -524,6 +610,7 @@
         if (hit.kind === "name") {
             resetBlankDown();
             lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+            lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastNameDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -540,6 +627,7 @@
         lastNameDown = { t: 0, x: 0, y: 0, key: "" };
         if (hit.kind === "member") {
             resetBlankDown();
+            lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastMemberDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -556,6 +644,20 @@
             return;
         }
         lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+        if (hit.kind === "note") {
+            resetBlankDown();
+            const prev = lastNoteDown;
+            if (prev.t !== 0 && prev.id === hit.id && sameSpot(prev, now, event.clientX, event.clientY)) {
+                resetAllPointerTimers();
+                event.preventDefault();
+                event.stopPropagation();
+                void openInlineNote(hit.id);
+                return;
+            }
+            lastNoteDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
+            return;
+        }
+        lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
         if (hit.kind === "excluded") {
             resetBlankDown();
             return;
@@ -786,6 +888,128 @@
         finishMemberEdit({ commitCurrent: true });
     }
 
+    // ---- Inline note edit lifecycle (v1.5 §11.4) ----
+
+    async function openInlineNote(id: string): Promise<void> {
+        if (confirmState || exportState || helpOpen || renameUi || memberUi || noteUi) {
+            return;
+        }
+        const note = (model.notes ?? []).find((item) => item.id === id);
+        if (!note) {
+            return;
+        }
+        closeCreateMenu();
+        resetAllPointerTimers();
+        selection = { type: "note", id };
+        noteError = false;
+        noteUi = { id, original: note.text ?? "" };
+        await tick();
+        if (!noteUi || !noteInputEl) {
+            return;
+        }
+        noteInputEl.value = note.text ?? "";
+        noteInputEl.focus();
+        try {
+            noteInputEl.select();
+        } catch {
+            // select() is optional
+        }
+    }
+
+    function closeNoteUi(): void {
+        noteUi = null;
+        noteError = false;
+    }
+
+    function triggerNoteShake(): void {
+        const wrap = noteWrapEl;
+        if (!wrap) {
+            return;
+        }
+        wrap.classList.remove("shake");
+        void wrap.offsetWidth;
+        wrap.classList.add("shake");
+    }
+
+    function onNoteInputEvent(): void {
+        if (!noteUi) {
+            return;
+        }
+        if (noteError && (noteInputEl?.value ?? "").trim() !== "") {
+            noteError = false;
+        }
+    }
+
+    /**
+     * Commits the inline note input (v1.5 §11.4). Enter: empty → red border + shake + bubble, keep
+     * editing focused; non-empty → trim, truncate to 200 code points, write only when changed.
+     * Blur: empty → cancel + toast「备注内容不能为空」; non-empty → same commit rules.
+     */
+    function commitNote(fromBlur: boolean): void {
+        const nu = noteUi;
+        if (!nu) {
+            return;
+        }
+        const input = noteInputEl;
+        let value = (input?.value ?? "").trim();
+        if (value === "") {
+            if (fromBlur) {
+                closeNoteUi();
+                showToast(t("noteRequired"), 2600);
+                return;
+            }
+            noteError = true;
+            triggerNoteShake();
+            input?.focus();
+            return;
+        }
+        if (Array.from(value).length > NOTE_MAX) {
+            value = Array.from(value).slice(0, NOTE_MAX).join("");
+        }
+        const id = nu.id;
+        const originalTrimmed = nu.original.trim();
+        closeNoteUi();
+        if (value === originalTrimmed) {
+            return; // unchanged (incl. trim-equal) → no write, no save
+        }
+        store.update((m) => {
+            updateNote(m, id, value);
+        });
+    }
+
+    function onNoteKeyDown(event: KeyboardEvent): void {
+        if (!noteUi) {
+            return;
+        }
+        if (event.isComposing || event.keyCode === 229) {
+            return; // IME composition: Enter / Esc belong to the input method
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            commitNote(false);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closeNoteUi();
+        } else if (event.key === "F2") {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                noteInputEl?.select();
+            } catch {
+                // select() is optional
+            }
+        }
+    }
+
+    function onNoteBlur(): void {
+        if (!noteUi) {
+            return;
+        }
+        commitNote(true);
+    }
+
     /** Called on the first canvas pointerdown outside an open inline editor (blur-like commit / close). */
     function finishActiveInlineEditorFromCanvas(): void {
         if (renameUi) {
@@ -794,17 +1018,24 @@
         }
         if (memberUi) {
             finishMemberEdit({ commitCurrent: true });
+            return;
+        }
+        if (noteUi) {
+            commitNote(true);
         }
     }
 
     /**
-     * v0.2.0 §10.9 / §10.11: called before actions that replace / clear / reset the model (load
-     * sample, clear model, reset layout, and later project switches): the uncommitted current
-     * rename / member row is discarded, while rows already committed with Enter are kept.
+     * v0.2.0 §10.9 / §10.11 + v1.5 §11.4: called before actions that replace / clear / reset the
+     * model (load sample, clear model, reset layout, and project switches): the uncommitted current
+     * rename / member row / note edit is discarded, while rows already committed with Enter are kept.
      */
     function discardInlineEdits(): void {
         if (renameUi) {
             closeRenameUi();
+        }
+        if (noteUi) {
+            closeNoteUi();
         }
         if (memberUi) {
             const mu = memberUi;
@@ -930,7 +1161,7 @@
 
     function onWindowKeydown(event: KeyboardEvent): void {
         // Inline editors own the keyboard: no global shortcuts / Escape / F2 handling while editing.
-        if (renameUi || memberUi) {
+        if (renameUi || memberUi || noteUi) {
             return;
         }
         const projectMenuOpen = switcher?.isOpen?.() === true;
@@ -946,6 +1177,9 @@
                 } else if (sel.type === "package" && model.packages.some((item) => item.id === sel.id)) {
                     event.preventDefault();
                     void openInlineRename("pkg", sel.id);
+                } else if (sel.type === "note" && (model.notes ?? []).some((item) => item.id === sel.id)) {
+                    event.preventDefault();
+                    void openInlineNote(sel.id);
                 }
             }
             return;
@@ -1332,6 +1566,10 @@
             tf("deletePackageQuestion", { name: packageTreeName(pkg) }),
             tf("deletePackageImpact", { pkgs: stats.packages, classes: stats.classes, interfaces: stats.interfaces, relations: stats.relations })
         ];
+        const noteCount = noteDeleteImpact(model, "package", pkg.id);
+        if (noteCount > 0) {
+            lines.push(tf("deleteNotesImpact", { n: noteCount }));
+        }
         const id = pkg.id;
         askConfirm(t("deletePackageTitle"), lines, () => {
             store.update((m) => {
@@ -1354,6 +1592,9 @@
         if (impact.relations > 0) {
             lines.push(tf("deleteClassifierImpact", { n: impact.relations }));
         }
+        if (impact.notes > 0) {
+            lines.push(tf("deleteNotesImpact", { n: impact.notes }));
+        }
         const id = classifier.id;
         askConfirm(isIface ? t("deleteInterfaceTitle") : t("deleteClassTitle"), lines, () => {
             store.update((m) => {
@@ -1372,6 +1613,10 @@
         const from = model.classifiers.find((item) => item.id === relation.fromId);
         const to = model.classifiers.find((item) => item.id === relation.toId);
         const lines = [tf("deleteRelationQuestion", { kind: relShort(relation.kind), from: classifierChipName(from), to: classifierChipName(to) })];
+        const noteCount = noteDeleteImpact(model, "relation", relation.id);
+        if (noteCount > 0) {
+            lines.push(tf("deleteNotesImpact", { n: noteCount }));
+        }
         const id = relation.id;
         askConfirm(t("deleteRelationTitle"), lines, () => {
             store.update((m) => {
@@ -1444,6 +1689,76 @@
         store.update((m) => {
             setClassifierLayoutOverride(m, id, patch);
         });
+    }
+
+    // ---- Notes (v1.5 §11.4) ----
+
+    function targetSelection(targetKind: NoteTargetKind, targetId: string): Selection {
+        if (targetKind === "classifier") {
+            return { type: "classifier", id: targetId };
+        }
+        if (targetKind === "package") {
+            return { type: "package", id: targetId };
+        }
+        return { type: "relation", id: targetId };
+    }
+
+    /**
+     * v1.5 §11.4: "＋ 添加备注" creates a default note ("新备注" / "New note") on the target, selects
+     * it, and the freshly mounted NoteForm focuses + selects its text for immediate overwrite.
+     */
+    function addNoteToTarget(targetKind: NoteTargetKind, targetId: string): void {
+        const box: { id: string } = { id: "" };
+        const defaultText = t("noteDefaultText");
+        store.update((m) => {
+            const created = addNote(m, targetKind, targetId, defaultText);
+            if (created) {
+                box.id = created.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        selection = { type: "note", id: box.id };
+        noteFocusId = box.id;
+        void tick().then(() => {
+            if (noteFocusId === box.id) {
+                noteFocusId = null;
+            }
+        });
+    }
+
+    function onSelectNote(noteId: string): void {
+        noteFocusId = null;
+        selection = { type: "note", id: noteId };
+    }
+
+    function onSelectNoteTarget(targetKind: NoteTargetKind, targetId: string): void {
+        noteFocusId = null;
+        selection = targetSelection(targetKind, targetId);
+    }
+
+    /** NoteForm「删除备注」: delete the note (no confirm), return the selection to its target + toast. */
+    function requestDeleteNote(): void {
+        const note: Note | null = selectedNote;
+        if (!note) {
+            return;
+        }
+        const target = targetSelection(note.targetKind, note.targetId);
+        discardInlineEdits();
+        store.update((m) => {
+            deleteNote(m, note.id);
+        });
+        selection = target;
+        showToast(t("toastNoteDeleted"));
+    }
+
+    /** Note label drag release: persist layout.notes[id] = {x, y} (world coordinates) + toast. */
+    function onCommitNoteLayout(id: string, position: { x: number; y: number }): void {
+        store.update((m) => {
+            setNoteLayoutOverride(m, id, position);
+        });
+        showToast(t("toastNoteMoved"), 2800);
     }
 
     function requestResetLayout(): void {
@@ -1524,6 +1839,8 @@
             selection = { type: "classifier", id: issue.ownerId };
         } else if (issue.ownerKind === "relation") {
             selection = { type: "relation", id: issue.ownerId };
+        } else if (issue.ownerKind === "note") {
+            selection = { type: "note", id: issue.ownerId };
         }
     }
 
@@ -1768,6 +2085,7 @@
                                 onDropClassifier={onDropClassifier}
                                 onCommitClassifierLayout={onCommitClassifierLayout}
                                 onCommitPackageLayout={onCommitPackageLayout}
+                                onCommitNoteLayout={onCommitNoteLayout}
                                 onToast={showToast}
                             />
                             {#if renameUi && renameGeometry}
@@ -1822,6 +2140,34 @@
                                     />
                                 </div>
                             {/if}
+                            {#if noteUi && noteGeometry}
+                                <div
+                                    class="inline-note-wrap"
+                                    class:is-invalid={noteError}
+                                    id="inline-note-wrap"
+                                    bind:this={noteWrapEl}
+                                    style={`left:${noteGeometry.left}px;top:${noteGeometry.top}px;width:${noteGeometry.width}px;height:${noteGeometry.height}px`}
+                                >
+                                    <input
+                                        id="inline-note"
+                                        class="inline-note"
+                                        type="text"
+                                        maxlength={NOTE_MAX}
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        bind:this={noteInputEl}
+                                        data-note-id={noteUi.id}
+                                        aria-label={t("editNoteAria")}
+                                        aria-invalid={noteError ? "true" : "false"}
+                                        aria-describedby="inline-note-err"
+                                        style={`font-size:${noteGeometry.fontSize}px`}
+                                        oninput={onNoteInputEvent}
+                                        onkeydown={onNoteKeyDown}
+                                        onblur={onNoteBlur}
+                                    />
+                                    <div id="inline-note-err" class="inline-note-err" role="alert" hidden={!noteError}>{t("noteRequired")}</div>
+                                </div>
+                            {/if}
                         </div>
                     {/if}
                 </div>
@@ -1831,13 +2177,18 @@
 
         <aside id="uml-form" class="uml-pane uml-form-pane" aria-label={t("formAria")}>
             {#if selectedPackage}
-                <PackageForm
-                    bind:this={packageForm}
-                    {store}
-                    packageId={selectedPackage.id}
-                    onAddChild={onPackageAddChild}
-                    onDelete={requestDeletePackage}
-                />
+                {#key selectedPackage.id}
+                    <PackageForm
+                        bind:this={packageForm}
+                        {store}
+                        packageId={selectedPackage.id}
+                        onAddChild={onPackageAddChild}
+                        onDelete={requestDeletePackage}
+                        onToast={showToast}
+                        onSelectNote={onSelectNote}
+                        onAddNote={() => addNoteToTarget("package", selectedPackage.id)}
+                    />
+                {/key}
             {:else if selectedClassifier}
                 {#key selectedClassifier.id}
                     <ClassifierForm
@@ -1848,6 +2199,8 @@
                         onSelectRelation={onSelectRelation}
                         onDuplicate={onDuplicateClassifier}
                         onDelete={requestDeleteClassifier}
+                        onSelectNote={onSelectNote}
+                        onAddNote={() => addNoteToTarget("classifier", selectedClassifier.id)}
                     />
                 {/key}
             {:else if selectedRelation}
@@ -1858,6 +2211,19 @@
                         onToast={showToast}
                         onDelete={requestDeleteRelation}
                         onSelectClassifier={onSelectClassifierFromRelation}
+                        onSelectNote={onSelectNote}
+                        onAddNote={() => addNoteToTarget("relation", selectedRelation.id)}
+                    />
+                {/key}
+            {:else if selectedNote}
+                {#key selectedNote.id}
+                    <NoteForm
+                        {store}
+                        noteId={selectedNote.id}
+                        autofocus={noteFocusId === selectedNote.id}
+                        onToast={showToast}
+                        onSelectTarget={onSelectNoteTarget}
+                        onDelete={requestDeleteNote}
                     />
                 {/key}
             {:else}

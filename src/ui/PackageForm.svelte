@@ -3,17 +3,26 @@
     import { listPackageOptions, movePackage, packageStats } from "@/model/uml/operations";
     import type { ModelStore } from "@/stores/modelStore";
     import { packageTreeName } from "./display";
+    import NoteSection from "./NoteSection.svelte";
 
     let {
         store,
         packageId,
         onAddChild,
-        onDelete
+        onDelete,
+        onToast,
+        onSelectNote,
+        onAddNote
     }: {
         store: ModelStore;
         packageId: string;
         onAddChild: (kind: "class" | "interface" | "package") => void;
         onDelete: () => void;
+        onToast: (message: string) => void;
+        /** v1.5 §11.4: note list row click → select that note in the right panel. */
+        onSelectNote: (noteId: string) => void;
+        /** v1.5 §11.4: "＋ 添加备注" → create a default note on this package and select it. */
+        onAddNote: () => void;
     } = $props();
 
     let storeState = $derived($store);
@@ -85,6 +94,8 @@
             <button class="uml-btn sm" type="button" data-act="add-iface-here" onclick={() => onAddChild("interface")}>{t("addInterface")}</button>
             <button class="uml-btn sm" type="button" data-act="add-subpkg" onclick={() => onAddChild("package")}>{t("addSubpackage")}</button>
         </div>
+        <NoteSection {store} targetKind="package" targetId={pkg.id} {onSelectNote} {onAddNote} {onToast} />
+
         <div class="uml-ffoot">
             <button class="uml-btn sm danger" type="button" data-act="del-pkg" onclick={onDelete}>{t("deletePackage")}</button>
         </div>

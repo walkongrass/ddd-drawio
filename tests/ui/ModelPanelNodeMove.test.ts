@@ -482,7 +482,7 @@ describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-5
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。类、接口、关系与文字内容不受影响。确定重置？"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(store.getState().file.model.layout).toBeDefined();
@@ -560,7 +560,7 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
         expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
         await fireEvent.click(resetBtn);
         expect(container.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Classes, interfaces, relations and text are not affected. Reset?"
+            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Classes, interfaces, relations and text are not affected. Reset?"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);

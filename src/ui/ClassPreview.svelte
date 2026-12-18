@@ -3,6 +3,7 @@
     import { currentExportLang, isEnglish, t, tf } from "@/i18n";
     import {
         CLASS_GEOM,
+        NOTE_GEOM,
         UML_COLORS,
         computeClassLayout,
         fitText,
@@ -18,6 +19,7 @@
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { umlLabels } from "@/model/drawio/umlLabels";
     import { innermostPackageAt } from "@/model/drawio/placement";
+    import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
     import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
@@ -35,6 +37,7 @@
         onDropClassifier,
         onCommitClassifierLayout,
         onCommitPackageLayout,
+        onCommitNoteLayout,
         onToast,
         zoom = 1
     }: {
@@ -48,6 +51,8 @@
         /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}. */
         onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride) => void;
         onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
+        /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
+        onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
         onToast: (message: string) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
         zoom?: number;
@@ -130,7 +135,22 @@
         natural: { w: number; h: number };
         pending: PendingGeometry | null;
     }
-    type DragState = LinkDragState | NodeMoveDragState | PkgMoveDragState | PkgResizeDragState | NodeResizeDragState;
+    /** v1.5 §11.4: dragging a note label (world coordinates; other notes stay at their drag-start snapshot). */
+    interface NoteMoveDragState {
+        kind: "note-move";
+        noteId: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        /** Drag-start note top-left in world coordinates (page − shift). */
+        startWorld: { x: number; y: number } | null;
+        pending: { x: number; y: number } | null;
+        /** Minimal frozen frame: drag-start shift and page size (page never shrinks during the drag). */
+        frozen: FrozenLayoutFrame | null;
+        /** Drag-start world boxes of every note — non-dragged notes keep these boxes during the drag. */
+        frozenNotes: Record<string, Box> | null;
+    }
+    type DragState = LinkDragState | NodeMoveDragState | NoteMoveDragState | PkgMoveDragState | PkgResizeDragState | NodeResizeDragState;
     let drag = $state<DragState | null>(null);
 
     /** Drag previews feed transient overrides (and a frozen frame) to the shared layout engine. */
@@ -147,6 +167,15 @@
                 return computeClassLayout(model, lang, {
                     frozen: drag.frozen ?? undefined,
                     nodeOverrides: { [drag.sourceId]: drag.pending }
+                });
+            }
+            if (drag.kind === "note-move" && drag.pending) {
+                // v1.5 §11.4: the dragged note follows the pointer; every other note keeps its drag-start
+                // snapshot box and the page keeps the drag-start shift / minimum size.
+                return computeClassLayout(model, lang, {
+                    frozen: drag.frozen ?? undefined,
+                    noteOverrides: { [drag.noteId]: drag.pending },
+                    frozenNotes: drag.frozenNotes ?? undefined
                 });
             }
             if (drag.kind === "node-resize" && drag.pending) {
@@ -649,6 +678,35 @@
         return view;
     }
 
+    /** Drag-start snapshot for a note drag: every note's world box (page − shift) + minimal frozen frame. */
+    function makeNoteFrozenFrame(): { frame: FrozenLayoutFrame; notes: Record<string, Box> } {
+        const { shift } = layout;
+        const notes: Record<string, Box> = {};
+        for (const note of model.notes ?? []) {
+            const box = layout.noteBoxes[note.id];
+            if (box) {
+                notes[note.id] = { x: box.x - shift.x, y: box.y - shift.y, w: box.w, h: box.h };
+            }
+        }
+        return {
+            frame: { roots: {}, shift: { x: shift.x, y: shift.y }, minWidth: layout.width, minHeight: layout.height },
+            notes
+        };
+    }
+
+    /** Pending world top-left of the dragged note: drag-start world + pointer delta ÷ zoom, rounded, clamped ±100000. */
+    function computeNotePending(state: NoteMoveDragState, clientX: number, clientY: number): { x: number; y: number } | null {
+        if (!state.startWorld) {
+            return null;
+        }
+        const scale = zoom > 0 ? zoom : 1;
+        const clamp = (value: number): number => Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(value)));
+        return {
+            x: clamp(state.startWorld.x + (clientX - state.x0) / scale),
+            y: clamp(state.startWorld.y + (clientY - state.y0) / scale)
+        };
+    }
+
     function onPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
@@ -660,6 +718,34 @@
             endDragListeners();
             leaveDragView();
             drag = null;
+        }
+        // v1.5 §11.4: the notes layer is topmost — [data-note] (drag / select) and [data-note-link]
+        // (dashed-line hit area → select only) are handled before handles / nodes / edges / packages.
+        const noteEl = closest("[data-note]");
+        if (noteEl) {
+            const noteId = noteEl.getAttribute("data-note") ?? "";
+            const box = layout.noteBoxes[noteId];
+            drag = {
+                kind: "note-move",
+                noteId,
+                x0: event.clientX,
+                y0: event.clientY,
+                active: false,
+                startWorld: box ? { x: box.x - layout.shift.x, y: box.y - layout.shift.y } : null,
+                pending: null,
+                frozen: null,
+                frozenNotes: null
+            };
+            window.addEventListener("pointermove", onDragMove);
+            window.addEventListener("pointerup", onDragUp);
+            window.addEventListener("pointercancel", onDragCancel);
+            event.preventDefault();
+            return;
+        }
+        const noteLinkEl = closest("[data-note-link]");
+        if (noteLinkEl) {
+            onSelect({ type: "note", id: noteLinkEl.getAttribute("data-note-link") ?? "" });
+            return;
         }
         const handleEl = closest("[data-pkg-handle]");
         if (handleEl && pkgHandles) {
@@ -848,6 +934,22 @@
             drag.pending = computeMovePending(drag, dx, dy);
             return;
         }
+        if (drag.kind === "note-move") {
+            // v1.5 §11.4: 5px threshold; the dragged note follows the pointer 1:1 (÷ zoom) in world
+            // coordinates while every other note keeps its drag-start snapshot box.
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                const snapshot = makeNoteFrozenFrame();
+                drag.frozen = snapshot.frame;
+                drag.frozenNotes = snapshot.notes;
+                drag.active = true;
+                enterDragView();
+            }
+            drag.pending = computeNotePending(drag, event.clientX, event.clientY);
+            return;
+        }
         if (drag.kind === "pkg-resize") {
             if (!drag.active) {
                 if (dist < 3) {
@@ -909,6 +1011,45 @@
             leaveDragView();
             onCommitClassifierLayout(state.nodeId, { x: p.x, y: p.y, w: p.w, h: p.h });
             onToast(tf("toastNodeResized", { name: classifierChipName(classifier), w: String(p.w), h: String(p.h) }));
+            return;
+        }
+        if (state.kind === "note-move") {
+            // v1.5 §11.4: a click without movement only selects the note; a drag commits
+            // layout.notes[noteId] = {x, y} (world coordinates) and keeps the note selected.
+            if (!state.active) {
+                onSelect({ type: "note", id: state.noteId });
+                return;
+            }
+            const pending = computeNotePending(state, event.clientX, event.clientY) ?? state.pending;
+            if (!pending) {
+                leaveDragView();
+                return;
+            }
+            const frozenShift = state.frozen?.shift ?? { x: 0, y: 0 };
+            const nextModel: Model = {
+                ...model,
+                layout: {
+                    ...(model.layout ?? {}),
+                    notes: { ...(model.layout?.notes ?? {}), [state.noteId]: pending }
+                }
+            };
+            const nextShift = computeClassLayout(nextModel, currentExportLang()).shift;
+            const extraLeft = (nextShift.x - frozenShift.x) * zoom;
+            const extraTop = (nextShift.y - frozenShift.y) * zoom;
+            const view = leaveDragView(extraLeft, extraTop);
+            onCommitNoteLayout(state.noteId, pending);
+            onSelect({ type: "note", id: state.noteId });
+            // Clamp to the new (possibly shifted) page once the committed layout has rendered.
+            if (view && (extraLeft !== 0 || extraTop !== 0)) {
+                const targetLeft = view.left + extraLeft;
+                const targetTop = view.top + extraTop;
+                void tick().then(() => {
+                    if (view.scroller.isConnected) {
+                        view.scroller.scrollLeft = targetLeft;
+                        view.scroller.scrollTop = targetTop;
+                    }
+                });
+            }
             return;
         }
         if (!state.active) {
@@ -1060,6 +1201,10 @@
     }
     function isSelectedEdge(id: string): boolean {
         return selection?.type === "relation" && selection.id === id;
+    }
+
+    function isSelectedNote(id: string): boolean {
+        return selection?.type === "note" && selection.id === id;
     }
     function nodeHighlight(id: string): "lnk-ok" | "lnk-bad" | null {
         if (!drag || drag.kind !== "link" || !drag.active || drag.hoverId !== id) {
@@ -1407,6 +1552,65 @@
             >
         </g>
     {/if}
+
+    <!-- v1.5 §11.2: notes layer — topmost SVG layer (after the handles). Dashed links are drawn
+         first (a 10px transparent hit area + the visible purple dashed line), then every note label
+         box (rx=4 rounded rect + one <tspan> per pre-wrapped line). -->
+    {#each model.notes ?? [] as note (note.id)}
+        {@const link = layout.noteEdges[note.id]}
+        {#if link}
+            <path
+                class="uml-note-link-halo"
+                data-note-link={note.id}
+                d={`M ${f1(link.sx)} ${f1(link.sy)} L ${f1(link.ex)} ${f1(link.ey)}`}
+                fill="none"
+                stroke="transparent"
+                stroke-width="10"
+                pointer-events="stroke"
+            />
+            <path
+                class="uml-note-link"
+                data-note-link-line={note.id}
+                d={`M ${f1(link.sx)} ${f1(link.sy)} L ${f1(link.ex)} ${f1(link.ey)}`}
+                fill="none"
+                stroke={isSelectedNote(note.id) ? UML_COLORS.accent : UML_COLORS.noteLink}
+                stroke-width="1.2"
+                stroke-dasharray="4 3"
+                stroke-linecap="round"
+                pointer-events="none"
+            />
+        {/if}
+    {/each}
+    {#each model.notes ?? [] as note (note.id)}
+        {@const box = layout.noteBoxes[note.id]}
+        {@const lines = layout.noteLines[note.id] ?? []}
+        {#if box}
+            <g class="uml-note" class:is-selected={isSelectedNote(note.id)} data-note={note.id}>
+                <rect
+                    class="uml-note-box"
+                    x={f1(box.x)}
+                    y={f1(box.y)}
+                    width={f1(box.w)}
+                    height={f1(box.h)}
+                    rx="4"
+                    fill={UML_COLORS.noteFill}
+                    stroke={isSelectedNote(note.id) ? UML_COLORS.accent : UML_COLORS.noteStroke}
+                    stroke-width={isSelectedNote(note.id) ? "2" : "1.2"}
+                />
+                <text
+                    class="uml-note-text"
+                    font-size={NOTE_GEOM.FS}
+                    fill={UML_COLORS.noteText}
+                    dominant-baseline="central"
+                    pointer-events="none"
+                >
+                    {#each lines as line, index (index)}
+                        <tspan x={f1(box.x + NOTE_GEOM.PAD_X)} y={f1(box.y + NOTE_GEOM.PAD_Y + index * NOTE_GEOM.LINE_H + NOTE_GEOM.LINE_H / 2)}>{line}</tspan>
+                    {/each}
+                </text>
+            </g>
+        {/if}
+    {/each}
 </svg>
 
 <svelte:window onkeydown={onWindowKeyDown} />

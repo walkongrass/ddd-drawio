@@ -12,6 +12,7 @@
     import type { ModelStore } from "@/stores/modelStore";
     import { arrowGlyph, classifierChipName, classifierOptionLabel, relShort } from "./display";
     import MultiplicityCombobox from "./MultiplicityCombobox.svelte";
+    import NoteSection from "./NoteSection.svelte";
     import { localizeReason } from "./reasonI18n";
 
     let {
@@ -19,7 +20,9 @@
         relationId,
         onToast,
         onDelete,
-        onSelectClassifier
+        onSelectClassifier,
+        onSelectNote,
+        onAddNote
     }: {
         store: ModelStore;
         relationId: string;
@@ -27,6 +30,10 @@
         onDelete: () => void;
         /** v0.2.0 §10.8: called after "＋ 新建关联类" to select the new node and focus its name input. */
         onSelectClassifier: (classifierId: string) => void;
+        /** v1.5 §11.4: note list row click → select that note in the right panel. */
+        onSelectNote: (noteId: string) => void;
+        /** v1.5 §11.4: "＋ 添加备注" → create a default note on this relation and select it. */
+        onAddNote: () => void;
     } = $props();
 
     const english = isEnglish();
@@ -232,6 +239,7 @@
             <button class="uml-btn sm" type="button" data-act="edge-add-assoc" onclick={onNewAssoc}>{t("relationAssocNew")}</button>
         </div>
         <div class="uml-fstat" data-testid="rel-desc">{descFor(relation)}</div>
+        <NoteSection {store} targetKind="relation" targetId={relation.id} {onSelectNote} {onAddNote} {onToast} />
         <div class="uml-ffoot">
             <button class="uml-btn sm danger" type="button" data-act="del-edge" onclick={onDelete}>{t("deleteRelation")}</button>
         </div>

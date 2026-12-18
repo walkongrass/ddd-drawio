@@ -943,6 +943,72 @@
     text-align: left;
 }
 
+/* v1.5 §11.4: inline note editor — covers the note label box (same purple background), single-line input. */
+.inline-note-wrap {
+    position: absolute;
+    z-index: 6;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    border: 1.5px solid #2563eb;
+    border-radius: 4px;
+    background: #f5f0ff;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+.inline-note-wrap.is-invalid {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
+}
+
+.inline-note-wrap.shake {
+    animation: uml-inline-shake 0.24s linear;
+}
+
+.inline-note-wrap .inline-note {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #4a3a7a;
+    text-align: left;
+}
+
+.inline-note-err {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    transform: translateX(-50%);
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 7;
+}
+
+.inline-note-err::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -4px;
+    transform: translateX(-50%);
+    border: 4px solid transparent;
+    border-top: 0;
+    border-bottom-color: #dc2626;
+}
+
+.inline-note-err[hidden] {
+    display: none;
+}
+
 /* During a package drag/resize the canvas may overflow its pane so a root package can be
    dragged past the page origin (AC-49). */
 .uml-canvas-pane.is-pkg-drag,
@@ -1229,6 +1295,12 @@
     border: 1px solid var(--uml-accent-line);
 }
 
+.uml-pill.note {
+    background: #f5f0ff;
+    color: #4a3a7a;
+    border: 1px solid #9c85d6;
+}
+
 .uml-ftitle {
     font-size: 15px;
     font-weight: 700;
@@ -1272,6 +1344,12 @@
     outline: 2px solid var(--uml-accent);
     outline-offset: 1px;
     border-color: transparent;
+}
+
+/* v1.5 §11.4: NoteForm — clearing the field never writes the model; empty input shows a red border + error. */
+.uml-finput.is-invalid {
+    border-color: var(--uml-danger);
+    box-shadow: 0 0 0 2px var(--uml-danger-soft);
 }
 
 .uml-ferr {
@@ -1633,6 +1711,120 @@
 .uml-rel-chip:hover {
     background: var(--uml-accent-soft);
     border-color: var(--uml-accent-line);
+}
+
+/* v1.5 §11.4: target form「备注」section — note rows (click to open / ✕ to delete) + add button. */
+.uml-note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.uml-note-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    border: 1px solid var(--uml-line);
+    border-radius: 6px;
+    background: var(--uml-panel-2);
+}
+
+.uml-note-row:hover {
+    border-color: var(--uml-accent-line);
+    background: var(--uml-hover);
+}
+
+.uml-note-row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--uml-ink);
+    font-size: 12px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.uml-note-row-main:focus-visible,
+.uml-note-row-del:focus-visible,
+.uml-note-target:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
+.uml-note-row-del {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-right: 3px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--uml-ink-3);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.uml-note-row-del:hover {
+    background: var(--uml-danger-soft);
+    color: var(--uml-danger);
+}
+
+/* v1.5 §11.4: NoteForm 挂靠对象 read-only row (click returns to the target form). */
+.uml-note-target {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 10px;
+    padding: 6px 9px;
+    border: 1px solid var(--uml-line-soft);
+    border-radius: 6px;
+    background: var(--uml-panel-2);
+    color: var(--uml-ink);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.uml-note-target:hover {
+    border-color: var(--uml-accent-line);
+    background: var(--uml-hover);
+}
+
+.uml-note-target-k {
+    flex: none;
+    color: var(--uml-ink-3);
+    font-weight: 700;
+}
+
+.uml-note-target b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* v1.5 §11.2: notes layer inside the canvas SVG (fixed paper colors, same as export). */
+.uml-diagram .uml-note {
+    cursor: move;
+}
+
+.uml-diagram .uml-note-link-halo {
+    cursor: pointer;
+}
+
+.uml-diagram .uml-note-link {
+    pointer-events: none;
 }
 
 /* Double-click create menu on blank canvas (v0.2.0 §10.1) */

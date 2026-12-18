@@ -11,6 +11,7 @@
     import type { ModelStore } from "@/stores/modelStore";
     import { classifierChipName, classifierOptionLabel, classifierTreeName, packageTreeName, relShort } from "./display";
     import MemberListEditor from "./MemberListEditor.svelte";
+    import NoteSection from "./NoteSection.svelte";
     import { isEnglish } from "@/i18n";
     import { localizeReason } from "./reasonI18n";
 
@@ -20,7 +21,9 @@
         onToast,
         onSelectRelation,
         onDuplicate,
-        onDelete
+        onDelete,
+        onSelectNote,
+        onAddNote
     }: {
         store: ModelStore;
         classifierId: string;
@@ -28,6 +31,10 @@
         onSelectRelation: (relationId: string) => void;
         onDuplicate: () => void;
         onDelete: () => void;
+        /** v1.5 §11.4: note list row click → select that note in the right panel. */
+        onSelectNote: (noteId: string) => void;
+        /** v1.5 §11.4: "＋ 添加备注" → create a default note on this classifier and select it. */
+        onAddNote: () => void;
     } = $props();
 
     const english = isEnglish();
@@ -219,6 +226,8 @@
                 <span class="uml-fhint">{tf("newRelHint", { name: classifierChipName(classifier) })}</span>
             </div>
         {/if}
+
+        <NoteSection {store} targetKind="classifier" targetId={classifier.id} {onSelectNote} {onAddNote} {onToast} />
 
         <div class="uml-ffoot">
             <button class="uml-btn sm" type="button" data-act="dup-node" onclick={onDuplicate}>{t("duplicate")}</button>
