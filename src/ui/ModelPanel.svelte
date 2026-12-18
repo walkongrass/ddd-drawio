@@ -96,6 +96,12 @@
     let zoom = $state(1);
     let scrollEl: HTMLDivElement | undefined = $state();
     let lastWheelAt = 0;
+    /** v1.6 §12 (0.4.0): canvas fullscreen — pure view state, never persisted. */
+    let canvasFs = $state(false);
+    let systemFs = $state(false);
+    let panelEl: HTMLDivElement | undefined = $state();
+    let canvasDragging = $state(false);
+    let fsScrollRaf: number | null = null;
 
     // ---- v0.2.0 §10.1 / §10.2: double-click on blank canvas → create menu (class / interface / package) ----
     interface CreateMenuState {
@@ -1160,11 +1166,27 @@
     }
 
     function onWindowKeydown(event: KeyboardEvent): void {
+        // Another handler (e.g. ClassPreview cancelling an in-flight drag on Escape) already consumed the key.
+        if (event.defaultPrevented) {
+            return;
+        }
         // Inline editors own the keyboard: no global shortcuts / Escape / F2 handling while editing.
         if (renameUi || memberUi || noteUi) {
             return;
         }
         const projectMenuOpen = switcher?.isOpen?.() === true;
+        // v1.6 §12.6 / AC-126: Alt+Shift+F toggles canvas fullscreen. Ignored in fields, while a dialog is
+        // open and during inline editing (the early return above); extra modifiers never trigger it.
+        if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && (event.key === "F" || event.key === "f")) {
+            const target = event.target as HTMLElement | null;
+            const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
+            const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
+            if (!inField && !confirmState && !exportState && !helpOpen) {
+                event.preventDefault();
+                setCanvasFs(!canvasFs);
+            }
+            return;
+        }
         if (event.key === "F2") {
             const target = event.target as HTMLElement | null;
             const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
@@ -1185,6 +1207,11 @@
             return;
         }
         if (event.key === "Escape") {
+            // v1.6 §12.2: Esc order — cancel drag → dialogs → create menu → project menu → exit system
+            // fullscreen → exit canvas fullscreen. ClassPreview's own window handler cancels the drag.
+            if (canvasDragging) {
+                return;
+            }
             if (confirmState) {
                 event.preventDefault();
                 confirmState = null;
@@ -1208,6 +1235,15 @@
             if (projectMenuOpen) {
                 event.preventDefault();
                 switcher?.closeMenu?.();
+                return;
+            }
+            if (canvasFs) {
+                event.preventDefault();
+                if (systemFs || fullscreenElement() !== null) {
+                    exitSystemFs();
+                    return;
+                }
+                setCanvasFs(false);
             }
             return;
         }
@@ -1327,6 +1363,117 @@
         zoomWheelStep(event.deltaY < 0 ? 1 : -1, { x: event.clientX, y: event.clientY });
     }
 
+    // ---- v1.6 §12 (0.4.0 F1): canvas fullscreen (pure view state, never persisted) ----
+
+    function fullscreenElement(): Element | null {
+        const doc = document as Document & { webkitFullscreenElement?: Element | null };
+        return doc.fullscreenElement || doc.webkitFullscreenElement || null;
+    }
+
+    function syncSystemFs(): void {
+        systemFs = fullscreenElement() !== null;
+    }
+
+    function exitSystemFs(): void {
+        const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+        const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
+        if (typeof exit !== "function") {
+            systemFs = false;
+            return;
+        }
+        try {
+            const pending = exit.call(doc) as Promise<void> | void | undefined;
+            if (pending && typeof pending.then === "function") {
+                pending.then(syncSystemFs, syncSystemFs);
+            } else {
+                syncSystemFs();
+            }
+        } catch {
+            syncSystemFs();
+        }
+    }
+
+    /** ⛶ 系统全屏：Fullscreen API on the panel root; failures keep the canvas fullscreen and toast (AC-127). */
+    function toggleSystemFs(): void {
+        if (systemFs || fullscreenElement() !== null) {
+            exitSystemFs();
+            return;
+        }
+        const root = panelEl as (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }) | undefined;
+        if (!root) {
+            return;
+        }
+        const request = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (typeof request !== "function") {
+            showToast(t("toastSysFsUnsupported"), 3200);
+            return;
+        }
+        const rejected = (): void => {
+            showToast(t("toastSysFsRejected"), 3200);
+        };
+        try {
+            const pending = request.call(root) as Promise<void> | void | undefined;
+            if (pending && typeof pending.then === "function") {
+                pending.then(syncSystemFs, rejected);
+            } else {
+                syncSystemFs();
+            }
+        } catch {
+            rejected();
+        }
+    }
+
+    /** Writes the pre-toggle scroll offsets back after the layout switched (and again on the next frame). */
+    async function restoreCanvasScroll(left: number, top: number): Promise<void> {
+        const apply = (): void => {
+            if (scrollEl) {
+                scrollEl.scrollLeft = left;
+                scrollEl.scrollTop = top;
+            }
+        };
+        apply();
+        await tick();
+        apply();
+        if (typeof requestAnimationFrame === "function") {
+            if (fsScrollRaf !== null) {
+                cancelAnimationFrame(fsScrollRaf);
+            }
+            fsScrollRaf = requestAnimationFrame(() => {
+                fsScrollRaf = null;
+                apply();
+            });
+        }
+    }
+
+    interface CanvasFsOptions {
+        /** Suppress the enter/exit toast (project switches show their own toast). */
+        silent?: boolean;
+        /** Skip restoring the scroll offsets (the caller resets the view state itself). */
+        keepScroll?: boolean;
+    }
+
+    function setCanvasFs(on: boolean, opts: CanvasFsOptions = {}): void {
+        if (canvasFs === on) {
+            return;
+        }
+        if (on) {
+            closeCreateMenu();
+            switcher?.closeMenu?.();
+        }
+        const left = scrollEl ? scrollEl.scrollLeft : 0;
+        const top = scrollEl ? scrollEl.scrollTop : 0;
+        canvasFs = on;
+        if (opts.keepScroll !== false) {
+            void restoreCanvasScroll(left, top);
+        }
+        if (!on && (systemFs || fullscreenElement() !== null)) {
+            exitSystemFs();
+        }
+        if (!opts.silent) {
+            showToast(on ? t("toastCanvasFsOn") : t("toastCanvasFsOff"), 2000);
+        }
+    }
+
     function setSelection(next: Selection | null): void {
         selection = next;
     }
@@ -1345,6 +1492,10 @@
 
     /** Pure view state never crosses projects: clear selection, reset zoom to 100%, scroll top-left, close menus. */
     function resetProjectViewState(): void {
+        // v1.6 §12.9 / AC-128: switching / creating / copying / deleting a project leaves canvas fullscreen.
+        if (canvasFs) {
+            setCanvasFs(false, { silent: true, keepScroll: false });
+        }
         selection = null;
         zoom = 1;
         closeCreateMenu();
@@ -1919,16 +2070,25 @@
         // Capture-phase blank double-click detection (v0.2.0 §10.1): only on the canvas container.
         scrollEl?.addEventListener("pointerdown", onCanvasPointerDownCapture, true);
         document.addEventListener("mousedown", onDocumentMouseDown);
+        // v1.6 §12.7: keep the ⛶ 系统全屏 button state in sync with the browser's fullscreen state.
+        document.addEventListener("fullscreenchange", syncSystemFs);
+        document.addEventListener("webkitfullscreenchange", syncSystemFs);
         return () => {
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
             scrollEl?.removeEventListener("pointerdown", onCanvasPointerDownCapture, true);
             document.removeEventListener("mousedown", onDocumentMouseDown);
+            document.removeEventListener("fullscreenchange", syncSystemFs);
+            document.removeEventListener("webkitfullscreenchange", syncSystemFs);
+            if (fsScrollRaf !== null) {
+                cancelAnimationFrame(fsScrollRaf);
+                fsScrollRaf = null;
+            }
         };
     });
 </script>
 
-<div class="uml-model-panel">
+<div class="uml-model-panel" class:uml-canvas-fs={canvasFs} class:is-canvas-fs={canvasFs} bind:this={panelEl}>
     <div class="uml-topbar-shell">
     <header class="uml-topbar">
         <div class="uml-brand">
@@ -2054,6 +2214,31 @@
                             title={t("resetLayoutTitle")}
                             onclick={requestResetLayout}>{t("resetLayout")}</button
                         >
+                        {#if canvasFs}
+                            <span class="uml-canvas-fs-hint" id="uml-canvas-fs-hint" data-testid="canvas-fs-hint" role="status">{t("canvasFsHint")}</span>
+                        {/if}
+                        <button
+                            id="uml-btn-canvas-fs"
+                            class="uml-btn ghost sm uml-canvas-fs-btn"
+                            class:is-on={canvasFs}
+                            type="button"
+                            data-testid="btn-canvas-fs"
+                            aria-pressed={canvasFs ? "true" : "false"}
+                            aria-label={canvasFs ? t("canvasFsAriaExit") : t("canvasFsAriaEnter")}
+                            title={canvasFs ? t("canvasFsTitleExit") : t("canvasFsTitleEnter")}
+                            onclick={() => setCanvasFs(!canvasFs)}>{canvasFs ? t("btnCanvasFsExit") : t("btnCanvasFs")}</button
+                        >
+                        {#if canvasFs}
+                            <button
+                                id="uml-btn-system-fs"
+                                class="uml-btn ghost sm"
+                                type="button"
+                                data-testid="btn-system-fs"
+                                aria-pressed={systemFs ? "true" : "false"}
+                                title={t("systemFsTitle")}
+                                onclick={toggleSystemFs}>{systemFs ? t("btnSystemFsExit") : t("btnSystemFs")}</button
+                            >
+                        {/if}
                     </div>
                 </div>
             </div>
@@ -2087,6 +2272,7 @@
                                 onCommitPackageLayout={onCommitPackageLayout}
                                 onCommitNoteLayout={onCommitNoteLayout}
                                 onToast={showToast}
+                                onDraggingChange={(value) => (canvasDragging = value)}
                             />
                             {#if renameUi && renameGeometry}
                                 <div

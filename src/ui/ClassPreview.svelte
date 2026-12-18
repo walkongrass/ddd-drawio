@@ -39,6 +39,7 @@
         onCommitPackageLayout,
         onCommitNoteLayout,
         onToast,
+        onDraggingChange,
         zoom = 1
     }: {
         model: Model;
@@ -54,6 +55,8 @@
         /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
         onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
         onToast: (message: string) => void;
+        /** v1.6 §12.2: lets the panel give a drag-cancel Escape priority over exiting canvas fullscreen. */
+        onDraggingChange?: (dragging: boolean) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
         zoom?: number;
     } = $props();
@@ -1119,9 +1122,16 @@
 
     function onWindowKeyDown(event: KeyboardEvent): void {
         if (event.key === "Escape" && drag) {
+            // v1.6 §12.2: a drag-cancel Escape is consumed here (the panel's window handler skips it).
+            event.preventDefault();
             onDragCancel();
         }
     }
+
+    // v1.6 §12.2: report whether a canvas drag is in flight (the panel resolves Esc in the spec order).
+    $effect(() => {
+        onDraggingChange?.(drag !== null);
+    });
 
     onDestroy(() => {
         leaveDragView();

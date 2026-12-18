@@ -2141,6 +2141,81 @@
     }
 }
 
+/* ---------- v1.6 §12 (0.4.0 F1): canvas fullscreen (pure view state) ---------- */
+
+.uml-canvas-fs-hint {
+    display: none;
+    font-size: 11.5px;
+    color: var(--uml-ink-2);
+    white-space: nowrap;
+    margin-right: 4px;
+}
+
+.uml-model-panel .uml-canvas-fs-btn.is-on {
+    border-color: var(--uml-accent-line);
+    background: var(--uml-accent-soft);
+    color: var(--uml-ink);
+}
+
+/* Whole panel = one narrow toolbar row + full-bleed canvas: hide the top bar, tree, form and caption/hint. */
+.uml-model-panel.uml-canvas-fs .uml-topbar-shell,
+.uml-model-panel.uml-canvas-fs .uml-notice,
+.uml-model-panel.uml-canvas-fs .uml-tree-pane,
+.uml-model-panel.uml-canvas-fs .uml-form-pane {
+    display: none;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-workspace {
+    padding: 0;
+    gap: 0;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-canvas-pane {
+    border: 0;
+    border-radius: 0;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-canvas-cap {
+    padding: 6px 10px;
+    flex-direction: row;
+    align-items: center;
+}
+
+.uml-model-panel.uml-canvas-fs #uml-canvas-caption,
+.uml-model-panel.uml-canvas-fs .uml-cap-hint {
+    display: none;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-cap-right {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-end;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-zoom-tools {
+    flex: 1 1 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.uml-model-panel.uml-canvas-fs .uml-canvas-fs-hint {
+    display: inline;
+    margin-right: auto;
+}
+
+/* ≤720px: hide the fullscreen hint text, keep the buttons (AC-130). */
+@media (max-width: 720px) {
+    .uml-model-panel.uml-canvas-fs .uml-canvas-fs-hint {
+        display: none;
+    }
+}
+
 /* Narrow widths */
 @media (max-width: 1180px) {
     .uml-tree-pane {
