@@ -566,12 +566,12 @@ describe("canvas fullscreen CSS (v1.6 §12)", () => {
 });
 
 describe("help dialog v0.4.0 entries (AC-131)", () => {
-    it("lists the canvas fullscreen and ＋ handle entries plus the v1.6 / Demo v9 foot in Chinese, keeping old sections", async () => {
+    it("lists the canvas fullscreen and ＋ handle entries plus the v1.7 / Demo v9 / v10 foot in Chinese, keeping old sections", async () => {
         const { container } = await mountPanel();
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const text = byTestId(container, "help-dialog").textContent ?? "";
         // New v0.4.0 section
-        expect(text).toContain("v0.4.0 画布全屏与 ＋ 把手");
+        expect(text).toContain("v0.4.0 画布全屏、＋ 把手与连线自由拖动");
         expect(text).toContain("「⤢ 全屏」或按 Alt+Shift+F");
         expect(text).toContain("顶栏、左树、右栏表单与画布提示收起");
         expect(text).toContain("缩放比例、滚动位置与选中状态保留");
@@ -584,10 +584,11 @@ describe("help dialog v0.4.0 entries (AC-131)", () => {
         expect(text).toContain("可见圆半径 8.5px、可点热区直径 24px");
         expect(text).toContain("＋ 热区优先于 8 个改大小手柄");
         expect(text).toContain("备注标签 / 虚线仍在最上层");
-        // Foot names the frozen spec and Demo v9
-        expect(text).toContain("v1.6 正式版 §12");
+        // Foot names the frozen spec and Demo v9 / v10
+        expect(text).toContain("v1.7 正式版 §12");
         expect(text).toContain("§13");
-        expect(text).toContain("Demo v9");
+        expect(text).toContain("§14");
+        expect(text).toContain("Demo v9 / v10");
         // Old entries stay
         expect(text).toContain("v0.3.0 备注与兼容说明");
         expect(text).toContain("备注仅 0.3.0 及以上识别");
@@ -600,7 +601,7 @@ describe("help dialog v0.4.0 entries (AC-131)", () => {
         const { container } = await mountPanel({ lang: "en_US" });
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const text = byTestId(container, "help-dialog").textContent ?? "";
-        expect(text).toContain("v0.4.0 canvas fullscreen & ＋ handle");
+        expect(text).toContain("v0.4.0 canvas fullscreen, ＋ handle & route dragging");
         expect(text).toContain("“⤢ Fullscreen” at the right end of the canvas toolbar or press Alt+Shift+F");
         expect(text).toContain("zoom, scroll position and selection are kept across enter / exit");
         expect(text).toContain("the same button “Exit fullscreen”, Esc, or Alt+Shift+F again");
@@ -611,9 +612,10 @@ describe("help dialog v0.4.0 entries (AC-131)", () => {
         expect(text).toContain("the visible circle is 8.5px and the clickable hot zone is 24px across");
         expect(text).toContain("wins over the 8 resize handles");
         expect(text).toContain("note labels / dashed lines stay on top");
-        expect(text).toContain("spec v1.6 (final) §12");
+        expect(text).toContain("spec v1.7 (final) §12");
         expect(text).toContain("§13");
-        expect(text).toContain("Demo v9");
+        expect(text).toContain("§14");
+        expect(text).toContain("Demo v9 / v10");
         expect(text).toContain("v0.3.0 notes & compatibility");
         expect(text).toContain("v0.2.0 projects & compatibility");
     });

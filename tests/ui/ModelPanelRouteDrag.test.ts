@@ -766,3 +766,77 @@ describe("panel: reset route, reset layout, endpoint change, copy, i18n (§14.3 
         expect(toastText(enMounted.container)).toBe("Route reset to automatic");
     });
 });
+
+describe("help dialog v0.4.0 route entry & compatibility hint (§14.9–14.10, AC-155–156)", () => {
+    const ZH_COMPAT =
+        "关系连线的手动走线仅 0.4.0 及以上识别；0.3.0 / 0.2.0 打开并保存含手动走线的工程会丢弃手动走线（模型与其它布局不受影响），建议所有设备升级后再编辑。";
+    const EN_COMPAT =
+        "Relation manual routes are only recognised by 0.4.0 and later; opening and saving a project that contains manual routes in 0.3.0 / 0.2.0 discards the manual routes (the model and other layout are unaffected); we recommend upgrading all devices before editing.";
+
+    it("lists the route dragging entry, the verbatim compatibility hint and the v1.7 foot in Chinese, keeping old sections", async () => {
+        const { container } = await setup(routeFixture());
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        const help = byTestId(container, "help-dialog");
+        const text = help.textContent ?? "";
+        expect(text).toContain("v0.4.0 画布全屏、＋ 把手与连线自由拖动");
+        // Route dragging entry
+        expect(text).toContain("关系连线可拖动改走线");
+        expect(text).toContain("按住拖动 = 平移被按住的那一段");
+        expect(text).toContain("直线拖成 Z 形折线");
+        expect(text).toContain("绕行折线首次拖不跳变");
+        expect(text).toContain("折点手柄");
+        expect(text).toContain("单个拖微调、双击删除（删到 0 个恢复自动走线）");
+        expect(text).toContain("最多 32 个折点");
+        expect(text).toContain("「恢复自动走线」按钮");
+        expect(text).toContain("「重置布局」也一并清除手动走线");
+        expect(text).toContain("手动折点（waypoints）");
+        // Verbatim compatibility hint on its own line (a separate list item, after the route entry)
+        expect(zh.helpV04_4).toBe(ZH_COMPAT);
+        expect(text).toContain(ZH_COMPAT);
+        const items = Array.from(help.querySelectorAll("li")).map((el) => el.textContent ?? "");
+        const compatItem = items.find((item) => item === ZH_COMPAT);
+        expect(compatItem).toBeDefined();
+        expect(compatItem).not.toContain("关系连线可拖动改走线");
+        expect(items.indexOf(compatItem as string)).toBeGreaterThan(items.findIndex((item) => item.includes("关系连线可拖动改走线")));
+        // Foot names the frozen spec v1.7 and Demo v9 / v10
+        expect(text).toContain("规格 v1.7 正式版 §12");
+        expect(text).toContain("§13");
+        expect(text).toContain("§14");
+        expect(text).toContain("行为参照 Demo v9 / v10");
+        // Old v0.4.0 and earlier entries stay
+        expect(text).toContain("「⤢ 全屏」或按 Alt+Shift+F");
+        expect(text).toContain("约 90ms 才显示");
+        expect(text).toContain("v0.3.0 备注与兼容说明");
+        expect(text).toContain("备注仅 0.3.0 及以上识别");
+    });
+
+    it("lists the route dragging entry, compatibility hint and foot in English", async () => {
+        const { container } = await setup(routeFixture(), { lang: "en_US" });
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        const text = byTestId(container, "help-dialog").textContent ?? "";
+        expect(text).toContain("v0.4.0 canvas fullscreen, ＋ handle & route dragging");
+        expect(text).toContain("Relation lines can be dragged to reroute");
+        expect(text).toContain("translate the pressed segment");
+        expect(text).toContain("Z-shaped polyline");
+        expect(text).toContain("automatic detour polyline does not jump");
+        expect(text).toContain("waypoint handles");
+        expect(text).toContain("double-click to delete (deleting down to 0 restores the automatic route)");
+        expect(text).toContain("at most 32 waypoints per relation");
+        expect(text).toContain("“Manual route · N waypoint(s)”");
+        expect(text).toContain("“Reset route” button");
+        expect(text).toContain("“Reset layout” also clears manual routes");
+        expect(text).toContain("the .drawio export carries the manual waypoints");
+        expect(en.helpV04_4).toBe(EN_COMPAT);
+        expect(text).toContain(EN_COMPAT);
+        const items = Array.from(byTestId(container, "help-dialog").querySelectorAll("li")).map((el) => el.textContent ?? "");
+        const compatItem = items.find((item) => item === EN_COMPAT);
+        expect(compatItem).toBeDefined();
+        expect(items.indexOf(compatItem as string)).toBeGreaterThan(items.findIndex((item) => item.includes("Relation lines can be dragged to reroute")));
+        expect(text).toContain("spec v1.7 (final) §12");
+        expect(text).toContain("§13");
+        expect(text).toContain("§14");
+        expect(text).toContain("behaviour reference Demo v9 / v10");
+        expect(text).toContain("“⤢ Fullscreen” at the right end of the canvas toolbar or press Alt+Shift+F");
+        expect(text).toContain("v0.3.0 notes & compatibility");
+    });
+});

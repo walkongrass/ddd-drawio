@@ -22,7 +22,7 @@
     const v15Keys = ["helpV15_1", "helpV15_2", "helpV15_3", "helpV15_4", "helpV15_5", "helpV15_6"];
     const v02Keys = ["helpV02_1", "helpV02_2"];
     const v03Keys = ["helpV03_1", "helpV03_2"];
-    const v04Keys = ["helpV04_1", "helpV04_2"];
+    const v04Keys = ["helpV04_1", "helpV04_2", "helpV04_3", "helpV04_4"];
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>

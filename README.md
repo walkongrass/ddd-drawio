@@ -14,6 +14,7 @@ A lightweight UML class diagram modeler for SiYuan with multiple projects and on
 
 - **Canvas fullscreen**: click **⤢ Fullscreen** at the right end of the canvas toolbar (or press Alt+Shift+F) to collapse the top bar, model tree, right form and canvas hints so the canvas fills the whole panel; zoom, scroll position and selection are kept, and **Exit fullscreen** / Esc / Alt+Shift+F returns to the normal view; the fullscreen toolbar also offers an optional **⛶ System fullscreen** (browser Fullscreen API).
 - **Easier ＋ handle**: it appears after hovering a node box or its hot zone for ~90ms and stays for a 400ms grace after leaving; the visible circle is 8.5px and the clickable hot zone is 24px across, screen-constant at 50% / 75% zoom; with a node selected the ＋ hot zone wins over the resize handles, and note labels / dashed lines stay on top.
+- **Free relation route dragging**: press and drag a relation line on the canvas to move the pressed segment wherever you want — a straight line becomes a Z-shaped polyline, an automatic detour does not jump on the first drag, the first / last segment inserts a waypoint on the box side before translating, and a middle segment moves as a whole; a dragged relation shows waypoint handles when selected — drag one to fine-tune, double-click to delete it (deleting down to 0 restores the automatic route); the relation form on the right shows a manual-route row with a **Reset route** button, and **Reset layout** also clears manual routes; dragging follows the pointer 1:1, and Esc / pointer cancel / a zoom change cancels without saving; the .drawio export carries the manual waypoints (at most 32 per relation).
 
 ## New in 0.3.0
 
@@ -53,6 +54,10 @@ Canvas fullscreen: click ⤢ Fullscreen at the right end of the toolbar (or pres
 
 ![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-link-handle.png)
 
+Relation route dragging: press and drag a relation line to reroute it; a dragged relation shows waypoint handles when selected (drag to fine-tune or double-click to delete), and the relation form on the right shows the manual-route row with a Reset route button.
+
+![Relation route dragging](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-route-drag.png)
+
 Notes: select a note label on the canvas (blue outline) to open it in the right panel — its target, the note text (saves as you type) and Delete note; click ＋ Add note at the bottom of a target's form to create one, double-click a label (or press F2) to edit it, drag a label to move it.
 
 ![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-notes.png)
@@ -65,12 +70,12 @@ Multiple projects: click ▾ to open the project list (✓ current + highlighted
 
 ```bash
 pnpm install
-pnpm test     # unit tests (incl. 9 goldens: sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes)
+pnpm test     # unit tests (incl. 10 goldens: sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes / manual-route)
 pnpm check    # type check + svelte-check
 pnpm build    # produces dist/ and package.zip
 ```
 
-Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts`. `.gitattributes` marks `*.drawio` as `-text` so line-ending conversion cannot break byte-for-byte comparisons. The 8th golden `directed-association.drawio` covers both the directed-association style and the association-class `rel-assoc-{edgeId}` free-endpoint dashed edge; the 9th golden `notes.drawio` covers note labels and their dashed connectors (class / package / relation notes, a manual note position and page normalization).
+Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts`. `.gitattributes` marks `*.drawio` as `-text` so line-ending conversion cannot break byte-for-byte comparisons. The 8th golden `directed-association.drawio` covers both the directed-association style and the association-class `rel-assoc-{edgeId}` free-endpoint dashed edge; the 9th golden `notes.drawio` covers note labels and their dashed connectors (class / package / relation notes, a manual note position and page normalization); the 10th golden `manual-route.drawio` covers manual relation routes (fixed ports + waypoints, negative-coordinate normalization, association class and note following the route).
 
 ## WeChat support
 

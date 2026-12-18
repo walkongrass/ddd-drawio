@@ -14,6 +14,7 @@
 
 - **画布全屏**：点画布工具条右端的「⤢ 全屏」（或按 Alt+Shift+F）收起顶栏、左树、右栏表单与画布提示，画布铺满整个面板；缩放比例、滚动位置与选中状态保留，点「退出全屏」/ 按 Esc / 再按 Alt+Shift+F 回到普通态；全屏工具条另提供可选的「⛶ 系统全屏」（浏览器 Fullscreen API）。
 - **「＋」把手更好点中**：悬停节点框或把手热区约 90ms 才显示、移出后延迟约 400ms 才隐藏；可见圆 8.5px、可点热区直径 24px，50% / 75% 缩放下不缩水；选中节点时 ＋ 热区优先于缩放手柄，备注标签 / 虚线仍最上层。
+- **连线自由拖动**：在画布上按住关系连线拖动，即可把被按住的那一段移到任意位置——直线拖成 Z 形折线，绕行折线首次拖不跳变，首 / 末段在类框侧插入折点再平移，中间段整段平移；选中拖过的关系后出现折点手柄，单个拖动微调、双击删除（删到 0 个恢复自动走线）；右栏关系表单显示「手动走线 · N 个折点」与「恢复自动走线」按钮，「重置布局」也一并清除手动走线；拖动中 1:1 跟手，Esc / 指针取消 / 缩放中断取消不保存；导出 .drawio 同步带手动折点（每条关系最多 32 个）。
 
 ## 0.3.0 新增
 
@@ -53,6 +54,10 @@
 
 ![＋ 把手](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-link-handle.png)
 
+连线自由拖动：按住关系连线拖动可改走线；选中拖过的关系后显示折点手柄（可单拖微调或双击删除），右栏关系表单显示「手动走线 · N 个折点」与「恢复自动走线」按钮。
+
+![连线自由拖动](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-route-drag.png)
+
 备注：在画布上选中备注标签（蓝色描边）后右栏打开备注表单——显示挂靠对象与备注内容（输入即保存），可删除备注；在目标表单底部点「＋ 添加备注」新建，双击标签（或按 F2）就地改字，拖动标签调整位置。
 
 ![备注](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-notes.png)
@@ -65,12 +70,12 @@
 
 ```bash
 pnpm install
-pnpm test     # 单测（含 golden 9 份：sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes）
+pnpm test     # 单测（含 golden 10 份：sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes / manual-route）
 pnpm check    # 类型检查 + svelte-check
 pnpm build    # 生成 dist/ 与 package.zip
 ```
 
-测试用 `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts` 可重新生成 golden；`.gitattributes` 中已将 `*.drawio` 设为 `-text` 避免换行转换影响逐字节比对。第 8 份 golden `directed-association.drawio` 同时覆盖有向关联样式与关联类 `rel-assoc-{edgeId}` 自由端点虚线边；第 9 份 golden `notes.drawio` 覆盖备注标签与连接虚线（类 / 包 / 连线备注、手动位置与页面归一化）。
+测试用 `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts` 可重新生成 golden；`.gitattributes` 中已将 `*.drawio` 设为 `-text` 避免换行转换影响逐字节比对。第 8 份 golden `directed-association.drawio` 同时覆盖有向关联样式与关联类 `rel-assoc-{edgeId}` 自由端点虚线边；第 9 份 golden `notes.drawio` 覆盖备注标签与连接虚线（类 / 包 / 连线备注、手动位置与页面归一化）；第 10 份 golden `manual-route.drawio` 覆盖手动走线（`edgeStyle=none` + 固定端口 + 折点 `waypoints`、负坐标归一化、关联类与备注沿走线跟随）。
 
 ## 微信赞赏
 
