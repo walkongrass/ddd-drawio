@@ -3,6 +3,7 @@
     import { isEnglish, t, tf } from "@/i18n";
     import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
+    import { removeRoutePoint } from "@/model/drawio/routeEdit";
     import {
         checkExportGate,
         exportClassDiagram,
@@ -16,6 +17,7 @@
         addRelation,
         classifierDeleteImpact,
         clearLayoutOverrides,
+        clearRelationRouteOverride,
         contextPackageId,
         deleteClassifier,
         deleteNote,
@@ -28,6 +30,7 @@
         setClassifierLayoutOverride,
         setNoteLayoutOverride,
         setPackageLayoutOverride,
+        setRelationRouteOverride,
         updateNote,
         type RelationResult,
         type Selection
@@ -42,7 +45,8 @@
         type Model,
         type Note,
         type NoteTargetKind,
-        type PackageLayoutOverride
+        type PackageLayoutOverride,
+        type RoutePoint
     } from "@/model/uml/types";
     import type { ValidationIssue } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
@@ -121,6 +125,8 @@
     let lastNameDown = { t: 0, x: 0, y: 0, key: "" };
     let lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
     let lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+    /** v1.7 §14.3: double-click on a route point handle (key = `${relationId}:${index}`) → delete that waypoint. */
+    let lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
 
     // ---- v1.5 §11.4: inline note edit overlay (#inline-note) ----
     interface NoteUiState {
@@ -185,7 +191,8 @@
     const hasManualLayout = $derived(
         Object.keys(model.layout?.packages ?? {}).length > 0 ||
             Object.keys(model.layout?.classifiers ?? {}).length > 0 ||
-            Object.keys(model.layout?.notes ?? {}).length > 0
+            Object.keys(model.layout?.notes ?? {}).length > 0 ||
+            Object.keys(model.layout?.relations ?? {}).length > 0
     );
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
@@ -498,12 +505,14 @@
         lastNameDown = { t: 0, x: 0, y: 0, key: "" };
         lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
         lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+        lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
     }
 
     type CanvasHit =
         | { kind: "name"; key: string }
         | { kind: "member"; key: string }
         | { kind: "note"; id: string }
+        | { kind: "route-point"; key: string; relationId: string; index: number }
         | { kind: "blank" }
         | { kind: "excluded" };
 
@@ -527,6 +536,15 @@
             // The dashed-line hit area only selects the note; it never opens a menu or editor.
             return { kind: "excluded" };
         }
+        // v1.7 §14.3: route point handle — double-click deletes that waypoint (never the create menu).
+        const routePointHit = closest("[data-route-point]");
+        if (routePointHit) {
+            const key = routePointHit.getAttribute("data-route-point") ?? "";
+            const sep = key.lastIndexOf(":");
+            const relationId = sep >= 0 ? key.slice(0, sep) : "";
+            const index = sep >= 0 ? Number(key.slice(sep + 1)) : -1;
+            return { kind: "route-point", key, relationId, index };
+        }
         const nameHit = closest("[data-name-hit]");
         if (nameHit) {
             return { kind: "name", key: nameHit.getAttribute("data-name-hit") ?? "" };
@@ -538,6 +556,7 @@
         const excluded =
             closest("[data-node]") !== null ||
             closest("[data-edge]") !== null ||
+            closest("[data-route-point]") !== null ||
             closest("[data-pkg-handle]") !== null ||
             closest("[data-node-handle]") !== null ||
             closest(".uml-pkg-tab") !== null ||
@@ -592,21 +611,31 @@
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNameDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "member") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "note") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
+            } else if (hit.kind === "route-point") {
+                lastBlankDown = { t: 0, x: 0, y: 0 };
+                lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastRoutePointDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "blank") {
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
                 lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
             } else {
                 resetAllPointerTimers();
@@ -618,6 +647,7 @@
             resetBlankDown();
             lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
             lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+            lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
             const prev = lastNameDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -635,6 +665,7 @@
         if (hit.kind === "member") {
             resetBlankDown();
             lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+            lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
             const prev = lastMemberDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -653,6 +684,7 @@
         lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
         if (hit.kind === "note") {
             resetBlankDown();
+            lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
             const prev = lastNoteDown;
             if (prev.t !== 0 && prev.id === hit.id && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -665,6 +697,35 @@
             return;
         }
         lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+        if (hit.kind === "route-point") {
+            resetBlankDown();
+            const prev = lastRoutePointDown;
+            if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
+                resetAllPointerTimers();
+                event.preventDefault();
+                event.stopPropagation();
+                const waypoints = model.layout?.relations?.[hit.relationId] ?? [];
+                if (hit.index >= 0 && hit.index < waypoints.length) {
+                    const remaining = removeRoutePoint(waypoints, hit.index);
+                    if (remaining.length === 0) {
+                        store.update((m) => {
+                            clearRelationRouteOverride(m, hit.relationId);
+                        });
+                        showToast(t("toastRelationRouteReset"));
+                    } else {
+                        store.update((m) => {
+                            setRelationRouteOverride(m, hit.relationId, remaining);
+                        });
+                        showToast(t("toastRoutePointDeleted"));
+                    }
+                    selection = { type: "relation", id: hit.relationId };
+                }
+                return;
+            }
+            lastRoutePointDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            return;
+        }
+        lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
         if (hit.kind === "excluded") {
             resetBlankDown();
             return;
@@ -1912,6 +1973,30 @@
         showToast(t("toastNoteMoved"), 2800);
     }
 
+    /** v1.7 §14.2 / §14.3: route drag / waypoint drag release → persist layout.relations[id] (rounded / clamped in operations) + toast. */
+    function onCommitRelationRoute(id: string, points: RoutePoint[]): void {
+        store.update((m) => {
+            setRelationRouteOverride(m, id, points);
+        });
+        showToast(t("toastRelationRouted"), 2800);
+    }
+
+    /** v1.7 §14.3: double-click waypoint delete → persist remaining waypoints, or clear the route when none remain. */
+    function onDeleteRelationRoutePoint(id: string, remaining: RoutePoint[]): void {
+        if (remaining.length === 0) {
+            store.update((m) => {
+                clearRelationRouteOverride(m, id);
+            });
+            showToast(t("toastRelationRouteReset"));
+        } else {
+            store.update((m) => {
+                setRelationRouteOverride(m, id, remaining);
+            });
+            showToast(t("toastRoutePointDeleted"));
+        }
+        selection = { type: "relation", id };
+    }
+
     function requestResetLayout(): void {
         if (!hasManualLayout) {
             return;
@@ -2271,6 +2356,8 @@
                                 onCommitClassifierLayout={onCommitClassifierLayout}
                                 onCommitPackageLayout={onCommitPackageLayout}
                                 onCommitNoteLayout={onCommitNoteLayout}
+                                onCommitRelationRoute={onCommitRelationRoute}
+                                onDeleteRelationRoutePoint={onDeleteRelationRoutePoint}
                                 onToast={showToast}
                                 onDraggingChange={(value) => (canvasDragging = value)}
                             />

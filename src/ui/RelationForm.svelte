@@ -2,6 +2,7 @@
     import { isEnglish, t, tf } from "@/i18n";
     import {
         addClassifier,
+        clearRelationRouteOverride,
         findRelation,
         setRelationAssociationClass,
         updateRelation,
@@ -48,6 +49,8 @@
         relation ? model.classifiers.filter((item) => item.id !== relation.fromId && item.id !== relation.toId) : []
     );
     const assocValue = $derived(relation?.associationClassId ?? "");
+    // v1.7 §14.3 / AC-148: manual route row + reset button only when this relation has a manual route.
+    const routeCount = $derived(relation ? (model.layout?.relations?.[relation.id]?.length ?? 0) : 0);
 
     function patch(patchValue: Parameters<typeof updateRelation>[2]): { res: RelationUpdateResult } {
         const box: { res?: RelationUpdateResult } = {};
@@ -158,6 +161,17 @@
         onSelectClassifier(box.id);
         onToast(tf("toastAssocCreated", { name: t("newAssociationClassName") }));
     }
+
+    /** v1.7 §14.3: right-panel fallback entry — clears this relation's manual route and keeps it selected. */
+    function onResetRoute(): void {
+        if (!relation || routeCount === 0) {
+            return;
+        }
+        store.update((m) => {
+            clearRelationRouteOverride(m, relationId);
+        });
+        onToast(t("toastRelationRouteReset"));
+    }
 </script>
 
 {#if relation && from && to}
@@ -238,6 +252,12 @@
         <div class="uml-assoc-actions">
             <button class="uml-btn sm" type="button" data-act="edge-add-assoc" onclick={onNewAssoc}>{t("relationAssocNew")}</button>
         </div>
+        {#if routeCount > 0}
+            <div class="uml-route-row" data-testid="relation-route">
+                <div class="uml-fstat" data-testid="relation-route-info">{tf("relationRouteInfo", { n: routeCount })}</div>
+                <button class="uml-btn sm" type="button" data-act="edge-reset-route" onclick={onResetRoute}>{t("resetRoute")}</button>
+            </div>
+        {/if}
         <div class="uml-fstat" data-testid="rel-desc">{descFor(relation)}</div>
         <NoteSection {store} targetKind="relation" targetId={relation.id} {onSelectNote} {onAddNote} {onToast} />
         <div class="uml-ffoot">

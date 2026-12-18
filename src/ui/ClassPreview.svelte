@@ -19,10 +19,11 @@
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { umlLabels } from "@/model/drawio/umlLabels";
     import { innermostPackageAt } from "@/model/drawio/placement";
+    import { moveRoutePoint, nearestRouteSegment, translateRouteSegment } from "@/model/drawio/routeEdit";
     import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
-    import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind } from "@/model/uml/types";
+    import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind, RoutePoint } from "@/model/uml/types";
     import { duplicateRelationMessage, findDuplicateRelation, relationEndpointError } from "@/model/uml/validate";
     import { classifierChipName, packageTreeName } from "./display";
     import { localizeReason } from "./reasonI18n";
@@ -38,6 +39,8 @@
         onCommitClassifierLayout,
         onCommitPackageLayout,
         onCommitNoteLayout,
+        onCommitRelationRoute,
+        onDeleteRelationRoutePoint,
         onToast,
         onDraggingChange,
         zoom = 1
@@ -54,6 +57,10 @@
         onCommitPackageLayout: (id: string, patch: PackageLayoutOverride) => void;
         /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
         onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
+        /** v1.7 §14.2 / §14.3: route drag or waypoint handle drag release → raw world waypoints (rounded / clamped on commit). */
+        onCommitRelationRoute: (id: string, points: RoutePoint[]) => void;
+        /** v1.7 §14.3: double-click waypoint delete → remaining waypoints ([] = clear the route, back to automatic). */
+        onDeleteRelationRoutePoint: (id: string, remaining: RoutePoint[]) => void;
         onToast: (message: string) => void;
         /** v1.6 §12.2: lets the panel give a drag-cancel Escape priority over exiting canvas fullscreen. */
         onDraggingChange?: (dragging: boolean) => void;
@@ -153,7 +160,44 @@
         /** Drag-start world boxes of every note — non-dragged notes keep these boxes during the drag. */
         frozenNotes: Record<string, Box> | null;
     }
-    type DragState = LinkDragState | NodeMoveDragState | NoteMoveDragState | PkgMoveDragState | PkgResizeDragState | NodeResizeDragState;
+    /** v1.7 §14.2: dragging a relation line = translating the grabbed segment (world coordinates). */
+    interface RouteMoveDragState {
+        kind: "route-move";
+        relationId: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        /** Drag-start polyline in world coordinates [S, ...W, E]. */
+        startCurve: RoutePoint[] | null;
+        /** Closest segment index at pointerdown (0 .. curve.length − 2). */
+        segment: number;
+        /** Raw (unrounded) world waypoints during the drag. */
+        pending: RoutePoint[] | null;
+        /** Minimal frozen frame: drag-start shift and page size (page never shrinks during the drag). */
+        frozen: FrozenLayoutFrame | null;
+    }
+    /** v1.7 §14.3: dragging one route point handle (world coordinates). */
+    interface RoutePointDragState {
+        kind: "route-point-move";
+        relationId: string;
+        index: number;
+        x0: number;
+        y0: number;
+        active: boolean;
+        /** Drag-start world waypoints. */
+        startWaypoints: RoutePoint[] | null;
+        pending: RoutePoint[] | null;
+        frozen: FrozenLayoutFrame | null;
+    }
+    type DragState =
+        | LinkDragState
+        | NodeMoveDragState
+        | NoteMoveDragState
+        | PkgMoveDragState
+        | PkgResizeDragState
+        | NodeResizeDragState
+        | RouteMoveDragState
+        | RoutePointDragState;
     let drag = $state<DragState | null>(null);
 
     // ---- v1.6 §13 (0.4.0 F2): ＋ handle hover grace + hit enhancement (screen px; ÷ zoom in world units) ----
@@ -205,6 +249,14 @@
                             h: drag.pending.h
                         }
                     }
+                });
+            }
+            if ((drag.kind === "route-move" || drag.kind === "route-point-move") && drag.pending) {
+                // v1.7 §14.7: the dragged segment / waypoint follows the pointer 1:1 in world coordinates;
+                // the minimal frozen frame keeps the shift and the page minimum fixed during the drag.
+                return computeClassLayout(model, lang, {
+                    frozen: drag.frozen ?? undefined,
+                    routeOverrides: { [drag.relationId]: drag.pending }
                 });
             }
         }
@@ -807,6 +859,29 @@
         return { id: selection.id, ...handleGeometry(b) };
     });
 
+    // v1.7 §14.3: waypoint handles appear only when the relation is selected and has a manual route
+    // (or while a route drag is in flight — during the drag they render from the transient pending
+    // waypoints through the layout, so they never disappear while dragging).
+    const routeHandles = $derived.by(() => {
+        if (selection?.type !== "relation") {
+            return null;
+        }
+        const id = selection.id;
+        const routeDragging = drag !== null && drag.active && (drag.kind === "route-move" || drag.kind === "route-point-move") && drag.relationId === id;
+        const hasManual = (model.layout?.relations?.[id]?.length ?? 0) > 0;
+        if (!hasManual && !routeDragging) {
+            return null;
+        }
+        const geo = layout.edges[id];
+        if (!geo || geo.waypoints.length === 0) {
+            return null;
+        }
+        const draggingIndex = drag !== null && drag.active && drag.kind === "route-point-move" && drag.relationId === id ? drag.index : -1;
+        return { id, points: geo.waypoints, draggingIndex };
+    });
+
+    const routeDragging = $derived(drag !== null && drag.active && (drag.kind === "route-move" || drag.kind === "route-point-move"));
+
     // During a package drag/resize the canvas overflow becomes visible so a package can be drawn over
     // adjacent panes when dragged past the page origin (AC-49). An overflow: visible scroller is no
     // longer a scroll container (its scrollLeft snaps to 0), so capture the scroll offset, keep the
@@ -938,6 +1013,35 @@
             onSelect({ type: "note", id: noteLinkEl.getAttribute("data-note-link") ?? "" });
             return;
         }
+        // v1.7 §14.6: waypoint handles sit above the ＋ hit layer — checked before it so a visible
+        // handle is never stolen by an invisible ＋ hot circle underneath.
+        const routePointEl = closest("[data-route-point]");
+        if (routePointEl) {
+            const key = routePointEl.getAttribute("data-route-point") ?? "";
+            const sep = key.lastIndexOf(":");
+            const relationId = sep >= 0 ? key.slice(0, sep) : "";
+            const index = sep >= 0 ? Number(key.slice(sep + 1)) : -1;
+            const geo = layout.edges[relationId];
+            const shift = layout.shift;
+            if (geo && Number.isInteger(index) && index >= 0 && index < geo.waypoints.length) {
+                drag = {
+                    kind: "route-point-move",
+                    relationId,
+                    index,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    startWaypoints: geo.waypoints.map((p) => ({ x: p.x - shift.x, y: p.y - shift.y })),
+                    pending: null,
+                    frozen: null
+                };
+                window.addEventListener("pointermove", onDragMove);
+                window.addEventListener("pointerup", onDragUp);
+                window.addEventListener("pointercancel", onDragCancel);
+                event.preventDefault();
+                return;
+            }
+        }
         // v1.6 §13.4: the ＋ transparent hit layer sits above the resize handles — checked before the
         // package / node handles so the hot circle wins over ne / e while the node is selected.
         const lnkHitEl = closest("[data-lnk-hit]");
@@ -1045,7 +1149,31 @@
         }
         const edgeEl = closest("[data-edge]");
         if (edgeEl) {
-            onSelect({ type: "relation", id: edgeEl.getAttribute("data-edge") ?? "" });
+            const relationId = edgeEl.getAttribute("data-edge") ?? "";
+            // v1.7 §14.2: press selects the relation at once; moving ≥ 5px enters route-move.
+            onSelect({ type: "relation", id: relationId });
+            const geo = layout.edges[relationId];
+            if (geo) {
+                const shift = layout.shift;
+                const startCurve = geo.points.map((p) => ({ x: p.x - shift.x, y: p.y - shift.y }));
+                const view = clientToView(event.clientX, event.clientY);
+                const hit = nearestRouteSegment(startCurve, { x: view.x - shift.x, y: view.y - shift.y });
+                drag = {
+                    kind: "route-move",
+                    relationId,
+                    x0: event.clientX,
+                    y0: event.clientY,
+                    active: false,
+                    startCurve,
+                    segment: hit.index,
+                    pending: null,
+                    frozen: null
+                };
+                window.addEventListener("pointermove", onDragMove);
+                window.addEventListener("pointerup", onDragUp);
+                window.addEventListener("pointercancel", onDragCancel);
+                event.preventDefault();
+            }
             return;
         }
         const pkgEl = closest("[data-pkg]");
@@ -1151,6 +1279,34 @@
             drag.pending = computeNotePending(drag, event.clientX, event.clientY);
             return;
         }
+        if (drag.kind === "route-move" || drag.kind === "route-point-move") {
+            // v1.7 §14.2 / §14.3 / §14.7: 5px threshold; minimal frozen frame (shift + page minimum fixed);
+            // the grabbed segment is translated / the grabbed waypoint moved 1:1 in world coordinates.
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                const startLayout = layout;
+                drag.frozen = {
+                    roots: {},
+                    shift: { x: startLayout.shift.x, y: startLayout.shift.y },
+                    minWidth: startLayout.width,
+                    minHeight: startLayout.height
+                };
+                drag.active = true;
+                enterDragView();
+            }
+            const dx = (event.clientX - drag.x0) / scale;
+            const dy = (event.clientY - drag.y0) / scale;
+            if (drag.kind === "route-move") {
+                if (drag.startCurve) {
+                    drag.pending = translateRouteSegment(drag.startCurve, drag.segment, dx, dy);
+                }
+            } else if (drag.startWaypoints) {
+                drag.pending = moveRoutePoint(drag.startWaypoints, drag.index, dx, dy);
+            }
+            return;
+        }
         if (drag.kind === "pkg-resize") {
             if (!drag.active) {
                 if (dist < 3) {
@@ -1245,6 +1401,53 @@
             onCommitNoteLayout(state.noteId, pending);
             onSelect({ type: "note", id: state.noteId });
             // Clamp to the new (possibly shifted) page once the committed layout has rendered.
+            if (view && (extraLeft !== 0 || extraTop !== 0)) {
+                const targetLeft = view.left + extraLeft;
+                const targetTop = view.top + extraTop;
+                void tick().then(() => {
+                    if (view.scroller.isConnected) {
+                        view.scroller.scrollLeft = targetLeft;
+                        view.scroller.scrollTop = targetTop;
+                    }
+                });
+            }
+            return;
+        }
+        if (state.kind === "route-move" || state.kind === "route-point-move") {
+            // v1.7 §14.2 / §14.3: a press below the 5px threshold only keeps the selection / does nothing;
+            // an active drag commits the raw world waypoints (rounded / clamped in setRelationRouteOverride),
+            // compensates the scroll for any shift normalization and keeps the relation selected.
+            if (!state.active) {
+                return;
+            }
+            const scale = zoom > 0 ? zoom : 1;
+            const dx = (event.clientX - state.x0) / scale;
+            const dy = (event.clientY - state.y0) / scale;
+            let pending: RoutePoint[] | null = null;
+            if (state.kind === "route-move") {
+                pending = state.startCurve ? translateRouteSegment(state.startCurve, state.segment, dx, dy) : null;
+            } else {
+                pending = state.startWaypoints ? moveRoutePoint(state.startWaypoints, state.index, dx, dy) : null;
+            }
+            pending = pending ?? state.pending;
+            if (!pending) {
+                leaveDragView();
+                return;
+            }
+            const frozenShift = state.frozen?.shift ?? { x: 0, y: 0 };
+            const nextModel: Model = {
+                ...model,
+                layout: {
+                    ...(model.layout ?? {}),
+                    relations: { ...(model.layout?.relations ?? {}), [state.relationId]: pending }
+                }
+            };
+            const nextShift = computeClassLayout(nextModel, currentExportLang()).shift;
+            const extraLeft = (nextShift.x - frozenShift.x) * zoom;
+            const extraTop = (nextShift.y - frozenShift.y) * zoom;
+            const view = leaveDragView(extraLeft, extraTop);
+            onCommitRelationRoute(state.relationId, pending);
+            onSelect({ type: "relation", id: state.relationId });
             if (view && (extraLeft !== 0 || extraTop !== 0)) {
                 const targetLeft = view.left + extraLeft;
                 const targetTop = view.top + extraTop;
@@ -1453,6 +1656,7 @@
 <svg
     bind:this={svgEl}
     class="uml-diagram"
+    class:is-route-dragging={routeDragging}
     xmlns="http://www.w3.org/2000/svg"
     role="img"
     aria-label={t("previewAria")}
@@ -1520,7 +1724,7 @@
             {@const mult = layout.multBoxes[relation.id] ?? {}}
             {@const assoc = layout.assocEdges[relation.id] ?? null}
             <g class="uml-edge-group" class:is-selected={isSelectedEdge(relation.id)} data-edge={relation.id} data-kind={relation.kind}>
-                <path class="uml-edge-halo" d={pathD(geo, relation.kind)} fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke" />
+                <path class="uml-edge-halo" d={pathD(geo, relation.kind)} fill="none" stroke="transparent" stroke-width={f2(14 / Math.min(1, zoom > 0 ? zoom : 1))} pointer-events="stroke" />
                 <path
                     class="uml-edge-line"
                     d={pathD(geo, relation.kind)}
@@ -1783,6 +1987,26 @@
             {/if}
         {/each}
     </g>
+
+    <!-- v1.7 §14.3 / §14.6: waypoint handles — only for a selected relation with a manual route (or while a
+         route drag is in flight, rendered from the pending waypoints). Visible circle r 4px / transparent
+         hit r 10px, screen-constant (÷ zoom); layer above the ＋ hit layer and below the notes layer. -->
+    {#if routeHandles}
+        {@const rz = zoom > 0 ? zoom : 1}
+        <g class="uml-route-handles route-handles" data-route-handles={routeHandles.id}>
+            {#each routeHandles.points as point, index (index)}
+                <g
+                    class="uml-route-handle"
+                    class:is-dragging={routeHandles.draggingIndex === index}
+                    data-route-point={`${routeHandles.id}:${index}`}
+                    style="cursor:move"
+                >
+                    <circle class="route-hit" cx={f1(point.x)} cy={f1(point.y)} r={f2(10 / rz)} fill="transparent" />
+                    <circle class="route-dot" cx={f1(point.x)} cy={f1(point.y)} r={f2(4 / rz)} stroke-width={f2(1.4 / rz)} pointer-events="none" />
+                </g>
+            {/each}
+        </g>
+    {/if}
 
     {#if drag && drag.kind === "link" && drag.active}
         {@const center = nodeCenter(drag.sourceId)}

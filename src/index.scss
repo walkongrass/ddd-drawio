@@ -1176,7 +1176,30 @@
 }
 
 .uml-diagram .uml-edge-group {
-    cursor: pointer;
+    cursor: grab;
+}
+
+/* v1.7 §14.6: while a route drag is in flight every relation edge shows the grabbing cursor. */
+.uml-diagram.is-route-dragging .uml-edge-group {
+    cursor: grabbing;
+}
+
+/* v1.7 §14.3 / §14.6: manual-route waypoint handles — visible circle r 4px, transparent hit r 10px
+   (both screen-constant ÷ zoom via attributes); colours follow the theme accent token. */
+.uml-diagram .uml-route-handle .route-hit {
+    pointer-events: all;
+    cursor: move;
+}
+
+.uml-diagram .uml-route-handle .route-dot {
+    fill: #ffffff;
+    stroke: var(--uml-accent, #2563eb);
+    pointer-events: none;
+}
+
+.uml-diagram .uml-route-handle:hover .route-dot,
+.uml-diagram .uml-route-handle.is-dragging .route-dot {
+    fill: var(--uml-accent-soft, #dbeafe);
 }
 
 .uml-diagram .uml-edge-group.is-selected .uml-edge-line {
@@ -1403,6 +1426,21 @@
     font-size: 11.5px;
     color: var(--uml-ink-2);
     margin: 8px 0;
+}
+
+/* v1.7 §14.3 / AC-148: right-panel manual-route row (info + native reset button); wraps on narrow screens. */
+.uml-route-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.uml-route-row .uml-fstat {
+    margin: 0;
+    flex: 1 1 160px;
+    min-width: 0;
 }
 
 .uml-fchk {
