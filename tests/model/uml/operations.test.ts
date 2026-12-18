@@ -41,7 +41,8 @@ describe("sample model", () => {
             interfaces: 1,
             attributes: 12,
             methods: 9,
-            relations: 5
+            relations: 5,
+            notes: 0
         });
         expect(sample.name).toBe("电商订单系统");
         expect(sample.classifiers.map((c) => [c.id, c.kind, c.packageId])).toEqual([
@@ -143,7 +144,7 @@ describe("package operations", () => {
             classifiers: [cls("k1", "K1", "class", "a"), cls("k2", "K2", "class", "b"), cls("k4", "K4", "class", "d")],
             relations: [rel("r1", "ASSOCIATION", "k1", "k4"), rel("r2", "DEPENDENCY", "k2", "k1"), rel("r3", "ASSOCIATION", "k4", "k4")]
         });
-        expect(deletePackage(m, "a")).toEqual({ packages: 2, classifiers: 2, relations: 2 });
+        expect(deletePackage(m, "a")).toEqual({ packages: 2, classifiers: 2, relations: 2, notes: 0 });
         expect(m.packages.map((p) => p.id)).toEqual(["d"]);
         expect(m.classifiers.map((c) => c.id)).toEqual(["k4"]);
         expect(m.relations.map((r) => r.id)).toEqual(["r3"]);
@@ -207,7 +208,7 @@ describe("classifier operations", () => {
 
     it("deletes a classifier and all relations touching it", () => {
         const m = createSampleModel();
-        expect(classifierDeleteImpact(m, "n-channel")).toEqual({ relations: 3 });
+        expect(classifierDeleteImpact(m, "n-channel")).toEqual({ relations: 3, notes: 0 });
         expect(deleteClassifier(m, "n-channel")).toBe(3);
         expect(findClassifier(m, "n-channel")).toBeUndefined();
         expect(m.relations.map((r) => r.id)).toEqual(["e-order-items", "e-item-product"]);

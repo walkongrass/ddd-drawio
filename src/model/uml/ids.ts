@@ -18,7 +18,7 @@ export function createId(prefix: string, existing: Iterable<string> = []): strin
     }
 }
 
-/** Collects every object id in the model (packages, classifiers, relations, member lines). */
+/** Collects every object id in the model (packages, classifiers, relations, member lines, notes). */
 export function collectIds(model: Model): Set<string> {
     const ids = new Set<string>();
     for (const pkg of model.packages) {
@@ -35,6 +35,9 @@ export function collectIds(model: Model): Set<string> {
     }
     for (const relation of model.relations) {
         ids.add(relation.id);
+    }
+    for (const note of model.notes ?? []) {
+        ids.add(note.id);
     }
     return ids;
 }

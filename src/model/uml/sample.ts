@@ -138,6 +138,7 @@ export function modelCounts(model: Model): {
     attributes: number;
     methods: number;
     relations: number;
+    notes: number;
 } {
     let classes = 0;
     let interfaces = 0;
@@ -158,6 +159,7 @@ export function modelCounts(model: Model): {
         interfaces,
         attributes,
         methods,
-        relations: model.relations.length
+        relations: model.relations.length,
+        notes: (model.notes ?? []).length
     };
 }

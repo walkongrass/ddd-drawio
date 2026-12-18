@@ -1,7 +1,9 @@
 import {
     LIMITS,
+    MAX_NOTES,
     RELATION_ENDPOINTS,
     RELATION_KINDS,
+    isNoteTargetKind,
     isRelationKind,
     type Classifier,
     type ClassifierKind,
@@ -19,7 +21,7 @@ export interface ValidationIssue {
     /** Indexed path into the model, e.g. "classifiers[0].name". */
     path: string;
     /** Kind of the object to locate in the UI, when the issue can be attached to one. */
-    ownerKind?: "model" | "package" | "classifier" | "relation";
+    ownerKind?: "model" | "package" | "classifier" | "relation" | "note";
     /** Id of the owning object when the issue can be attached to one. */
     ownerId?: string;
     /** Human-readable message (zh-CN; UI may localize by `code`). */
@@ -133,9 +135,9 @@ export function duplicateRelationMessage(model: Model, kind: RelationKind, fromI
 }
 
 /**
- * Validates a model against product spec v1.0 §1 / §6.1. Errors block export.
+ * Validates a model against product spec v1.0 §1 / §6.1 / v1.5 §11.1. Errors block export.
  * Pure and deterministic: errors come back in a fixed order — model name,
- * packages, classifiers, empty model, relations.
+ * packages, classifiers, empty model, relations, notes.
  */
 export function validateModel(model: Model): ValidationIssue[] {
     const errors: ValidationIssue[] = [];
@@ -257,6 +259,37 @@ export function validateModel(model: Model): ValidationIssue[] {
             error("relation.multiplicity.tooLong", `${path}.toMultiplicity`, `多重度不能超过 ${LIMITS.multiplicity} 个字符`, "relation", relation.id);
         }
     });
+
+    // ---- Notes (spec v1.5 §11.1; guards hand-edited JSON — normal UI / normalize paths never trigger) ----
+    const relationById = new Map(model.relations.map((relation) => [relation.id, relation]));
+    const notes = model.notes ?? [];
+    notes.forEach((note, index) => {
+        const path = `notes[${index}]`;
+        const text = note.text ?? "";
+        if (text.trim() === "") {
+            error("note.text.required", `${path}.text`, "备注内容不能为空", "note", note.id);
+        } else if (charLength(text) > LIMITS.noteText) {
+            error("note.text.tooLong", `${path}.text`, `备注不能超过 ${LIMITS.noteText} 个字符`, "note", note.id);
+        }
+        const targetKind = note.targetKind;
+        const targetId = note.targetId ?? "";
+        let targetExists = false;
+        if (isNoteTargetKind(targetKind)) {
+            if (targetKind === "classifier") {
+                targetExists = classifierById.has(targetId);
+            } else if (targetKind === "package") {
+                targetExists = packageById.has(targetId);
+            } else {
+                targetExists = relationById.has(targetId);
+            }
+        }
+        if (!targetExists) {
+            error("note.target.invalid", `${path}.targetId`, "备注挂靠的对象不存在", "note", note.id);
+        }
+    });
+    if (notes.length > MAX_NOTES) {
+        error("note.count.tooMany", "notes", `备注数量不能超过 ${MAX_NOTES} 条`, "note");
+    }
 
     return errors;
 }

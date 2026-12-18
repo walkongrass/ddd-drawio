@@ -1,6 +1,8 @@
 import { singleLineText } from "./parseMember";
 import {
     DEFAULT_RELATION_KIND,
+    LIMITS,
+    isNoteTargetKind,
     isRelationKind,
     type Classifier,
     type ClassifierKind,
@@ -9,6 +11,8 @@ import {
     type MemberLine,
     type Model,
     type ModelLayout,
+    type Note,
+    type NoteLayoutOverride,
     type PackageLayoutOverride,
     type PackageNode
 } from "./types";
@@ -196,7 +200,71 @@ export const LAYOUT_SIZE_MAX = 4000;
 export const CLASSIFIER_SIZE_MIN = 1;
 export const CLASSIFIER_SIZE_MAX = 100000;
 
-function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: Set<string>): ModelLayout | undefined {
+/**
+ * Canonical note text normalization (spec v1.5 §11.1): \r\n? → \n, strip trailing whitespace on
+ * every line, trim overall, truncate to LIMITS.noteText code points. Empty result = invalid note.
+ */
+export function normalizeNoteText(raw: unknown): string {
+    const unified = asString(raw).replace(/\r\n?/g, "\n");
+    const trimmed = unified
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .join("\n")
+        .trim();
+    const chars = Array.from(trimmed);
+    return chars.length > LIMITS.noteText ? chars.slice(0, LIMITS.noteText).join("") : trimmed;
+}
+
+/**
+ * Normalizes `Model.notes` (spec v1.5 §11.1). Items are kept in array order; an item with a
+ * missing / duplicate id, an unknown targetKind, a targetId absent from the matching normalized
+ * collection, or empty text after normalization is dropped. Count is never truncated silently —
+ * MAX_NOTES is enforced by validate / addNote.
+ */
+function normalizeNotes(
+    raw: unknown,
+    packageIds: Set<string>,
+    classifierIds: Set<string>,
+    relationIds: Set<string>
+): Note[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const notes: Note[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!isObject(item)) {
+            continue;
+        }
+        const id = asString(item.id);
+        if (id === "" || seen.has(id)) {
+            continue;
+        }
+        const targetKind = item.targetKind;
+        if (!isNoteTargetKind(targetKind)) {
+            continue;
+        }
+        const targetId = asString(item.targetId);
+        const pool = targetKind === "classifier" ? classifierIds : targetKind === "package" ? packageIds : relationIds;
+        if (targetId === "" || !pool.has(targetId)) {
+            continue;
+        }
+        const text = normalizeNoteText(item.text);
+        if (text === "") {
+            continue;
+        }
+        seen.add(id);
+        notes.push({ id, text, targetKind, targetId });
+    }
+    return notes;
+}
+
+function normalizeLayout(
+    raw: unknown,
+    packageIds: Set<string>,
+    classifierIds: Set<string>,
+    noteIds: Set<string>
+): ModelLayout | undefined {
     if (!isObject(raw)) {
         return undefined;
     }
@@ -259,6 +327,24 @@ function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: S
             classifiers[id] = entry;
         }
     }
+    const notes: Record<string, NoteLayoutOverride> = {};
+    if (isObject(raw.notes)) {
+        for (const [id, value] of Object.entries(raw.notes)) {
+            if (!noteIds.has(id) || !isObject(value)) {
+                continue;
+            }
+            const x = value.x;
+            const y = value.y;
+            // A note manual position requires both finite coordinates; otherwise the whole entry is dropped.
+            if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+                continue;
+            }
+            notes[id] = {
+                x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+                y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+            };
+        }
+    }
     const layout: ModelLayout = {};
     if (Object.keys(packages).length > 0) {
         layout.packages = packages;
@@ -266,13 +352,18 @@ function normalizeLayout(raw: unknown, packageIds: Set<string>, classifierIds: S
     if (Object.keys(classifiers).length > 0) {
         layout.classifiers = classifiers;
     }
-    return layout.packages !== undefined || layout.classifiers !== undefined ? layout : undefined;
+    if (Object.keys(notes).length > 0) {
+        layout.notes = notes;
+    }
+    return layout.packages !== undefined || layout.classifiers !== undefined || layout.notes !== undefined
+        ? layout
+        : undefined;
 }
 
 /**
- * Normalizes an arbitrary parsed value into a complete schema v3 Model.
- * Always returns fresh objects with every field present (the optional `layout`
- * key is omitted when there are no valid overrides); never throws.
+ * Normalizes an arbitrary parsed value into a complete schema v4 Model.
+ * Always returns fresh objects with every field present (the optional `notes`
+ * and `layout` keys are omitted when empty / no valid overrides); never throws.
  */
 export function normalizeModel(raw: unknown): Model {
     const source: Record<string, unknown> = isObject(raw) ? raw : {};
@@ -285,13 +376,20 @@ export function normalizeModel(raw: unknown): Model {
         }
     }
     const classifierIds = new Set(classifiers.map((classifier) => classifier.id));
-    const layout = normalizeLayout(source.layout, packageIds, classifierIds);
+    const relations = normalizeRelations(source.relations, classifierIds);
+    const relationIds = new Set(relations.map((relation) => relation.id));
+    const notes = normalizeNotes(source.notes, packageIds, classifierIds, relationIds);
+    const noteIds = new Set(notes.map((note) => note.id));
+    const layout = normalizeLayout(source.layout, packageIds, classifierIds, noteIds);
     const result: Model = {
         name: asString(source.name),
         packages,
         classifiers,
-        relations: normalizeRelations(source.relations, classifierIds)
+        relations
     };
+    if (notes.length > 0) {
+        result.notes = notes;
+    }
     if (layout) {
         result.layout = layout;
     }

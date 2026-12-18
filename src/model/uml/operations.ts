@@ -1,15 +1,27 @@
 import { collectIds, collectMemberIds, createId } from "./ids";
-import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN, LAYOUT_SIZE_MAX, LAYOUT_SIZE_MIN } from "./normalize";
+import {
+    CLASSIFIER_SIZE_MAX,
+    CLASSIFIER_SIZE_MIN,
+    LAYOUT_COORD_MAX,
+    LAYOUT_COORD_MIN,
+    LAYOUT_SIZE_MAX,
+    LAYOUT_SIZE_MIN,
+    normalizeNoteText
+} from "./normalize";
 import { singleLineText } from "./parseMember";
 import {
     DEFAULT_RELATION_KIND,
     LIMITS,
+    MAX_NOTES,
     type Classifier,
     type ClassifierKind,
     type ClassifierLayoutOverride,
     type ClassRelation,
     type MemberLine,
     type Model,
+    type Note,
+    type NoteLayoutOverride,
+    type NoteTargetKind,
     type PackageLayoutOverride,
     type PackageNode,
     type RelationKind
@@ -26,7 +38,8 @@ import {
 export type Selection =
     | { type: "package"; id: string }
     | { type: "classifier"; id: string }
-    | { type: "relation"; id: string };
+    | { type: "relation"; id: string }
+    | { type: "note"; id: string };
 
 export type MemberField = "attributes" | "methods";
 
@@ -42,6 +55,10 @@ export function findClassifier(model: Model, id: string | null | undefined): Cla
 
 export function findRelation(model: Model, id: string | null | undefined): ClassRelation | undefined {
     return id == null ? undefined : model.relations.find((relation) => relation.id === id);
+}
+
+export function findNote(model: Model, id: string | null | undefined): Note | undefined {
+    return id == null ? undefined : (model.notes ?? []).find((note) => note.id === id);
 }
 
 // ---- Tree helpers ----
@@ -166,8 +183,8 @@ export function packageStats(model: Model, id: string): PackageStats {
 }
 
 /** Count of relations attached to a classifier (for the delete dialog). */
-export function classifierDeleteImpact(model: Model, id: string): { relations: number } {
-    return { relations: relatedRelations(model, id).length };
+export function classifierDeleteImpact(model: Model, id: string): { relations: number; notes: number } {
+    return { relations: relatedRelations(model, id).length, notes: noteDeleteImpact(model, "classifier", id) };
 }
 
 /**
@@ -241,7 +258,10 @@ function cleanupLayout(model: Model): void {
     if (layout.classifiers && Object.keys(layout.classifiers).length === 0) {
         delete layout.classifiers;
     }
-    if (!layout.packages && !layout.classifiers) {
+    if (layout.notes && Object.keys(layout.notes).length === 0) {
+        delete layout.notes;
+    }
+    if (!layout.packages && !layout.classifiers && !layout.notes) {
         delete model.layout;
     }
 }
@@ -324,7 +344,7 @@ export function clearClassifierOverride(model: Model, id: string): boolean {
     return true;
 }
 
-/** 「重置布局」: clears every manual package position / size and class / interface position override and returns to pure auto layout. */
+/** 「重置布局」: clears every manual package position / size, class / interface position and note position override and returns to pure auto layout. */
 export function clearLayoutOverrides(model: Model): boolean {
     if (!model.layout) {
         return false;
@@ -333,15 +353,220 @@ export function clearLayoutOverrides(model: Model): boolean {
     return true;
 }
 
+// ---- Notes (spec v1.5 §11.1 / §11.4) ----
+
+/** Whether a note target exists in the matching collection for `targetKind`. */
+export function noteTargetExists(model: Model, targetKind: NoteTargetKind, targetId: string): boolean {
+    if (targetKind === "classifier") {
+        return findClassifier(model, targetId) !== undefined;
+    }
+    if (targetKind === "package") {
+        return findPackage(model, targetId) !== undefined;
+    }
+    if (targetKind === "relation") {
+        return findRelation(model, targetId) !== undefined;
+    }
+    return false;
+}
+
+/** Notes attached to one target, in `model.notes` order. */
+export function notesForTarget(model: Model, targetKind: NoteTargetKind, targetId: string): Note[] {
+    return (model.notes ?? []).filter((note) => note.targetKind === targetKind && note.targetId === targetId);
+}
+
+/**
+ * Adds a note to an existing target (appended at the end of `model.notes`). Returns null when the
+ * target does not exist, the project already holds MAX_NOTES notes, or the text is empty after
+ * normalization (the UI passes the localized default text "新备注" / "New note").
+ */
+export function addNote(model: Model, targetKind: NoteTargetKind, targetId: string, text = "新备注", id?: string): Note | null {
+    if (!noteTargetExists(model, targetKind, targetId)) {
+        return null;
+    }
+    if ((model.notes?.length ?? 0) >= MAX_NOTES) {
+        return null;
+    }
+    const normalized = normalizeNoteText(text);
+    if (normalized === "") {
+        return null;
+    }
+    const note: Note = {
+        id: id ?? createId("nt", collectIds(model)),
+        text: normalized,
+        targetKind,
+        targetId
+    };
+    if (model.notes) {
+        model.notes.push(note);
+    } else {
+        model.notes = [note];
+    }
+    return note;
+}
+
+/** Updates a note's text (same normalization as normalize; empty text is rejected without writing). */
+export function updateNote(model: Model, id: string, text: string): boolean {
+    const note = findNote(model, id);
+    if (!note) {
+        return false;
+    }
+    const normalized = normalizeNoteText(text);
+    if (normalized === "") {
+        return false;
+    }
+    note.text = normalized;
+    return true;
+}
+
+/** Deletes one note and its manual layout override; removes the `notes` key when the last note is gone. */
+export function deleteNote(model: Model, id: string): boolean {
+    const notes = model.notes;
+    if (!notes) {
+        return false;
+    }
+    const index = notes.findIndex((note) => note.id === id);
+    if (index < 0) {
+        return false;
+    }
+    notes.splice(index, 1);
+    if (notes.length === 0) {
+        delete model.notes;
+    }
+    const layoutNotes = model.layout?.notes;
+    if (layoutNotes && id in layoutNotes) {
+        delete layoutNotes[id];
+        cleanupLayout(model);
+    }
+    return true;
+}
+
+/** Sets a note's manual world-coordinate position override (rounded, clamped to ±100000). */
+export function setNoteLayoutOverride(model: Model, id: string, override: NoteLayoutOverride): boolean {
+    if (!findNote(model, id)) {
+        return false;
+    }
+    const x = override?.x;
+    const y = override?.y;
+    if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+        return false;
+    }
+    const entry: NoteLayoutOverride = {
+        x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+        y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+    };
+    model.layout = { ...(model.layout ?? {}), notes: { ...(model.layout?.notes ?? {}), [id]: entry } };
+    return true;
+}
+
+/** Clears one note's manual position override (returns to auto placement). */
+export function clearNoteLayoutOverride(model: Model, id: string): boolean {
+    const notes = model.layout?.notes;
+    if (!notes || !(id in notes)) {
+        return false;
+    }
+    delete notes[id];
+    cleanupLayout(model);
+    return true;
+}
+
+/**
+ * Removes every note matching `predicate` (plus its layout.notes override) and returns the count.
+ * Keeps `Model.notes` absent when no note remains so models without notes stay byte-identical.
+ */
+function removeNotesWhere(model: Model, predicate: (note: Note) => boolean): number {
+    const notes = model.notes;
+    if (!notes) {
+        return 0;
+    }
+    const kept: Note[] = [];
+    let removed = 0;
+    for (const note of notes) {
+        if (predicate(note)) {
+            removed += 1;
+            if (model.layout?.notes) {
+                delete model.layout.notes[note.id];
+            }
+        } else {
+            kept.push(note);
+        }
+    }
+    if (removed > 0) {
+        if (kept.length > 0) {
+            model.notes = kept;
+        } else {
+            delete model.notes;
+        }
+        if (model.layout) {
+            cleanupLayout(model);
+        }
+    }
+    return removed;
+}
+
+/**
+ * Number of notes that deleting the given target will also remove (confirmed in the delete
+ * dialog, spec v1.5 §11.4): a classifier's own notes + notes on its removed relations; a
+ * package's own + descendants' notes + notes on removed classifiers and relations; a relation's
+ * own notes. Association-class references cleared by the delete do not remove the relation.
+ */
+export function noteDeleteImpact(model: Model, targetKind: NoteTargetKind, targetId: string): number {
+    const notes = model.notes ?? [];
+    if (notes.length === 0) {
+        return 0;
+    }
+    if (targetKind === "relation") {
+        if (!findRelation(model, targetId)) {
+            return 0;
+        }
+        return notes.filter((note) => note.targetKind === "relation" && note.targetId === targetId).length;
+    }
+    if (targetKind === "classifier") {
+        if (!findClassifier(model, targetId)) {
+            return 0;
+        }
+        const removedRelationIds = new Set(relatedRelations(model, targetId).map((relation) => relation.id));
+        return notes.filter(
+            (note) =>
+                (note.targetKind === "classifier" && note.targetId === targetId) ||
+                (note.targetKind === "relation" && removedRelationIds.has(note.targetId))
+        ).length;
+    }
+    if (targetKind === "package") {
+        if (!findPackage(model, targetId)) {
+            return 0;
+        }
+        const pkgIds = packageDescendants(model, targetId);
+        const classifierIds = new Set(
+            model.classifiers
+                .filter((classifier) => classifier.packageId !== null && pkgIds.has(classifier.packageId))
+                .map((classifier) => classifier.id)
+        );
+        const relationIds = new Set(
+            model.relations
+                .filter((relation) => classifierIds.has(relation.fromId) || classifierIds.has(relation.toId))
+                .map((relation) => relation.id)
+        );
+        return notes.filter(
+            (note) =>
+                (note.targetKind === "package" && pkgIds.has(note.targetId)) ||
+                (note.targetKind === "classifier" && classifierIds.has(note.targetId)) ||
+                (note.targetKind === "relation" && relationIds.has(note.targetId))
+        ).length;
+    }
+    return 0;
+}
+
 export interface DeletePackageResult {
     packages: number;
     classifiers: number;
     relations: number;
+    notes: number;
 }
 
 /**
  * Cascades a package delete: the package and all descendant packages, the
- * classifiers inside them, and every relation touching those classifiers.
+ * classifiers inside them, every relation touching those classifiers and the
+ * notes attached to any of the removed packages / classifiers / relations.
  */
 export function deletePackage(model: Model, id: string): DeletePackageResult | null {
     if (!findPackage(model, id)) {
@@ -356,8 +581,10 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
         }
     }
     const beforeRelations = model.relations.length;
+    const removedRelationIds = new Set<string>();
     model.relations = model.relations.filter((relation) => {
         if (removedClassifierIds.has(relation.fromId) || removedClassifierIds.has(relation.toId)) {
+            removedRelationIds.add(relation.id);
             return false;
         }
         // v0.2.0 §10.8: deleting the association class clears the reference; the relation survives.
@@ -387,10 +614,18 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
     if (model.layout) {
         cleanupLayout(model);
     }
+    const removedNotes = removeNotesWhere(
+        model,
+        (note) =>
+            (note.targetKind === "package" && ids.has(note.targetId)) ||
+            (note.targetKind === "classifier" && removedClassifierIds.has(note.targetId)) ||
+            (note.targetKind === "relation" && removedRelationIds.has(note.targetId))
+    );
     return {
         packages: removedPackageCount,
         classifiers: removedClassifierIds.size,
-        relations: beforeRelations - model.relations.length
+        relations: beforeRelations - model.relations.length,
+        notes: removedNotes
     };
 }
 
@@ -486,15 +721,20 @@ export function moveClassifier(model: Model, id: string, packageId: string | nul
     return true;
 }
 
-/** Deletes a classifier, every relation touching it and its manual position override; returns the removed relation count. */
+/**
+ * Deletes a classifier, every relation touching it, its manual position override and the notes
+ * attached to it / to its removed relations; returns the removed relation count.
+ */
 export function deleteClassifier(model: Model, id: string): number | null {
     const index = model.classifiers.findIndex((classifier) => classifier.id === id);
     if (index < 0) {
         return null;
     }
     const beforeRelations = model.relations.length;
+    const removedRelationIds = new Set<string>();
     model.relations = model.relations.filter((relation) => {
         if (relation.fromId === id || relation.toId === id) {
+            removedRelationIds.add(relation.id);
             return false;
         }
         // v0.2.0 §10.8: deleting the association class clears the reference; the relation survives.
@@ -505,6 +745,12 @@ export function deleteClassifier(model: Model, id: string): number | null {
     });
     model.classifiers.splice(index, 1);
     clearClassifierOverride(model, id);
+    removeNotesWhere(
+        model,
+        (note) =>
+            (note.targetKind === "classifier" && note.targetId === id) ||
+            (note.targetKind === "relation" && removedRelationIds.has(note.targetId))
+    );
     return beforeRelations - model.relations.length;
 }
 
@@ -669,6 +915,8 @@ export function deleteRelation(model: Model, id: string): boolean {
     }
     // v0.2.0 §10.8: the association class node (if any) stays and returns to the normal auto layout.
     model.relations.splice(index, 1);
+    // v1.5 §11.4: notes attached to this relation are deleted with it.
+    removeNotesWhere(model, (note) => note.targetKind === "relation" && note.targetId === id);
     return true;
 }
 

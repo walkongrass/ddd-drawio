@@ -58,6 +58,7 @@ export interface ClassExportCounts {
     attributes: number;
     methods: number;
     relations: number;
+    notes: number;
 }
 
 export interface ClassExportResult {

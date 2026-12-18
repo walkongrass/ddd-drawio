@@ -61,7 +61,7 @@ describe("exportClassDiagram", () => {
         expect(result.xml).toBe(built.xml);
         expect([result.width, result.height]).toEqual([1029, 394]);
         expect(result.fileName).toBe("电商订单系统.drawio");
-        expect(result.counts).toEqual({ packages: 3, classes: 5, interfaces: 1, attributes: 12, methods: 9, relations: 5 });
+        expect(result.counts).toEqual({ packages: 3, classes: 5, interfaces: 1, attributes: 12, methods: 9, relations: 5, notes: 0 });
     });
 
     it("supports English page name and all fixture models", () => {

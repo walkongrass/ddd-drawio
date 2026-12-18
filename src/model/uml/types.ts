@@ -46,10 +46,18 @@ export interface ClassifierLayoutOverride {
     h?: number;
 }
 
-/** Optional layout overrides persisted in schema v3. Present only when at least one override exists. */
+/** Manual world-coordinate position override for one note label (spec v1.5 §11.1). Clamped to ±100000, rounded. */
+export interface NoteLayoutOverride {
+    x: number;
+    y: number;
+}
+
+/** Optional layout overrides persisted in schema v4. Present only when at least one override exists. */
 export interface ModelLayout {
     packages?: Record<string, PackageLayoutOverride>;
     classifiers?: Record<string, ClassifierLayoutOverride>;
+    /** Manual note label positions (world coordinates, before page normalization); present only when non-empty (spec v1.5 §11.1). */
+    notes?: Record<string, NoteLayoutOverride>;
 }
 
 export interface Model {
@@ -58,7 +66,13 @@ export interface Model {
     packages: PackageNode[];
     classifiers: Classifier[];
     relations: ClassRelation[];
-    /** Present only when at least one package or classifier override exists (absent = pure auto layout, byte-identical to v2). */
+    /**
+     * v1.5 §11.1: optional flat note list (spec v1.5 §11.1). Array order = preview draw order = export cell
+     * order. Present only when at least one valid note exists — never serialized when empty so models
+     * without notes stay byte-identical to v1.4. Storage envelope stays schemaVersion 4.
+     */
+    notes?: Note[];
+    /** Present only when at least one package, classifier or note override exists (absent = pure auto layout). */
     layout?: ModelLayout;
 }
 
@@ -143,13 +157,41 @@ export interface ClassRelation {
     associationClassId?: string | null;
 }
 
+/** A note can be attached to a class / interface, a package or a relation (spec v1.5 §11.1). */
+export type NoteTargetKind = "classifier" | "package" | "relation";
+
+export const NOTE_TARGET_KINDS = ["classifier", "package", "relation"] as const;
+
+export function isNoteTargetKind(value: unknown): value is NoteTargetKind {
+    return typeof value === "string" && (NOTE_TARGET_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * One note label attached to a target (spec v1.5 §11.1). A note belongs to exactly one target
+ * (class / interface, package or relation); a target may have many notes. Notes cannot exist
+ * without a target and cannot point to another note.
+ */
+export interface Note {
+    /** Stable id, createId("nt", …); export cell ids note-{id} and note-link-{id}. */
+    id: string;
+    /** Plain text, <= LIMITS.noteText code points; data layer allows \n (UI input is single-line). */
+    text: string;
+    targetKind: NoteTargetKind;
+    /** Target id; must exist in the matching collection (dangling notes are dropped by normalize). */
+    targetId: string;
+}
+
 export const LIMITS = {
     modelName: 60,
     packageName: 40,
     classifierName: 40,
     label: 40,
-    multiplicity: 10
+    multiplicity: 10,
+    noteText: 200
 } as const;
+
+/** Per-project note count limit (spec v1.5 §11.1; checked by validate and addNote). */
+export const MAX_NOTES = 100;
 
 /**
  * Endpoint-kind rules for the seven relation kinds (spec v1.4 §10.5 / §1.6).
