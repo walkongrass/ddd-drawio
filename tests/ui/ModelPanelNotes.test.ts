@@ -534,3 +534,37 @@ describe("English validation messages for notes (§11.5)", () => {
         expect(localizeReason("备注内容不能为空", false)).toBe("备注内容不能为空");
     });
 });
+
+describe("help dialog notes entry and compatibility hint (§11.5 / §11.9, AC-117 / AC-119)", () => {
+    const ZH_COMPAT =
+        "备注仅 0.3.0 及以上识别；0.2.0 打开并保存含备注的工程会丢弃备注（模型与布局不受影响），建议所有设备升级后再编辑。";
+    const EN_COMPAT =
+        "Notes are only recognised by 0.3.0 and later; opening and saving a project that contains notes in 0.2.0 discards the notes (the model and layout are unaffected); we recommend upgrading all devices before editing.";
+
+    it("lists the notes entry and the verbatim compatibility hint in Chinese", async () => {
+        const { container } = await mountPanel();
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        const help = byTestId(container, "help-dialog");
+        expect(help.textContent).toContain("v0.3.0 备注与兼容说明");
+        expect(help.textContent).toContain("给类 / 接口 / 包 / 连线加标签备注");
+        expect(help.textContent).toContain("右栏表单底部「备注」区点「＋ 添加备注」");
+        expect(help.textContent).toContain("双击标签（或选中后按 F2）就地改字");
+        expect(help.textContent).toContain("「重置布局」恢复自动落位");
+        expect(help.textContent).toContain("挂在它（及被连带删除元素）上的备注一并删除");
+        expect(help.textContent).toContain(ZH_COMPAT);
+        expect(help.textContent).not.toContain("后续规划");
+    });
+
+    it("lists the notes entry and the compatibility hint in English", async () => {
+        const { container } = await mountPanel({ lang: "en_US" });
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        const help = byTestId(container, "help-dialog");
+        expect(help.textContent).toContain("v0.3.0 notes & compatibility");
+        expect(help.textContent).toContain("attach label notes to classes / interfaces / packages / relations");
+        expect(help.textContent).toContain("“+ Add note” in the Notes section at the bottom of its form");
+        expect(help.textContent).toContain("double-click a label (or press F2 with the note selected) to edit it in place");
+        expect(help.textContent).toContain("“Reset layout” restores automatic placement");
+        expect(help.textContent).toContain("deleting a class / interface / package / relation also deletes the notes on it");
+        expect(help.textContent).toContain(EN_COMPAT);
+    });
+});

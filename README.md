@@ -1,6 +1,6 @@
 # UML-DDD
 
-Version 0.2.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+Version 0.3.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 A lightweight UML class diagram modeler for SiYuan with multiple projects and one-way export to a single-page Draw.io (`.drawio`) file that you can keep editing in draw.io / diagrams.net.
 
@@ -9,6 +9,12 @@ A lightweight UML class diagram modeler for SiYuan with multiple projects and on
 > - **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/ddd-drawio/` (the folder must contain `plugin.json`, `index.js`, `index.css`, `i18n/`), restart SiYuan, then enable (and trust) the plugin under **Settings → Marketplace → Downloaded**.
 >
 > **Opening the panel**: after enabling the plugin, click the "UML-DDD" icon on the right of the top bar to open the modeling panel. You can also open the command palette (Alt+Shift+P, Option+Shift+P on macOS) and run "Open UML-DDD panel" or "Export Draw.io (.drawio)" (which opens the panel and the export dialog directly). The panel opens as its own tab; opening it again focuses the existing tab. The class-diagram workspace is ready immediately — there is no diagram-type switcher.
+
+## New in 0.3.0
+
+- **Notes on relations, classes, interfaces and packages**: a note is a purple rounded sticky label on the canvas, linked to its target by a purple dashed line and placed automatically (up to 100 notes per project, 200 characters each).
+- **Add, edit and move**: select a target and click **+ Add note** at the bottom of its form on the right (input saves as you type); double-click a label (or press F2 with the note selected) to edit it in place; drag a label to keep a manual position — **Reset layout** restores automatic placement.
+- **Delete with the target**: deleting a class / interface / package / relation also deletes its notes (the confirmation dialog states how many).
 
 ## New in 0.2.0
 
@@ -30,34 +36,34 @@ The export contains: package names, package geometry (including manual position 
 
 ## Screenshots
 
-Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list; model structure tree on the left, live preview in the middle, property form on the right; the ＋ link handle only appears on hover.
+Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list; model structure tree on the left, live preview in the middle, property form on the right; note labels sit on the canvas linked to their targets by purple dashed lines.
 
-![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-class-diagram.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-class-diagram.png)
+
+Notes: select a note label on the canvas (blue outline) to open it in the right panel — its target, the note text (saves as you type) and Delete note; click ＋ Add note at the bottom of a target's form to create one, double-click a label (or press F2) to edit it, drag a label to move it.
+
+![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-notes.png)
 
 Multiple projects: click ▾ to open the project list (✓ current + highlighted, inline ✎ rename / ⧉ copy / ✕ delete, ＋ New project at the bottom); new and copied projects switch immediately with the name field focused.
 
-![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-project-switcher.png)
-
-Editing on the canvas: drag the 8 handles of a selected class / interface box to resize it; double-click a name or package tab to rename it, double-click an attribute / method section to add a row; double-click blank space to create a class / interface / package.
-
-![Direct canvas editing](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-canvas-edit.png)
+![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-project-switcher.png)
 
 ## Development
 
 ```bash
 pnpm install
-pnpm test     # unit tests (incl. 8 goldens: sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association)
+pnpm test     # unit tests (incl. 9 goldens: sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes)
 pnpm check    # type check + svelte-check
 pnpm build    # produces dist/ and package.zip
 ```
 
-Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts`. `.gitattributes` marks `*.drawio` as `-text` so line-ending conversion cannot break byte-for-byte comparisons. The 8th golden `directed-association.drawio` covers both the directed-association style and the association-class `rel-assoc-{edgeId}` free-endpoint dashed edge.
+Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts`. `.gitattributes` marks `*.drawio` as `-text` so line-ending conversion cannot break byte-for-byte comparisons. The 8th golden `directed-association.drawio` covers both the directed-association style and the association-class `rel-assoc-{edgeId}` free-endpoint dashed edge; the 9th golden `notes.drawio` covers note labels and their dashed connectors (class / package / relation notes, a manual note position and page normalization).
 
 ## WeChat support
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/wechat-reward.png)
 
 ## License
 

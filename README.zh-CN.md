@@ -1,6 +1,6 @@
 # UML-DDD
 
-版本 0.2.0 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
+版本 0.3.0 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
 
 在思源里轻量建模 UML 类图并管理多个工程，一键单向导出为单页 Draw.io（`.drawio`）文件，可在 draw.io / diagrams.net 继续编辑。
 
@@ -9,6 +9,12 @@
 > - **手动安装**：把 `package.zip` 解压到工作空间的 `<workspace>/data/plugins/ddd-drawio/`（目录内含 `plugin.json`、`index.js`、`index.css`、`i18n/`），重启思源后在 **设置 → 集市 → 已下载** 中启用（并信任）插件。
 >
 > **打开入口**：安装并启用后，点击顶部栏右侧的「UML-DDD」图标打开建模面板；也可以在命令面板（Alt+Shift+P，macOS 为 Option+Shift+P）搜索「打开 UML-DDD 面板」，或搜索「导出 Draw.io (.drawio)」直接打开面板并弹出导出弹窗。面板以独立标签页打开，再次打开会聚焦已有标签页。打开面板即为类图建模工作区，没有图类型切换。
+
+## 0.3.0 新增
+
+- **给连线、类、接口、包加备注**：备注在画布上是紫色圆角便签标签，用紫色虚线连到挂靠对象并自动落位（每个工程最多 100 条、每条最多 200 字）。
+- **添加、编辑与移动**：选中目标后在右栏表单底部点「＋ 添加备注」（输入即保存）；双击标签（或选中备注后按 F2）就地改字；按住标签拖动可保存手动位置，「重置布局」恢复自动落位。
+- **随目标一并删除**：删除类 / 接口 / 包 / 连线时，挂在它上面的备注一并删除（确认框会提示条数）。
 
 ## 0.2.0 新增
 
@@ -30,34 +36,34 @@
 
 ## 截图
 
-建模面板：顶栏「工程 [名称 ▾]」——名称输入框直接改当前工程名，▾ 打开工程列表；左侧模型结构树、中间实时预览、右侧属性表单；「＋」连线把手悬停才显示。
+建模面板：顶栏「工程 [名称 ▾]」——名称输入框直接改当前工程名，▾ 打开工程列表；左侧模型结构树、中间实时预览、右侧属性表单；画布上的备注标签以紫色虚线连到挂靠对象。
 
-![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-class-diagram.png)
+![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-class-diagram.png)
+
+备注：在画布上选中备注标签（蓝色描边）后右栏打开备注表单——显示挂靠对象与备注内容（输入即保存），可删除备注；在目标表单底部点「＋ 添加备注」新建，双击标签（或按 F2）就地改字，拖动标签调整位置。
+
+![备注](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-notes.png)
 
 多工程：点 ▾ 打开工程列表（✓ 当前 + 高亮，行内 ✎ 重命名 / ⧉ 复制 / ✕ 删除，底部「＋ 新建工程」）；新建 / 复制立即切换并聚焦名称。
 
-![工程列表](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-project-switcher.png)
-
-画布直接编辑：选中类 / 接口框拖 8 个手柄改大小；双击名称或包标签就地改名、双击属性 / 方法分区就地加一行；双击空白处新建类 / 接口 / 包。
-
-![画布直接编辑](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/panel-canvas-edit.png)
+![工程列表](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-project-switcher.png)
 
 ## 开发
 
 ```bash
 pnpm install
-pnpm test     # 单测（含 golden 8 份：sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association）
+pnpm test     # 单测（含 golden 9 份：sample-zh / sample-en / special-chars / nested / boundary-empty / overrides / node-overrides / directed-association / notes）
 pnpm check    # 类型检查 + svelte-check
 pnpm build    # 生成 dist/ 与 package.zip
 ```
 
-测试用 `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts` 可重新生成 golden；`.gitattributes` 中已将 `*.drawio` 设为 `-text` 避免换行转换影响逐字节比对。第 8 份 golden `directed-association.drawio` 同时覆盖有向关联样式与关联类 `rel-assoc-{edgeId}` 自由端点虚线边。
+测试用 `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classGolden.test.ts` 可重新生成 golden；`.gitattributes` 中已将 `*.drawio` 设为 `-text` 避免换行转换影响逐字节比对。第 8 份 golden `directed-association.drawio` 同时覆盖有向关联样式与关联类 `rel-assoc-{edgeId}` 自由端点虚线边；第 9 份 golden `notes.drawio` 覆盖备注标签与连接虚线（类 / 包 / 连线备注、手动位置与页面归一化）。
 
 ## 微信赞赏
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.2.0/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/wechat-reward.png)
 
 ## 许可
 
