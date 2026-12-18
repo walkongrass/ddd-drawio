@@ -1,6 +1,6 @@
 # UML-DDD
 
-Version 0.3.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+Version 0.4.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 A lightweight UML class diagram modeler for SiYuan with multiple projects and one-way export to a single-page Draw.io (`.drawio`) file that you can keep editing in draw.io / diagrams.net.
 
@@ -9,6 +9,11 @@ A lightweight UML class diagram modeler for SiYuan with multiple projects and on
 > - **Manual install**: unzip `package.zip` into `<workspace>/data/plugins/ddd-drawio/` (the folder must contain `plugin.json`, `index.js`, `index.css`, `i18n/`), restart SiYuan, then enable (and trust) the plugin under **Settings → Marketplace → Downloaded**.
 >
 > **Opening the panel**: after enabling the plugin, click the "UML-DDD" icon on the right of the top bar to open the modeling panel. You can also open the command palette (Alt+Shift+P, Option+Shift+P on macOS) and run "Open UML-DDD panel" or "Export Draw.io (.drawio)" (which opens the panel and the export dialog directly). The panel opens as its own tab; opening it again focuses the existing tab. The class-diagram workspace is ready immediately — there is no diagram-type switcher.
+
+## New in 0.4.0
+
+- **Canvas fullscreen**: click **⤢ Fullscreen** at the right end of the canvas toolbar (or press Alt+Shift+F) to collapse the top bar, model tree, right form and canvas hints so the canvas fills the whole panel; zoom, scroll position and selection are kept, and **Exit fullscreen** / Esc / Alt+Shift+F returns to the normal view; the fullscreen toolbar also offers an optional **⛶ System fullscreen** (browser Fullscreen API).
+- **Easier ＋ handle**: it appears after hovering a node box or its hot zone for ~90ms and stays for a 400ms grace after leaving; the visible circle is 8.5px and the clickable hot zone is 24px across, screen-constant at 50% / 75% zoom; with a node selected the ＋ hot zone wins over the resize handles, and note labels / dashed lines stay on top.
 
 ## New in 0.3.0
 
@@ -38,15 +43,23 @@ The export contains: package names, package geometry (including manual position 
 
 Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list; model structure tree on the left, live preview in the middle, property form on the right; note labels sit on the canvas linked to their targets by purple dashed lines.
 
-![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-class-diagram.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-class-diagram.png)
+
+Canvas fullscreen: click ⤢ Fullscreen at the right end of the toolbar (or press Alt+Shift+F) — the top bar / tree / form collapse into a narrow toolbar row plus the full-bleed canvas; exit via Exit fullscreen, Esc or Alt+Shift+F; the toolbar also has an optional ⛶ System fullscreen button.
+
+![Canvas fullscreen](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-fullscreen.png)
+
+＋ handle: it appears after the pointer rests on a node box or the handle hot zone for ~90ms and stays for a 400ms grace after leaving; the clickable hot zone is 24px across and screen-constant across zoom levels, and with a node selected it wins over the resize handles.
+
+![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-link-handle.png)
 
 Notes: select a note label on the canvas (blue outline) to open it in the right panel — its target, the note text (saves as you type) and Delete note; click ＋ Add note at the bottom of a target's form to create one, double-click a label (or press F2) to edit it, drag a label to move it.
 
-![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-notes.png)
+![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-notes.png)
 
 Multiple projects: click ▾ to open the project list (✓ current + highlighted, inline ✎ rename / ⧉ copy / ✕ delete, ＋ New project at the bottom); new and copied projects switch immediately with the name field focused.
 
-![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/panel-project-switcher.png)
+![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/panel-project-switcher.png)
 
 ## Development
 
@@ -63,7 +76,7 @@ Regenerate the goldens with `UPDATE_GOLDEN=1 pnpm test tests/model/drawio/classG
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.3.0/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.4.0/images/wechat-reward.png)
 
 ## License
 
