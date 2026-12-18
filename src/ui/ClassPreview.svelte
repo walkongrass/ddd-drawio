@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, tick } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { currentExportLang, isEnglish, t, tf } from "@/i18n";
     import {
         CLASS_GEOM,
@@ -156,6 +156,17 @@
     type DragState = LinkDragState | NodeMoveDragState | NoteMoveDragState | PkgMoveDragState | PkgResizeDragState | NodeResizeDragState;
     let drag = $state<DragState | null>(null);
 
+    // ---- v1.6 §13 (0.4.0 F2): ＋ handle hover grace + hit enhancement (screen px; ÷ zoom in world units) ----
+    const LNK = { SHOW_MS: 90, HIDE_MS: 400, VIS_R: 8.5, HIT_R: 12 } as const;
+    /** Node id whose ＋ handle is currently shown (`.lnk-visible`); driven by JS pointer geometry. */
+    let lnkVisibleId = $state<string | null>(null);
+    let lnkShowTimer: ReturnType<typeof setTimeout> | null = null;
+    let lnkHideTimer: ReturnType<typeof setTimeout> | null = null;
+    let lnkTargetId: string | null = null;
+    let lnkPendingShowId: string | null = null;
+    let lnkPinnedId: string | null = null;
+    let lnkLastPt: { x: number; y: number } | null = null;
+
     /** Drag previews feed transient overrides (and a frozen frame) to the shared layout engine. */
     const layout = $derived.by(() => {
         const lang = currentExportLang();
@@ -204,6 +215,10 @@
         return (Math.round(n * 10) / 10).toString();
     }
 
+    function f2(n: number): string {
+        return (Math.round(n * 100) / 100).toString();
+    }
+
     function clientToView(clientX: number, clientY: number): { x: number; y: number } {
         if (!svgEl) {
             return { x: 0, y: 0 };
@@ -236,10 +251,170 @@
     }
 
     function nodeUnderPoint(clientX: number, clientY: number): string | null {
-        const under = document.elementFromPoint(clientX, clientY);
+        const under = typeof document.elementFromPoint === "function" ? document.elementFromPoint(clientX, clientY) : null;
         const hit = under && typeof under.closest === "function" ? under.closest("[data-node]") : null;
         return hit ? hit.getAttribute("data-node") : null;
     }
+
+    // ---- v1.6 §13.2 (0.4.0 F2): ＋ handle visibility by JS pointer geometry ----
+
+    function lnkClearShowTimer(): void {
+        if (lnkShowTimer !== null) {
+            clearTimeout(lnkShowTimer);
+            lnkShowTimer = null;
+        }
+        lnkPendingShowId = null;
+    }
+
+    function lnkClearHideTimer(): void {
+        if (lnkHideTimer !== null) {
+            clearTimeout(lnkHideTimer);
+            lnkHideTimer = null;
+        }
+    }
+
+    /**
+     * Pointer candidate under a client point: node box ∪ ＋ hit circle (screen radius HIT_R).
+     * The note label / dashed-note hit area wins over the node underneath (§11.2 notes stay topmost).
+     */
+    function lnkNodeAtClient(clientX: number, clientY: number): string | null {
+        if (!svgEl) {
+            return null;
+        }
+        const top = typeof document.elementFromPoint === "function" ? document.elementFromPoint(clientX, clientY) : null;
+        if (top && typeof top.closest === "function" && top.closest("[data-note], [data-note-link]")) {
+            return null;
+        }
+        const rect = svgEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+            return null;
+        }
+        const view = clientToView(clientX, clientY);
+        const z = zoom > 0 ? zoom : 1;
+        const hitR = (LNK.HIT_R + 0.5) / z;
+        let best: string | null = null;
+        let bestD = Infinity;
+        for (const classifier of model.classifiers) {
+            const b = layout.boxes[classifier.id];
+            const m = layout.metrics[classifier.id];
+            if (!b || !m) {
+                continue;
+            }
+            const d = Math.hypot(view.x - (b.x + b.w), view.y - (b.y + m.headerH / 2));
+            if (d <= hitR && d < bestD) {
+                best = classifier.id;
+                bestD = d;
+            }
+        }
+        if (best !== null) {
+            return best;
+        }
+        for (let i = model.classifiers.length - 1; i >= 0; i -= 1) {
+            const b = layout.boxes[model.classifiers[i].id];
+            if (!b) {
+                continue;
+            }
+            if (view.x >= b.x && view.x <= b.x + b.w && view.y >= b.y && view.y <= b.y + b.h) {
+                return model.classifiers[i].id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Hover-intent state machine (§13.2): 90ms in the judgement set shows only that node's handle; leaving
+     * keeps it for 400ms, a return within the grace cancels the hide without restarting the show timer.
+     */
+    function lnkEvaluate(pt: { x: number; y: number } | null): void {
+        lnkLastPt = pt;
+        if (drag && drag.kind === "link") {
+            return; // the drag source is pinned while linking
+        }
+        if (lnkPinnedId !== null) {
+            return;
+        }
+        const id = pt ? lnkNodeAtClient(pt.x, pt.y) : null;
+        if (id !== null) {
+            lnkTargetId = id;
+            lnkClearHideTimer();
+            if (lnkVisibleId === id) {
+                lnkClearShowTimer();
+                return;
+            }
+            if (lnkVisibleId !== null && lnkVisibleId !== id) {
+                lnkVisibleId = null; // A → B: A hides at once, B follows after the intent delay
+            }
+            if (lnkShowTimer !== null && lnkPendingShowId === id) {
+                return;
+            }
+            lnkClearShowTimer();
+            lnkPendingShowId = id;
+            lnkShowTimer = setTimeout(() => {
+                lnkShowTimer = null;
+                lnkPendingShowId = null;
+                if (lnkTargetId === id && lnkPinnedId === null && !(drag && drag.kind === "link")) {
+                    lnkVisibleId = id;
+                }
+            }, LNK.SHOW_MS);
+            return;
+        }
+        lnkTargetId = null;
+        lnkClearShowTimer();
+        if (lnkVisibleId !== null && lnkHideTimer === null) {
+            lnkHideTimer = setTimeout(() => {
+                lnkHideTimer = null;
+                if (lnkTargetId === null && lnkPinnedId === null && !(drag && drag.kind === "link")) {
+                    lnkVisibleId = null;
+                }
+            }, LNK.HIDE_MS);
+        }
+    }
+
+    /** Pins the source node's handle while a link drag is in flight (.lnk-visible + .lnk-source). */
+    function lnkPin(id: string): void {
+        lnkClearShowTimer();
+        lnkClearHideTimer();
+        lnkPinnedId = id;
+        lnkTargetId = id;
+        lnkVisibleId = id;
+    }
+
+    /** Releases the drag pin and re-evaluates at the release point (null → 400ms grace, then hide). */
+    function lnkRelease(pt: { x: number; y: number } | null): void {
+        lnkPinnedId = null;
+        lnkEvaluate(pt);
+    }
+
+    function onLnkPointerMove(event: PointerEvent): void {
+        if (event.pointerType === "touch") {
+            return; // touch keeps the selected-node fallback (@media (hover: none))
+        }
+        lnkEvaluate({ x: event.clientX, y: event.clientY });
+    }
+
+    function onLnkLeave(): void {
+        lnkEvaluate(null);
+    }
+
+    function onCanvasScroll(): void {
+        if (lnkLastPt) {
+            lnkEvaluate(lnkLastPt);
+        }
+    }
+
+    onMount(() => {
+        document.addEventListener("pointermove", onLnkPointerMove, { passive: true });
+        document.documentElement.addEventListener("pointerleave", onLnkLeave);
+        window.addEventListener("blur", onLnkLeave);
+        const scroller = svgEl?.closest(".uml-canvas-scroll");
+        scroller?.addEventListener("scroll", onCanvasScroll, { passive: true });
+        return () => {
+            document.removeEventListener("pointermove", onLnkPointerMove);
+            document.documentElement.removeEventListener("pointerleave", onLnkLeave);
+            window.removeEventListener("blur", onLnkLeave);
+            scroller?.removeEventListener("scroll", onCanvasScroll);
+        };
+    });
 
     // ---- Drag-to-move-a-node-into/out-of-a-package helpers (spec v1.2 §2.5) ----
 
@@ -710,6 +885,15 @@
         };
     }
 
+    function startLinkDrag(sourceId: string, event: PointerEvent): void {
+        drag = { kind: "link", sourceId, x0: event.clientX, y0: event.clientY, active: false, gx: 0, gy: 0, hoverId: null, hoverOk: false };
+        lnkPin(sourceId);
+        window.addEventListener("pointermove", onDragMove);
+        window.addEventListener("pointerup", onDragUp);
+        window.addEventListener("pointercancel", onDragCancel);
+        event.preventDefault();
+    }
+
     function onPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
@@ -718,9 +902,13 @@
         const closest = (selector: string): Element | null =>
             target && typeof target.closest === "function" ? target.closest(selector) : null;
         if (drag) {
+            const wasLink = drag.kind === "link";
             endDragListeners();
             leaveDragView();
             drag = null;
+            if (wasLink) {
+                lnkRelease(lnkLastPt ? { ...lnkLastPt } : null);
+            }
         }
         // v1.5 §11.4: the notes layer is topmost — [data-note] (drag / select) and [data-note-link]
         // (dashed-line hit area → select only) are handled before handles / nodes / edges / packages.
@@ -749,6 +937,16 @@
         if (noteLinkEl) {
             onSelect({ type: "note", id: noteLinkEl.getAttribute("data-note-link") ?? "" });
             return;
+        }
+        // v1.6 §13.4: the ＋ transparent hit layer sits above the resize handles — checked before the
+        // package / node handles so the hot circle wins over ne / e while the node is selected.
+        const lnkHitEl = closest("[data-lnk-hit]");
+        if (lnkHitEl) {
+            const sourceId = lnkHitEl.getAttribute("data-lnk-hit") ?? "";
+            if (classifierOf(sourceId) && layout.boxes[sourceId]) {
+                startLinkDrag(sourceId, event);
+                return;
+            }
         }
         const handleEl = closest("[data-pkg-handle]");
         if (handleEl && pkgHandles) {
@@ -821,24 +1019,24 @@
         if (nodeEl) {
             const sourceId = nodeEl.getAttribute("data-node") ?? "";
             if (closest(".uml-lnk-dot")) {
-                // Right-edge ＋ handle → relation link drag.
-                drag = { kind: "link", sourceId, x0: event.clientX, y0: event.clientY, active: false, gx: 0, gy: 0, hoverId: null, hoverOk: false };
-            } else {
-                // Node body → free positioning + package ownership drag (spec v1.3 §2.9).
-                const box = layout.boxes[sourceId];
-                drag = {
-                    kind: "node-move",
-                    sourceId,
-                    x0: event.clientX,
-                    y0: event.clientY,
-                    active: false,
-                    startBox: box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null,
-                    startWorld: box ? { x: box.x - layout.shift.x, y: box.y - layout.shift.y } : null,
-                    targetPkgId: classifierOf(sourceId)?.packageId ?? null,
-                    pending: null,
-                    frozen: null
-                };
+                // Right-edge ＋ handle → relation link drag (fallback when the event target is the dot itself).
+                startLinkDrag(sourceId, event);
+                return;
             }
+            // Node body → free positioning + package ownership drag (spec v1.3 §2.9).
+            const box = layout.boxes[sourceId];
+            drag = {
+                kind: "node-move",
+                sourceId,
+                x0: event.clientX,
+                y0: event.clientY,
+                active: false,
+                startBox: box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null,
+                startWorld: box ? { x: box.x - layout.shift.x, y: box.y - layout.shift.y } : null,
+                targetPkgId: classifierOf(sourceId)?.packageId ?? null,
+                pending: null,
+                frozen: null
+            };
             window.addEventListener("pointermove", onDragMove);
             window.addEventListener("pointerup", onDragUp);
             window.addEventListener("pointercancel", onDragCancel);
@@ -987,6 +1185,10 @@
         endDragListeners();
         const state = drag;
         drag = null;
+        if (state.kind === "link") {
+            // v1.6 §13.6: re-evaluate the hover at the release point (node → shows after 90ms, else 400ms grace).
+            lnkRelease({ x: event.clientX, y: event.clientY });
+        }
         if (state.kind === "pkg-move" || state.kind === "pkg-resize") {
             if (!state.active || !state.pending) {
                 return;
@@ -1104,7 +1306,12 @@
     function onDragCancel(): void {
         endDragListeners();
         leaveDragView();
+        const wasLink = drag?.kind === "link";
         drag = null;
+        if (wasLink) {
+            // v1.6 §13.6: after Esc / pointercancel / a zoom interruption, re-evaluate at the last pointer position.
+            lnkRelease(lnkLastPt ? { ...lnkLastPt } : null);
+        }
     }
 
     // v0.2.0 §10.3: a zoom change interrupts an in-flight drag (source node .lnk-source, ghost line
@@ -1116,8 +1323,25 @@
             if (drag) {
                 onDragCancel();
             }
+            if (lnkLastPt) {
+                lnkEvaluate(lnkLastPt);
+            }
         }
         lastZoom = current;
+    });
+
+    // If the node behind the visible handle disappears (deleted / model replaced), drop the state.
+    $effect(() => {
+        const id = lnkVisibleId;
+        if (id !== null && !model.classifiers.some((classifier) => classifier.id === id)) {
+            lnkVisibleId = null;
+            if (lnkTargetId === id) {
+                lnkTargetId = null;
+            }
+            if (lnkPinnedId === id) {
+                lnkPinnedId = null;
+            }
+        }
     });
 
     function onWindowKeyDown(event: KeyboardEvent): void {
@@ -1136,6 +1360,8 @@
     onDestroy(() => {
         leaveDragView();
         endDragListeners();
+        lnkClearShowTimer();
+        lnkClearHideTimer();
     });
 
     // ---- SVG geometry helpers ----
@@ -1369,9 +1595,11 @@
             {@const fill = isIface ? UML_COLORS.ifaceFill : UML_COLORS.classFill}
             <!-- v0.2.0 §10.3: while dragging a link from this node's ＋ handle it stays visible (.lnk-source). -->
             {@const linkSource = drag !== null && drag.kind === "link" && drag.active && drag.sourceId === classifier.id}
+            {@const z = zoom > 0 ? zoom : 1}
             <g
                 class="uml-node"
                 class:is-selected={isSelectedNode(classifier.id)}
+                class:lnk-visible={lnkVisibleId === classifier.id}
                 class:lnk-ok={nodeHighlight(classifier.id) === "lnk-ok"}
                 class:lnk-bad={nodeHighlight(classifier.id) === "lnk-bad"}
                 class:lnk-source={linkSource}
@@ -1462,10 +1690,15 @@
                     fill="transparent"
                     pointer-events="all"
                 />
-                <!-- v0.2.0 §10.3 / §10.10: the ＋ handle sits on the right edge at the title-band center line, leaving the right-edge midpoint free for the e resize handle. -->
+                <!-- v0.2.0 §10.3 / §10.10; v1.6 §13.3: the ＋ handle sits on the right edge at the title-band center line, leaving the right-edge midpoint free for the e resize handle. Visible circle (8.5px), cross (3.8px) and strokes are screen-constant (÷ zoom). -->
                 <g class="uml-lnk-dot" transform={`translate(${box.w},${f1(metrics.headerH / 2)})`} aria-hidden="true">
-                    <circle r="8.5" fill="#ffffff" stroke={UML_COLORS.accent} stroke-width="1.6" />
-                    <path d="M-3.8 0H3.8M0 -3.8V3.8" stroke={UML_COLORS.accent} stroke-width="1.7" stroke-linecap="round" />
+                    <circle r={f2(LNK.VIS_R / z)} fill="#ffffff" stroke={UML_COLORS.accent} stroke-width={f2(1.6 / z)} />
+                    <path
+                        d={`M${f2(-3.8 / z)} 0H${f2(3.8 / z)}M0 ${f2(-3.8 / z)}V${f2(3.8 / z)}`}
+                        stroke={UML_COLORS.accent}
+                        stroke-width={f2(1.7 / z)}
+                        stroke-linecap="round"
+                    />
                 </g>
             </g>
         {/if}
@@ -1528,6 +1761,28 @@
             {/each}
         </g>
     {/if}
+
+    <!-- v1.6 §13.4: ＋ transparent hit circles (screen-constant radius 12px ÷ zoom) — above the resize
+         handles and below the notes layer. Enabled only while the node's handle is shown (.is-on) or on
+         no-hover devices for the selected node (.is-sel → CSS pointer-events all). -->
+    <g class="uml-lnk-hit-layer">
+        {#each model.classifiers as classifier (classifier.id)}
+            {@const box = layout.boxes[classifier.id]}
+            {@const metrics = layout.metrics[classifier.id]}
+            {#if box && metrics}
+                <circle
+                    class="uml-lnk-hit"
+                    class:is-on={lnkVisibleId === classifier.id}
+                    class:is-sel={isSelectedNode(classifier.id)}
+                    data-lnk-hit={classifier.id}
+                    cx={f1(box.x + box.w)}
+                    cy={f1(box.y + metrics.headerH / 2)}
+                    r={f2(LNK.HIT_R / (zoom > 0 ? zoom : 1))}
+                    fill="transparent"
+                />
+            {/if}
+        {/each}
+    </g>
 
     {#if drag && drag.kind === "link" && drag.active}
         {@const center = nodeCenter(drag.sourceId)}

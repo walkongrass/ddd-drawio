@@ -1074,9 +1074,10 @@
     cursor: grabbing;
 }
 
-/* v0.2.0 §10.3: the ＋ link handle hides by default (never intercepts clicks); hovering the
-   class / interface frame shows only that node's handle; drag-linking keeps the source visible
-   (.lnk-source); no-hover devices show it for the selected node only. */
+/* v0.2.0 §10.3, revised v1.6 §13: the ＋ link handle hides by default (never intercepts clicks);
+   visibility is driven by JS pointer geometry — the hovered node carries .lnk-visible (90ms intent,
+   400ms hide grace), drag-linking keeps the source visible (.lnk-source); no-hover devices show it
+   for the selected node only. Hidden handles fade in / out over 120ms. */
 .uml-diagram .uml-node .uml-lnk-dot {
     opacity: 0;
     pointer-events: none;
@@ -1084,13 +1085,7 @@
     transition: opacity 0.12s;
 }
 
-@media (hover: hover) {
-    .uml-diagram .uml-node:hover .uml-lnk-dot {
-        opacity: 1;
-        pointer-events: all;
-    }
-}
-
+.uml-diagram .uml-node.lnk-visible .uml-lnk-dot,
 .uml-diagram .uml-node.lnk-source .uml-lnk-dot {
     opacity: 1;
     pointer-events: all;
@@ -1100,6 +1095,24 @@
     .uml-diagram .uml-node.is-selected .uml-lnk-dot {
         opacity: 1;
         pointer-events: all;
+    }
+}
+
+/* v1.6 §13.3: transparent hit circles (screen-constant 24px diameter) in their own layer above the
+   resize handles and below the notes layer; enabled only while the handle is shown (.is-on). */
+.uml-diagram .uml-lnk-hit {
+    pointer-events: none;
+}
+
+.uml-diagram .uml-lnk-hit.is-on {
+    pointer-events: all;
+    cursor: crosshair;
+}
+
+@media (hover: none) {
+    .uml-diagram .uml-lnk-hit.is-sel {
+        pointer-events: all;
+        cursor: crosshair;
     }
 }
 

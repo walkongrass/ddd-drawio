@@ -515,7 +515,8 @@
      * ＋ link handle always wins over the name zone.
      */
     function classifyCanvasTarget(target: Element | null, closest: (selector: string) => Element | null): CanvasHit {
-        if (closest(".uml-lnk-dot") !== null) {
+        if (closest(".uml-lnk-dot") !== null || closest("[data-lnk-hit]") !== null) {
+            // The ＋ handle (visible dot or its transparent hit circle) always wins over the name zone / blank.
             return { kind: "excluded" };
         }
         const noteHit = closest("[data-note]");
