@@ -145,7 +145,7 @@
         </label>
         <div class="uml-fhint">{t("noteFormHint")}</div>
         <div class="uml-ffoot">
-            <button class="uml-btn sm danger" type="button" data-act="del-note" onclick={onDelete}>{t("deleteNote")}</button>
+            <button class="uml-btn sm danger" type="button" data-act="del-note" aria-keyshortcuts="Delete" onclick={onDelete}>{t("deleteNote")}</button>
         </div>
     </div>
 {/if}

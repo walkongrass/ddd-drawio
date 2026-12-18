@@ -257,7 +257,7 @@
         <div class="uml-ffoot">
             <button class="uml-btn sm" type="button" data-act="dup-node" onclick={onDuplicate}>{t("duplicate")}</button>
             <span class="uml-grow"></span>
-            <button class="uml-btn sm danger" type="button" data-act="del-node" onclick={onDelete}>{isIface ? t("deleteInterface") : t("deleteClass")}</button>
+            <button class="uml-btn sm danger" type="button" data-act="del-node" aria-keyshortcuts="Delete" onclick={onDelete}>{isIface ? t("deleteInterface") : t("deleteClass")}</button>
         </div>
     </div>
 {/if}

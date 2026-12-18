@@ -44,7 +44,7 @@
   "kindInterface": "Interface",
   "kindPackage": "Package",
   "canvasAria": "Class diagram preview",
-  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row",
+  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item",
   "canvasCaption": "Live preview · Class diagram (same layout as the exported .drawio · {w}×{h})",
   "canvasCaptionEmpty": "Live preview · Class diagram (same layout as the exported .drawio)",
   "zoomToolbarAria": "Canvas zoom, layout and fullscreen",

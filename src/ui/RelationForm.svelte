@@ -285,7 +285,7 @@
         <div class="uml-fstat" data-testid="rel-desc">{descFor(relation)}</div>
         <NoteSection {store} targetKind="relation" targetId={relation.id} {onSelectNote} {onAddNote} {onToast} />
         <div class="uml-ffoot">
-            <button class="uml-btn sm danger" type="button" data-act="del-edge" onclick={onDelete}>{t("deleteRelation")}</button>
+            <button class="uml-btn sm danger" type="button" data-act="del-edge" aria-keyshortcuts="Delete" onclick={onDelete}>{t("deleteRelation")}</button>
         </div>
     </div>
 {/if}

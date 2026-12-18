@@ -119,7 +119,7 @@
         <NoteSection {store} targetKind="package" targetId={pkg.id} {onSelectNote} {onAddNote} {onToast} />
 
         <div class="uml-ffoot">
-            <button class="uml-btn sm danger" type="button" data-act="del-pkg" onclick={onDelete}>{t("deletePackage")}</button>
+            <button class="uml-btn sm danger" type="button" data-act="del-pkg" aria-keyshortcuts="Delete" onclick={onDelete}>{t("deletePackage")}</button>
         </div>
     </div>
 {/if}

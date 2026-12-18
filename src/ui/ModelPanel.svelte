@@ -1252,6 +1252,56 @@
         closeCreateMenu();
     }
 
+    /**
+     * v1.8 §15.2: true when `el` is an input control (INPUT / TEXTAREA / SELECT / contentEditable).
+     * The Delete / Backspace shortcut checks BOTH `event.target` and `document.activeElement`.
+     */
+    function isEditableTarget(el: EventTarget | null): boolean {
+        const node = el as (HTMLElement & { closest?: (selector: string) => Element | null }) | null;
+        if (!node || typeof node.tagName !== "string") {
+            return false;
+        }
+        const tag = node.tagName.toUpperCase();
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+            return true;
+        }
+        if (node.isContentEditable === true) {
+            return true;
+        }
+        // Engines without isContentEditable (jsdom) fall back to the contenteditable attribute.
+        return typeof node.closest === "function" && node.closest('[contenteditable]:not([contenteditable="false"])') !== null;
+    }
+
+    /**
+     * v1.8 §15.3: keyboard delete uses the SAME entry points as the right-panel delete buttons —
+     * classifier / package / relation open the existing confirm dialog (requestDelete*), note is
+     * deleted immediately and the selection returns to its target (requestDeleteNote). Returns
+     * false when there is no selection or the selected object no longer exists.
+     */
+    function requestDeleteSelected(): boolean {
+        const sel = selection;
+        if (!sel) {
+            return false;
+        }
+        if (sel.type === "classifier" && selectedClassifier) {
+            requestDeleteClassifier();
+            return true;
+        }
+        if (sel.type === "package" && selectedPackage) {
+            requestDeletePackage();
+            return true;
+        }
+        if (sel.type === "relation" && selectedRelation) {
+            requestDeleteRelation();
+            return true;
+        }
+        if (sel.type === "note" && selectedNote) {
+            requestDeleteNote();
+            return true;
+        }
+        return false;
+    }
+
     function onWindowKeydown(event: KeyboardEvent): void {
         // Do NOT bail on `event.defaultPrevented`: the SiYuan host's own window keydown listener is
         // registered before ours and calls preventDefault() on every trusted Escape (#67). Drag-cancel
@@ -1289,6 +1339,32 @@
                     event.preventDefault();
                     void openInlineNote(sel.id);
                 }
+            }
+            return;
+        }
+        // v1.8 §15.1–15.3 (0.5.0): Delete / Backspace deletes the selected object through the same
+        // path as the right-panel delete buttons. Only unmodified presses (Shift / Ctrl / ⌘ / Alt
+        // never trigger or preventDefault), ignoring key repeat and IME composition; ignored while
+        // inline editing (early return above), in input controls, with a dialog / menu open or
+        // during a drag. preventDefault only when the key was actually handled.
+        if (event.key === "Delete" || event.key === "Backspace") {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+                return;
+            }
+            if (event.repeat) {
+                return;
+            }
+            if (event.isComposing || event.keyCode === 229) {
+                return;
+            }
+            if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+                return;
+            }
+            if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging) {
+                return;
+            }
+            if (requestDeleteSelected()) {
+                event.preventDefault();
             }
             return;
         }
