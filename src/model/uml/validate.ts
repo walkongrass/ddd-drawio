@@ -1,6 +1,7 @@
 import {
     LIMITS,
     MAX_NOTES,
+    MAX_ROUTE_POINTS,
     RELATION_ENDPOINTS,
     RELATION_KINDS,
     isNoteTargetKind,
@@ -135,9 +136,9 @@ export function duplicateRelationMessage(model: Model, kind: RelationKind, fromI
 }
 
 /**
- * Validates a model against product spec v1.0 §1 / §6.1 / v1.5 §11.1. Errors block export.
+ * Validates a model against product spec v1.0 §1 / §6.1 / v1.5 §11.1 / v1.7 §14.4. Errors block export.
  * Pure and deterministic: errors come back in a fixed order — model name,
- * packages, classifiers, empty model, relations, notes.
+ * packages, classifiers, empty model, relations, notes, route overrides.
  */
 export function validateModel(model: Model): ValidationIssue[] {
     const errors: ValidationIssue[] = [];
@@ -289,6 +290,39 @@ export function validateModel(model: Model): ValidationIssue[] {
     });
     if (notes.length > MAX_NOTES) {
         error("note.count.tooMany", "notes", `备注数量不能超过 ${MAX_NOTES} 条`, "note");
+    }
+
+    // ---- Route overrides (spec v1.7 §14.4; guards hand-edited JSON — normal UI / normalize paths never trigger) ----
+    const rawRoutes: unknown = model.layout?.relations;
+    if (rawRoutes !== null && typeof rawRoutes === "object" && !Array.isArray(rawRoutes)) {
+        for (const [relationId, points] of Object.entries(rawRoutes as Record<string, unknown>)) {
+            const basePath = `layout.relations.${relationId}`;
+            if (!relationById.has(relationId)) {
+                error("route.relation.invalid", basePath, "关系不存在", "relation", relationId);
+                continue;
+            }
+            if (!Array.isArray(points)) {
+                error("route.point.invalid", basePath, "折点坐标无效", "relation", relationId);
+                continue;
+            }
+            points.forEach((point, index) => {
+                const candidate = point as { x?: unknown; y?: unknown } | null;
+                const valid =
+                    candidate !== null &&
+                    typeof candidate === "object" &&
+                    !Array.isArray(candidate) &&
+                    typeof candidate.x === "number" &&
+                    Number.isFinite(candidate.x) &&
+                    typeof candidate.y === "number" &&
+                    Number.isFinite(candidate.y);
+                if (!valid) {
+                    error("route.point.invalid", `${basePath}[${index}]`, "折点坐标无效", "relation", relationId);
+                }
+            });
+            if (points.length > MAX_ROUTE_POINTS) {
+                error("route.tooMany", basePath, `折点不能超过 ${MAX_ROUTE_POINTS} 个`, "relation", relationId);
+            }
+        }
     }
 
     return errors;

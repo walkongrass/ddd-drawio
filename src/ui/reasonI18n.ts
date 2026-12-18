@@ -29,7 +29,9 @@ const FIXED: Record<string, string> = {
     "工程名称不能为空": "Project name cannot be empty",
     "备注内容不能为空": "Note cannot be empty",
     "备注挂靠的对象不存在": "The note's target no longer exists",
-    "备注数量不能超过 100 条": "At most 100 notes are allowed"
+    "备注数量不能超过 100 条": "At most 100 notes are allowed",
+    "折点坐标无效": "Invalid route point coordinates",
+    "折点不能超过 32 个": "At most 32 route points are allowed"
 };
 
 export const RELATION_SHORT_EN: Record<RelationKind, string> = {

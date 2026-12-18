@@ -2,6 +2,7 @@ import { singleLineText } from "./parseMember";
 import {
     DEFAULT_RELATION_KIND,
     LIMITS,
+    MAX_ROUTE_POINTS,
     isNoteTargetKind,
     isRelationKind,
     type Classifier,
@@ -14,7 +15,8 @@ import {
     type Note,
     type NoteLayoutOverride,
     type PackageLayoutOverride,
-    type PackageNode
+    type PackageNode,
+    type RoutePoint
 } from "./types";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -263,7 +265,8 @@ function normalizeLayout(
     raw: unknown,
     packageIds: Set<string>,
     classifierIds: Set<string>,
-    noteIds: Set<string>
+    noteIds: Set<string>,
+    relationIds: Set<string>
 ): ModelLayout | undefined {
     if (!isObject(raw)) {
         return undefined;
@@ -345,6 +348,38 @@ function normalizeLayout(
             };
         }
     }
+    // v1.7 §14.4: manual relation routes — relation id → [{ x, y }, ...] in world coordinates.
+    // Unknown relation keys / non-array values are dropped as a whole; a bad point is skipped while the
+    // rest of the route is kept; only the first MAX_ROUTE_POINTS valid points are kept; empty → no key.
+    const relations: Record<string, RoutePoint[]> = {};
+    if (isObject(raw.relations)) {
+        for (const [id, value] of Object.entries(raw.relations)) {
+            if (!relationIds.has(id) || !Array.isArray(value)) {
+                continue;
+            }
+            const points: RoutePoint[] = [];
+            for (const item of value) {
+                if (points.length >= MAX_ROUTE_POINTS) {
+                    break;
+                }
+                if (!isObject(item)) {
+                    continue;
+                }
+                const x = item.x;
+                const y = item.y;
+                if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+                    continue;
+                }
+                points.push({
+                    x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+                    y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+                });
+            }
+            if (points.length > 0) {
+                relations[id] = points;
+            }
+        }
+    }
     const layout: ModelLayout = {};
     if (Object.keys(packages).length > 0) {
         layout.packages = packages;
@@ -355,7 +390,13 @@ function normalizeLayout(
     if (Object.keys(notes).length > 0) {
         layout.notes = notes;
     }
-    return layout.packages !== undefined || layout.classifiers !== undefined || layout.notes !== undefined
+    if (Object.keys(relations).length > 0) {
+        layout.relations = relations;
+    }
+    return layout.packages !== undefined ||
+        layout.classifiers !== undefined ||
+        layout.notes !== undefined ||
+        layout.relations !== undefined
         ? layout
         : undefined;
 }
@@ -380,7 +421,7 @@ export function normalizeModel(raw: unknown): Model {
     const relationIds = new Set(relations.map((relation) => relation.id));
     const notes = normalizeNotes(source.notes, packageIds, classifierIds, relationIds);
     const noteIds = new Set(notes.map((note) => note.id));
-    const layout = normalizeLayout(source.layout, packageIds, classifierIds, noteIds);
+    const layout = normalizeLayout(source.layout, packageIds, classifierIds, noteIds, relationIds);
     const result: Model = {
         name: asString(source.name),
         packages,

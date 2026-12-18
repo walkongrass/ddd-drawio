@@ -52,12 +52,23 @@ export interface NoteLayoutOverride {
     y: number;
 }
 
+/** Manual route bend point for one relation (spec v1.7 §14.4, v0.4.0). World coordinates (before page normalization), rounded integers clamped to ±100000. */
+export interface RoutePoint {
+    x: number;
+    y: number;
+}
+
+/** Maximum manual route points per relation (spec v1.7 §14.4). */
+export const MAX_ROUTE_POINTS = 32;
+
 /** Optional layout overrides persisted in schema v4. Present only when at least one override exists. */
 export interface ModelLayout {
     packages?: Record<string, PackageLayoutOverride>;
     classifiers?: Record<string, ClassifierLayoutOverride>;
     /** Manual note label positions (world coordinates, before page normalization); present only when non-empty (spec v1.5 §11.1). */
     notes?: Record<string, NoteLayoutOverride>;
+    /** v1.7 §14.4: manual relation route bend points (world coordinates); present only when non-empty. Empty / absent = automatic routing. */
+    relations?: Record<string, RoutePoint[]>;
 }
 
 export interface Model {

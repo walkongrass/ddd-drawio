@@ -13,6 +13,7 @@ import {
     DEFAULT_RELATION_KIND,
     LIMITS,
     MAX_NOTES,
+    MAX_ROUTE_POINTS,
     type Classifier,
     type ClassifierKind,
     type ClassifierLayoutOverride,
@@ -24,7 +25,8 @@ import {
     type NoteTargetKind,
     type PackageLayoutOverride,
     type PackageNode,
-    type RelationKind
+    type RelationKind,
+    type RoutePoint
 } from "./types";
 import {
     allowedRelationKinds,
@@ -261,7 +263,10 @@ function cleanupLayout(model: Model): void {
     if (layout.notes && Object.keys(layout.notes).length === 0) {
         delete layout.notes;
     }
-    if (!layout.packages && !layout.classifiers && !layout.notes) {
+    if (layout.relations && Object.keys(layout.relations).length === 0) {
+        delete layout.relations;
+    }
+    if (!layout.packages && !layout.classifiers && !layout.notes && !layout.relations) {
         delete model.layout;
     }
 }
@@ -344,13 +349,63 @@ export function clearClassifierOverride(model: Model, id: string): boolean {
     return true;
 }
 
-/** 「重置布局」: clears every manual package position / size, class / interface position and note position override and returns to pure auto layout. */
+/** 「重置布局」: clears every manual package position / size, class / interface position, note position and relation route override and returns to pure auto layout. */
 export function clearLayoutOverrides(model: Model): boolean {
     if (!model.layout) {
         return false;
     }
     delete model.layout;
     return true;
+}
+
+// ---- Manual relation routes (spec v1.7 §14.4, v0.4.0) ----
+
+/**
+ * Sets (replaces) the manual route bend points of one relation. Each point is rounded and clamped to
+ * ±100000; only the first MAX_ROUTE_POINTS valid points are stored. Returns false without touching the
+ * model when the relation does not exist or no valid point remains (an existing route is NOT cleared —
+ * call clearRelationRouteOverride for that).
+ */
+export function setRelationRouteOverride(model: Model, id: string, points: RoutePoint[]): boolean {
+    if (!findRelation(model, id) || !Array.isArray(points)) {
+        return false;
+    }
+    const entry: RoutePoint[] = [];
+    for (const point of points) {
+        if (entry.length >= MAX_ROUTE_POINTS) {
+            break;
+        }
+        const x = point !== null && typeof point === "object" ? point.x : undefined;
+        const y = point !== null && typeof point === "object" ? point.y : undefined;
+        if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+            continue;
+        }
+        entry.push({
+            x: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(x))),
+            y: Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(y)))
+        });
+    }
+    if (entry.length === 0) {
+        return false;
+    }
+    model.layout = { ...(model.layout ?? {}), relations: { ...(model.layout?.relations ?? {}), [id]: entry } };
+    return true;
+}
+
+/** Clears one relation's manual route override; the last override removes the whole `layout` key. */
+export function clearRelationRouteOverride(model: Model, id: string): boolean {
+    const relations = model.layout?.relations;
+    if (!relations || !(id in relations)) {
+        return false;
+    }
+    delete relations[id];
+    cleanupLayout(model);
+    return true;
+}
+
+/** Whether `id` currently has a non-empty manual route override. */
+export function hasRelationRoute(model: Model, id: string): boolean {
+    return (model.layout?.relations?.[id]?.length ?? 0) > 0;
 }
 
 // ---- Notes (spec v1.5 §11.1 / §11.4) ----
@@ -611,6 +666,12 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
             delete layoutClassifiers[removedId];
         }
     }
+    const layoutRelations = model.layout?.relations;
+    if (layoutRelations) {
+        for (const removedRelationId of removedRelationIds) {
+            delete layoutRelations[removedRelationId];
+        }
+    }
     if (model.layout) {
         cleanupLayout(model);
     }
@@ -745,6 +806,13 @@ export function deleteClassifier(model: Model, id: string): number | null {
     });
     model.classifiers.splice(index, 1);
     clearClassifierOverride(model, id);
+    const layoutRelations = model.layout?.relations;
+    if (layoutRelations) {
+        for (const removedRelationId of removedRelationIds) {
+            delete layoutRelations[removedRelationId];
+        }
+        cleanupLayout(model);
+    }
     removeNotesWhere(
         model,
         (note) =>
@@ -871,6 +939,11 @@ export function updateRelation(model: Model, id: string, patch: RelationUpdatePa
             delete relation.associationClassId;
         }
     }
+    // v1.7 §14.9: a manual route belongs to the old endpoints — changing fromId / toId clears it
+    // (kind / label / multiplicity / association class changes keep it). Rejected updates return above.
+    if (endpointsChanged) {
+        clearRelationRouteOverride(model, id);
+    }
     return autoSwitched ? { ok: true, relation, autoSwitched } : { ok: true, relation };
 }
 
@@ -915,6 +988,8 @@ export function deleteRelation(model: Model, id: string): boolean {
     }
     // v0.2.0 §10.8: the association class node (if any) stays and returns to the normal auto layout.
     model.relations.splice(index, 1);
+    // v1.7 §14.9: the manual route (if any) is removed with the relation.
+    clearRelationRouteOverride(model, id);
     // v1.5 §11.4: notes attached to this relation are deleted with it.
     removeNotesWhere(model, (note) => note.targetKind === "relation" && note.targetId === id);
     return true;
