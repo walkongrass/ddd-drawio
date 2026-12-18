@@ -316,3 +316,56 @@ export function notesModel(): Model {
         layout: { notes: { "nt-manual": { x: -60, y: -30 } } }
     };
 }
+
+/**
+ * Tenth golden fixture (v1.7 §14.5 / §14.8): manual relation routes.
+ * ① r-ac: association A→C dragged into a 2-waypoint manual route, carrying label,
+ *    multiplicities and an anchored association class (which follows the manual polyline);
+ * ② r-bc: dependency B→C with negative-coordinate waypoints → whole-page normalization
+ *    shift; its relation note follows the manual polyline.
+ */
+export function manualRouteModel(): Model {
+    return {
+        name: "手动走线",
+        packages: [],
+        classifiers: [
+            classifier("n-a", "class", null, "A", ["- a: int"]),
+            classifier("n-b", "class", null, "B", ["- b: int"]),
+            classifier("n-c", "class", null, "C", ["- c: int"]),
+            classifier("n-link", "class", null, "关联类 Link", ["- note: String"])
+        ],
+        relations: [
+            {
+                id: "r-ac",
+                kind: "ASSOCIATION",
+                fromId: "n-a",
+                toId: "n-c",
+                label: "直接",
+                fromMultiplicity: "1",
+                toMultiplicity: "0..*",
+                associationClassId: "n-link"
+            },
+            {
+                id: "r-bc",
+                kind: "DEPENDENCY",
+                fromId: "n-b",
+                toId: "n-c",
+                label: "依赖",
+                fromMultiplicity: "1",
+                toMultiplicity: "1"
+            }
+        ],
+        notes: [{ id: "nt-route", text: "手动走线旁注", targetKind: "relation", targetId: "r-bc" }],
+        layout: {
+            classifiers: {
+                "n-a": { x: 100, y: 100 },
+                "n-b": { x: 420, y: 100 },
+                "n-c": { x: 100, y: 360 }
+            },
+            relations: {
+                "r-ac": [{ x: 360, y: 120 }, { x: 360, y: 360 }],
+                "r-bc": [{ x: -40, y: 260 }, { x: 60, y: 260 }]
+            }
+        }
+    };
+}

@@ -21,7 +21,7 @@
 
 import { memberFontStyleCode } from "@/model/uml/parseMember";
 import type { Classifier, ClassRelation, Model, RelationKind } from "@/model/uml/types";
-import { CLASS_GEOM, UML_COLORS, computeClassLayout, type ClassLayout, type Point } from "./classLayout";
+import { CLASS_GEOM, UML_COLORS, computeClassLayout, type Box, type ClassLayout, type EdgeGeometry, type Point } from "./classLayout";
 import { umlLabels, type ExportLang } from "./umlLabels";
 import { escapeAttr, escapeHtml, num } from "./xml";
 
@@ -148,12 +148,39 @@ function relativeTo(abs: { x: number; y: number }, parentAbs: { x: number; y: nu
     return parentAbs ? { x: abs.x - parentAbs.x, y: abs.y - parentAbs.y } : { x: abs.x, y: abs.y };
 }
 
-/** Builds the relation edge style string (plan A: straight → edgeStyle=none; polyline → orthogonal + ports). */
+/**
+ * v1.7 §14.8: fixed exit / entry ports for a manual-route edge. The fractions are the preview's
+ * S / E points converted to 0..1 box fractions (clamped, at most 4 decimals, -0 written as 0).
+ */
+export function manualRoutePortStyle(geo: Pick<EdgeGeometry, "start" | "end">, fromBox: Box, toBox: Box): string {
+    const frac = (value: number): string => {
+        const clamped = Math.max(0, Math.min(1, value));
+        const rounded = Math.round(clamped * 10000) / 10000;
+        return String(Object.is(rounded, -0) ? 0 : rounded);
+    };
+    const exitX = frac((geo.start.x - fromBox.x) / fromBox.w);
+    const exitY = frac((geo.start.y - fromBox.y) / fromBox.h);
+    const entryX = frac((geo.end.x - toBox.x) / toBox.w);
+    const entryY = frac((geo.end.y - toBox.y) / toBox.h);
+    return `exitX=${exitX};exitY=${exitY};exitDx=0;exitDy=0;entryX=${entryX};entryY=${entryY};entryDx=0;entryDy=0;`;
+}
+
+/**
+ * Builds the relation edge style string: straight → edgeStyle=none; automatic polyline →
+ * orthogonal + fixed ports; v1.7 manual route (lane null) → edgeStyle=none + base + the S / E
+ * port fractions + kind style (reuses EDGE_KIND_STYLE).
+ */
 export function relationEdgeStyle(relation: ClassRelation, layout: ClassLayout): string {
     const geo = layout.edges[relation.id];
     const kindStyle = EDGE_KIND_STYLE[relation.kind] ?? EDGE_KIND_STYLE.ASSOCIATION;
     if (!geo || geo.route === "straight") {
         return EDGE_STRAIGHT_PREFIX + EDGE_BASE_STYLE + kindStyle;
+    }
+    if (geo.lane === null) {
+        const fromBox = layout.boxes[relation.fromId];
+        const toBox = layout.boxes[relation.toId];
+        const ports = fromBox && toBox ? manualRoutePortStyle(geo, fromBox, toBox) : "";
+        return EDGE_STRAIGHT_PREFIX + EDGE_BASE_STYLE + ports + kindStyle;
     }
     const port = geo.lane === "between" ? EDGE_PORT_BETWEEN : EDGE_PORT_RIGHT;
     return EDGE_ORTHO_PREFIX + EDGE_BASE_STYLE + port + kindStyle;

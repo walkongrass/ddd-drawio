@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-16T08:30:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="class-diagram" name="类图">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="668" pageHeight="450" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="node-n-a" value="A" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="168" y="100" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-a-a-m-a-a1" value="- a: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-a">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-a-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-a">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-b" value="B" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="488" y="100" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-b-a-m-b-a1" value="- b: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-b">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-b-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-b">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-c" value="C" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="168" y="360" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-c-a-m-c-a1" value="- c: int" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-c">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-c-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-c">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link" value="关联类 Link" style="swimlane;whiteSpace=wrap;html=1;startSize=30;horizontal=1;rounded=0;fillColor=#dae8fc;swimlaneFillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;align=center;verticalAlign=middle;fontStyle=1;fontSize=13.5;fontColor=#1f2328;container=1;collapsible=0;recursiveResize=0;" vertex="1" parent="1">
+          <mxGeometry x="352" y="277" width="152" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link-a-m-link-a1" value="- note: String" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;overflow=hidden;whiteSpace=nowrap;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=11.5;fontColor=#1f2328;fontStyle=0;" vertex="1" parent="node-n-link">
+          <mxGeometry x="0" y="30" width="152" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="node-n-link-div" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#6c8ebf;strokeColor=none;" vertex="1" parent="node-n-link">
+          <mxGeometry x="0" y="48" width="152" height="1.1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-r-ac" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=1;exitY=0.4267;exitDx=0;exitDy=0;entryX=1;entryY=0.2935;entryDx=0;entryDy=0;startArrow=none;endArrow=none;" edge="1" parent="1" source="node-n-a" target="node-n-c">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="428" y="120" />
+              <mxPoint x="428" y="360" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-label-r-ac" value="直接" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="437" y="231" width="33" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mf-r-ac" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="325.2" y="130.2" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-ac" value="0..*" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="327.2" y="381" width="34" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-assoc-r-ac" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#475569;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="428" y="240.7" as="sourcePoint" />
+            <mxPoint x="428" y="277" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-r-bc" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;labelBackgroundColor=#ffffff;fontSize=11.5;fontStyle=1;fontColor=#334155;exitX=0;exitY=0.795;exitDx=0;exitDy=0;entryX=0.3194;entryY=0;entryDx=0;entryDy=0;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node-n-b" target="node-n-c">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="28" y="260" />
+              <mxPoint x="128" y="260" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="rel-label-r-bc" value="依赖" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11.5;fontStyle=1;fontColor=#334155;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="243.8" y="205.4" width="33" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mf-r-bc" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="463.5" y="131.2" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="rel-mt-r-bc" value="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontColor=#475569;connectable=0;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="212.9" y="327.8" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="note-nt-route" value="手动走线旁注" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="88" y="171" width="91" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="note-link-nt-route" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;strokeColor=#9c85d6;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="144.8" y="199" as="sourcePoint" />
+            <mxPoint x="144.8" y="231.9" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

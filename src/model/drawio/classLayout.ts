@@ -7,7 +7,7 @@
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
 import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
-import type { Classifier, ClassRelation, Model, Note, PackageLayoutOverride, PackageNode, RelationKind } from "@/model/uml/types";
+import type { Classifier, ClassRelation, Model, Note, PackageLayoutOverride, PackageNode, RelationKind, RoutePoint } from "@/model/uml/types";
 import { estTextWidth, wrapLines } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
 
@@ -129,6 +129,8 @@ export interface ClassLayoutOptions {
     noteOverrides?: Record<string, { x: number; y: number }>;
     /** v1.5 §11.4: drag-start world boxes of every note — other notes stay put while one note is dragged. */
     frozenNotes?: Record<string, Box>;
+    /** v1.7 §14.7: transient manual route waypoints (world coordinates) that win over model.layout.relations[id]; an empty array means automatic routing. */
+    routeOverrides?: Record<string, RoutePoint[]>;
 }
 
 /** Transient drag-preview override for one class / interface: effective package ownership + coordinates (+ optional v0.2.0 §10.10 size). */
@@ -1243,13 +1245,18 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     }
 
     // Edge geometry: straight unless blocked; blocked edges route orthogonally.
+    // v1.7 §14.5: a relation with manual waypoints (committed or transient) uses the manual
+    // branch instead — it does not probe obstacles and does not consume an automatic lane slot.
+    const committedRoutes = model.layout?.relations ?? {};
+    const transientRoutes = options.routeOverrides ?? {};
+    const routeFor = (relationId: string): RoutePoint[] | undefined => transientRoutes[relationId] ?? committedRoutes[relationId];
     const edges: Record<string, EdgeGeometry> = {};
     let laneIdx = 0;
     const computeEdge = (relation: ClassRelation): boolean => {
         const allRects: (Box & { id: string })[] = model.classifiers
             .filter((classifier) => boxes[classifier.id] !== undefined)
             .map((classifier) => ({ id: classifier.id, ...boxes[classifier.id] }));
-        const geometry = computeEdgeGeometry(relation, boxes, allRects, () => laneIdx++);
+        const geometry = computeEdgeGeometry(relation, boxes, allRects, () => laneIdx++, routeFor(relation.id));
         if (geometry) {
             edges[relation.id] = geometry;
             return true;
@@ -1649,6 +1656,24 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         maxX = Math.max(maxX, link.sx, link.ex);
         maxY = Math.max(maxY, link.sy, link.ey);
     }
+    // v1.7 §14.5: manual waypoints (world coordinates) participate in the page size so the page
+    // encloses the manual route and exported waypoints stay inside it. Automatic lane points are
+    // NOT included (keeps the existing golden page sizes). S / E lie on the box boundary already.
+    for (const relation of model.relations) {
+        if (edges[relation.id] === undefined) {
+            continue;
+        }
+        const route = routeFor(relation.id);
+        if (!route || route.length === 0) {
+            continue;
+        }
+        for (const point of route) {
+            minX = Math.min(minX, point.x);
+            minY = Math.min(minY, point.y);
+            maxX = Math.max(maxX, point.x);
+            maxY = Math.max(maxY, point.y);
+        }
+    }
 
     // World → page normalization (spec v1.2 §5.1): shift right / down only when content crosses the
     // 28px top-left margin; a frozen drag frame keeps the drag-start shift and never shrinks the page.
@@ -1739,18 +1764,60 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     };
 }
 
+/** Unit vector from `from` to `to`, or null for a zero / non-finite vector (manual-route direction fallback). */
+function unitToward(from: Point, to: Point): Point | null {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len) || len <= 0) {
+        return null;
+    }
+    return { x: noNegZero(dx / len), y: noNegZero(dy / len) };
+}
+
 function computeEdgeGeometry(
     relation: ClassRelation,
     boxes: Record<string, Box>,
     allRects: (Box & { id: string })[],
-    nextLane: () => number
+    nextLane: () => number,
+    manual?: RoutePoint[]
 ): EdgeGeometry | null {
     const a = boxes[relation.fromId];
     const b = boxes[relation.toId];
     if (!a || !b) {
         return null;
     }
-    const ca: Point = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+    const caCenter: Point = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+    const cbCenter: Point = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    if (manual && manual.length > 0) {
+        // v1.7 §14.5 manual route: [S, ...waypoints, E]; S / E are where the ray from the box
+        // centre toward the first / last waypoint meets the box boundary. No obstacle probing,
+        // no automatic lane allocation; waypoints are kept verbatim (order = visit order).
+        const first = manual[0];
+        const last = manual[manual.length - 1];
+        const dirStart = unitToward(caCenter, first) ?? unitToward(caCenter, cbCenter) ?? { x: 1, y: 0 };
+        const dirEnd = unitToward(cbCenter, last) ?? unitToward(cbCenter, caCenter) ?? { x: -1, y: 0 };
+        const manualStart = rectEdge(caCenter, a.w, a.h, dirStart.x, dirStart.y);
+        const manualEnd = rectEdge(cbCenter, b.w, b.h, dirEnd.x, dirEnd.y);
+        const points: Point[] = [manualStart, ...manual.map((point) => ({ x: point.x, y: point.y })), manualEnd];
+        const n = points.length;
+        const startU = unitVec(points[0], points[1]);
+        const endU = unitVec(points[n - 2], points[n - 1]);
+        const normal = { x: noNegZero(-endU.y), y: noNegZero(endU.x) };
+        return {
+            route: "polyline",
+            points,
+            waypoints: points.slice(1, n - 1),
+            lane: null,
+            laneIndex: 0,
+            start: manualStart,
+            end: manualEnd,
+            startU,
+            endU,
+            normal
+        };
+    }
+    const ca: Point = caCenter;
     const cb: Point = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const dx = cb.x - ca.x;
     const dy = cb.y - ca.y;
