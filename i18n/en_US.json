@@ -44,7 +44,7 @@
   "kindInterface": "Interface",
   "kindPackage": "Package",
   "canvasAria": "Class diagram preview",
-  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane",
+  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane",
   "canvasCaption": "Live preview · Class diagram (same layout as the exported .drawio · {w}×{h})",
   "canvasCaptionEmpty": "Live preview · Class diagram (same layout as the exported .drawio)",
   "zoomToolbarAria": "Canvas zoom, layout, panes and fullscreen",
@@ -395,5 +395,10 @@
   "toastRoutePointDeleted": "Route point removed (saved and exported)",
   "noteFormHint": "Saved as you type; clearing the field is not saved and leaving it empty restores the last valid text.",
   "exportNounNote": "note|notes",
-  "exportCountsNotes": "· {n} {notesNoun}"
+  "exportCountsNotes": "· {n} {notesNoun}",
+  "edgeKindPickerTitle": "Switch relation type",
+  "edgeKindPickerAria": "Switch relation type: {from} → {to}",
+  "edgeKindDuplicateNote": "Same type exists",
+  "edgeKindDuplicateTitle": "A “{kind}” relation already exists and cannot be duplicated",
+  "toastEdgeKindSwitched": "Relation type switched to 「{kind}」"
 }

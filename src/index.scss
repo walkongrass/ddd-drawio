@@ -1948,6 +1948,127 @@
     border: 1px solid var(--uml-pkg-line);
 }
 
+/* Relation-kind picker: double-click a relation line (v1.9 §18, 0.6.0) */
+.uml-kind-menu {
+    position: fixed;
+    z-index: 40;
+    box-sizing: border-box;
+    width: 248px;
+    max-width: calc(100vw - 12px);
+    max-height: calc(100vh - 12px);
+    overflow-y: auto;
+    padding: 6px;
+    background: var(--uml-panel);
+    color: var(--uml-ink);
+    border: 1px solid var(--uml-line);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+    outline: none;
+}
+
+.uml-kind-head {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 8px 6px;
+    min-width: 0;
+}
+
+.uml-kind-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--uml-ink-2);
+}
+
+.uml-kind-target {
+    font-size: 11px;
+    color: var(--uml-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.uml-kind-item {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--uml-ink);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+}
+
+.uml-kind-item:hover,
+.uml-kind-item:focus-visible {
+    background: var(--uml-accent-soft);
+}
+
+.uml-kind-item:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--uml-accent-line);
+}
+
+.uml-kind-item.is-current {
+    background: var(--uml-accent-soft);
+    color: var(--uml-accent);
+    font-weight: 700;
+}
+
+.uml-kind-item.is-disabled {
+    color: var(--uml-ink-2);
+    cursor: default;
+}
+
+.uml-kind-item.is-disabled:hover,
+.uml-kind-item.is-disabled:focus-visible {
+    background: transparent;
+    box-shadow: none;
+}
+
+.uml-kind-glyph {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    width: 48px;
+    height: 16px;
+}
+
+.uml-kind-glyph svg {
+    display: block;
+}
+
+.uml-kind-item.is-disabled .uml-kind-glyph {
+    opacity: 0.55;
+}
+
+.uml-kind-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.uml-kind-note {
+    flex: none;
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--uml-ink-2);
+}
+
+.uml-kind-chk {
+    flex: none;
+    margin-left: auto;
+    color: var(--uml-accent);
+    font-weight: 700;
+}
+
 /* ---------- Modals ---------- */
 
 .uml-mask {

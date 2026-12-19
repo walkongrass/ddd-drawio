@@ -33,6 +33,7 @@
         setPackageLayoutOverride,
         setRelationRouteOverride,
         updateNote,
+        updateRelation,
         type RelationResult,
         type Selection
     } from "@/model/uml/operations";
@@ -47,9 +48,16 @@
         type Note,
         type NoteTargetKind,
         type PackageLayoutOverride,
+        type RelationKind,
         type RoutePoint
     } from "@/model/uml/types";
-    import type { ValidationIssue } from "@/model/uml/validate";
+    import {
+        allowedRelationKinds,
+        duplicateRelationMessage,
+        findDuplicateRelation,
+        relationEndpointError,
+        type ValidationIssue
+    } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
     import type { ModelStore } from "@/stores/modelStore";
     import ClassifierForm from "@/ui/ClassifierForm.svelte";
@@ -143,6 +151,43 @@
     let lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
     /** v1.7 §14.3: double-click on a route point handle (key = `${relationId}:${index}`) → delete that waypoint. */
     let lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+    /** v1.9 §18 (0.6.0): double-click on a relation line ([data-edge]) → relation-kind picker. */
+    let lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
+
+    // ---- v1.9 §18 (0.6.0): double-click a relation line → switch relation kind picker ----
+    interface KindMenuOption {
+        kind: RelationKind;
+        current: boolean;
+        /** Another relation with the same kind and direction already exists → greyed out, not clickable. */
+        duplicate: boolean;
+    }
+    interface KindMenuState {
+        relationId: string;
+        /** Tree display names of the two endpoints (title second line + aria-label). */
+        fromName: string;
+        toName: string;
+        /** Pointer position at the second click (viewport client coordinates). */
+        clientX: number;
+        clientY: number;
+        /** Snapshot of the legal kinds + duplicate state at open time (defensive re-validation happens on pick). */
+        options: KindMenuOption[];
+    }
+    let kindMenu = $state<KindMenuState | null>(null);
+    let kindMenuEl = $state<HTMLDivElement | undefined>();
+    let kindMenuSize = $state({ w: 0, h: 0 });
+    const kindMenuPos = $derived.by(() => {
+        if (!kindMenu) {
+            return { left: 0, top: 0 };
+        }
+        const mw = kindMenuSize.w > 0 ? kindMenuSize.w : 236;
+        const mh = kindMenuSize.h > 0 ? kindMenuSize.h : 240;
+        const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+        return {
+            left: Math.min(Math.max(6, kindMenu.clientX + 2), Math.max(6, vw - mw - 6)),
+            top: Math.min(Math.max(6, kindMenu.clientY + 2), Math.max(6, vh - mh - 6))
+        };
+    });
 
     // ---- v1.5 §11.4: inline note edit overlay (#inline-note) ----
     interface NoteUiState {
@@ -254,6 +299,11 @@
         const nu = noteUi;
         if (nu && !(model.notes ?? []).some((item) => item.id === nu.id)) {
             closeNoteUi();
+        }
+        // v1.9 §18: a picker whose relation no longer exists closes (deleted / model replaced).
+        const km = kindMenu;
+        if (km && !model.relations.some((item) => item.id === km.relationId)) {
+            closeKindMenu();
         }
         // v1.5 §11.4: a cascade delete removes notes — clear a stale note selection.
         const sel = selection;
@@ -481,6 +531,7 @@
     }
 
     function askConfirm(title: string, lines: string[], onConfirm: () => void, confirmLabel?: string): void {
+        closeKindMenu();
         confirmState = { title, lines, confirmLabel, onConfirm };
     }
 
@@ -492,6 +543,11 @@
 
     function onConfirmCancel(): void {
         confirmState = null;
+    }
+
+    function openHelp(): void {
+        closeKindMenu();
+        helpOpen = true;
     }
 
     // ---- Double-click on blank canvas → create menu (v0.2.0 §10.1 / §10.2, AC-57–60) ----
@@ -524,6 +580,7 @@
 
     /** Maps the double-click point to view / page coordinates and opens the menu for the innermost package under it. */
     function openCreateMenuAt(clientX: number, clientY: number): void {
+        closeKindMenu();
         const lang = english ? "en" : "zh";
         const empty = isEmptyModel;
         let vx: number;
@@ -551,6 +608,207 @@
         void openCreateMenu(clientX, clientY, vx, vy, pkgId);
     }
 
+    // ---- v1.9 §18 (0.6.0): relation-kind picker (double-click a relation line) ----
+
+    /** Small line-type glyph for a relation kind (48×16 SVG; hollow markers stay hollow, all strokes currentColor). */
+    function kindGlyphSvg(kind: RelationKind): string {
+        const ln = (x1: number, x2: number, dashed: boolean): string =>
+            `<line x1="${x1}" y1="8" x2="${x2}" y2="8" stroke="currentColor" stroke-width="1.4"${
+                dashed ? ' stroke-dasharray="4 3"' : ""
+            } stroke-linecap="round"/>`;
+        let el = "";
+        if (kind === "INHERITANCE") {
+            el = ln(1, 33, false) + '<polygon points="47,8 33,2.5 33,13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>';
+        } else if (kind === "REALIZATION") {
+            el = ln(1, 33, true) + '<polygon points="47,8 33,2.5 33,13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>';
+        } else if (kind === "ASSOCIATION") {
+            el = ln(1, 47, false);
+        } else if (kind === "DIRECTED_ASSOCIATION") {
+            el = ln(1, 38, false) + '<path d="M38 3 L47 8 L38 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>';
+        } else if (kind === "AGGREGATION") {
+            el =
+                '<polygon points="1,8 7.5,4 14,8 7.5,12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
+                ln(14, 47, false);
+        } else if (kind === "COMPOSITION") {
+            el =
+                '<polygon points="1,8 7.5,4 14,8 7.5,12" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
+                ln(14, 47, false);
+        } else if (kind === "DEPENDENCY") {
+            el = ln(1, 38, true) + '<path d="M38 3 L47 8 L38 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>';
+        }
+        return `<svg viewBox="0 0 48 16" width="48" height="16" aria-hidden="true" focusable="false">${el}</svg>`;
+    }
+
+    function closeKindMenu(): void {
+        kindMenu = null;
+        kindMenuSize = { w: 0, h: 0 };
+    }
+
+    /**
+     * Opens the relation-kind picker for `relationId` at the double-click point. Only the kinds the
+     * current endpoint kinds allow are listed (same source as the right-panel kind select); a kind that
+     * already exists with the same direction is greyed out. The option list is snapshotted on open; the
+     * pick handler re-validates against the live model (defensive path).
+     */
+    async function openKindMenu(relationId: string, clientX: number, clientY: number): Promise<void> {
+        if (confirmState || exportState || helpOpen) {
+            return;
+        }
+        const relation = model.relations.find((item) => item.id === relationId);
+        const from = relation ? model.classifiers.find((item) => item.id === relation.fromId) ?? null : null;
+        const to = relation ? model.classifiers.find((item) => item.id === relation.toId) ?? null : null;
+        if (!relation || !from || !to) {
+            return;
+        }
+        closeCreateMenu();
+        switcher?.closeMenu?.();
+        const options: KindMenuOption[] = allowedRelationKinds(from.kind, to.kind).map((kind) => {
+            const current = kind === relation.kind;
+            return {
+                kind,
+                current,
+                duplicate: !current && findDuplicateRelation(model, kind, relation.fromId, relation.toId, relation.id) !== undefined
+            };
+        });
+        kindMenu = {
+            relationId,
+            fromName: classifierTreeName(from),
+            toName: classifierTreeName(to),
+            clientX,
+            clientY,
+            options
+        };
+        kindMenuSize = { w: 0, h: 0 };
+        await tick();
+        if (!kindMenu || !kindMenuEl) {
+            return;
+        }
+        const w = kindMenuEl.offsetWidth;
+        const h = kindMenuEl.offsetHeight;
+        if (w > 0 || h > 0) {
+            kindMenuSize = { w, h };
+        }
+        const target =
+            kindMenuEl.querySelector<HTMLButtonElement>('.uml-kind-item[aria-checked="true"]') ??
+            kindMenuEl.querySelector<HTMLButtonElement>('.uml-kind-item:not([aria-disabled="true"])');
+        target?.focus();
+    }
+
+    function enabledKindItems(): HTMLButtonElement[] {
+        return Array.from(kindMenuEl?.querySelectorAll<HTMLButtonElement>('.uml-kind-item:not([aria-disabled="true"])') ?? []);
+    }
+
+    /** Greyed-out duplicate item: keep the picker open, leave focus on the current item, no toast, no write. */
+    function onKindItemClick(option: KindMenuOption): void {
+        if (option.duplicate) {
+            return;
+        }
+        chooseKind(option.kind);
+    }
+
+    /**
+     * Switches the relation kind through the same data path as the right-panel select
+     * (`updateRelation(m, id, { kind })`): only `kind` changes; id / endpoints / label / multiplicities /
+     * manual route / notes / association class are kept. Current kind → close only. Rejected (duplicate /
+     * illegal endpoint) → toast + keep the picker open. Success → close + toast.
+     */
+    function chooseKind(kind: RelationKind): void {
+        const menu = kindMenu;
+        if (!menu) {
+            return;
+        }
+        const relation = model.relations.find((item) => item.id === menu.relationId);
+        if (!relation) {
+            closeKindMenu();
+            return;
+        }
+        if (kind === relation.kind) {
+            closeKindMenu();
+            return;
+        }
+        const from = model.classifiers.find((item) => item.id === relation.fromId) ?? null;
+        const to = model.classifiers.find((item) => item.id === relation.toId) ?? null;
+        let reason: string | null = null;
+        if (!from || !to) {
+            reason = "起点或终点不存在";
+        } else {
+            reason = relationEndpointError(kind, from.kind, to.kind);
+            if (reason === null && findDuplicateRelation(model, kind, relation.fromId, relation.toId, relation.id)) {
+                reason = duplicateRelationMessage(model, kind, relation.fromId, relation.toId);
+            }
+        }
+        if (reason !== null) {
+            showToast(tf("toastEdgeKindFailed", { reason: localizeReason(reason, english) }));
+            return;
+        }
+        const relationId = relation.id;
+        store.update((m) => {
+            updateRelation(m, relationId, { kind });
+        });
+        closeKindMenu();
+        showToast(tf("toastEdgeKindSwitched", { kind: relShort(kind) }), 2600);
+    }
+
+    function onKindMenuKeyDown(event: KeyboardEvent): void {
+        if (!kindMenu) {
+            return;
+        }
+        // Only the keys the picker handles are swallowed; other shortcuts (Delete / F2 / Ctrl+zoom) still
+        // reach the window handler while the picker is open (spec §18.3 implementation note).
+        const handledKeys = ["Escape", "Tab", "ArrowDown", "ArrowUp", "Home", "End", "Enter", " "];
+        if (!handledKeys.includes(event.key)) {
+            return;
+        }
+        event.stopPropagation();
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeKindMenu();
+            return;
+        }
+        if (event.key === "Tab") {
+            // Items are tabindex="-1" (focus is script-managed), so Tab always moves out of the picker.
+            event.preventDefault();
+            closeKindMenu();
+            return;
+        }
+        const items = enabledKindItems();
+        if (items.length === 0) {
+            return;
+        }
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            const next = index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length;
+            items[next].focus();
+            return;
+        }
+        if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            items[event.key === "Home" ? 0 : items.length - 1].focus();
+            return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            const item = index >= 0 ? items[index] : items[0];
+            const kind = item.getAttribute("data-kind") as RelationKind | null;
+            const option = kind ? kindMenu.options.find((entry) => entry.kind === kind) : undefined;
+            if (option) {
+                onKindItemClick(option);
+            }
+        }
+    }
+
+    function onKindMenuFocusOut(event: FocusEvent): void {
+        if (!kindMenu) {
+            return;
+        }
+        const next = event.relatedTarget as Node | null;
+        if (!next || !kindMenuEl || !kindMenuEl.contains(next)) {
+            closeKindMenu();
+        }
+    }
+
     function resetBlankDown(): void {
         lastBlankDown = { t: 0, x: 0, y: 0 };
     }
@@ -561,6 +819,7 @@
         lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
         lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
         lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+        lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
     }
 
     type CanvasHit =
@@ -568,6 +827,7 @@
         | { kind: "member"; key: string }
         | { kind: "note"; id: string }
         | { kind: "route-point"; key: string; relationId: string; index: number }
+        | { kind: "edge"; id: string }
         | { kind: "blank" }
         | { kind: "excluded" };
 
@@ -608,9 +868,15 @@
         if (memberHit) {
             return { kind: "member", key: memberHit.getAttribute("data-member-hit") ?? "" };
         }
+        // v1.9 §18: the whole relation group ([data-edge]: halo / line / markers / label / multiplicities /
+        // association-class dash) → double-click opens the relation-kind picker. Route point handles were
+        // already matched above, so double-clicking a handle still only deletes that waypoint.
+        const edgeHit = closest("[data-edge]");
+        if (edgeHit) {
+            return { kind: "edge", id: edgeHit.getAttribute("data-edge") ?? "" };
+        }
         const excluded =
             closest("[data-node]") !== null ||
-            closest("[data-edge]") !== null ||
             closest("[data-route-point]") !== null ||
             closest("[data-pkg-handle]") !== null ||
             closest("[data-node-handle]") !== null ||
@@ -636,6 +902,7 @@
      * handlers:
      *   - name zone / package tab → inline rename (§10.9)
      *   - attribute / method section → inline member row (§10.11)
+     *   - relation line ([data-edge]) → relation-kind picker (§18, v1.9)
      *   - blank canvas → create menu (§10.1)
      * While an inline editor is open, a canvas pointerdown outside the editor only commits / closes
      * it (no select / drag / link) and still counts as the first click of its double-click action.
@@ -667,30 +934,42 @@
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
                 lastNameDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "member") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
                 lastMemberDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
             } else if (hit.kind === "note") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
                 lastNoteDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
             } else if (hit.kind === "route-point") {
                 lastBlankDown = { t: 0, x: 0, y: 0 };
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
                 lastRoutePointDown = { t: now, x: event.clientX, y: event.clientY, key: hit.key };
+            } else if (hit.kind === "edge") {
+                lastBlankDown = { t: 0, x: 0, y: 0 };
+                lastNameDown = { t: 0, x: 0, y: 0, key: "" };
+                lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
+                lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
+                lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+                lastEdgeDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
             } else if (hit.kind === "blank") {
                 lastNameDown = { t: 0, x: 0, y: 0, key: "" };
                 lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
                 lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
                 lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
                 lastBlankDown = { t: now, x: event.clientX, y: event.clientY };
             } else {
                 resetAllPointerTimers();
@@ -703,6 +982,7 @@
             lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
             lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
             lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+            lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastNameDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -721,6 +1001,7 @@
             resetBlankDown();
             lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
             lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+            lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastMemberDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -740,6 +1021,7 @@
         if (hit.kind === "note") {
             resetBlankDown();
             lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+            lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastNoteDown;
             if (prev.t !== 0 && prev.id === hit.id && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -754,6 +1036,7 @@
         lastNoteDown = { t: 0, x: 0, y: 0, id: "" };
         if (hit.kind === "route-point") {
             resetBlankDown();
+            lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
             const prev = lastRoutePointDown;
             if (prev.t !== 0 && prev.key === hit.key && sameSpot(prev, now, event.clientX, event.clientY)) {
                 resetAllPointerTimers();
@@ -781,6 +1064,29 @@
             return;
         }
         lastRoutePointDown = { t: 0, x: 0, y: 0, key: "" };
+        if (hit.kind === "edge") {
+            resetBlankDown();
+            if (canvasDragging) {
+                // Never trigger while a drag is in flight; the drag commit clears the timer as well.
+                lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
+                return;
+            }
+            const prev = lastEdgeDown;
+            if (prev.t !== 0 && prev.id === hit.id && sameSpot(prev, now, event.clientX, event.clientY)) {
+                resetAllPointerTimers();
+                event.preventDefault();
+                event.stopPropagation();
+                void openKindMenu(hit.id, event.clientX, event.clientY);
+                return;
+            }
+            lastEdgeDown = { t: now, x: event.clientX, y: event.clientY, id: hit.id };
+            if (kindMenu && kindMenu.relationId !== hit.id) {
+                // Pressing another relation closes the old picker; the press still selects that relation.
+                closeKindMenu();
+            }
+            return;
+        }
+        lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
         if (hit.kind === "excluded") {
             resetBlankDown();
             return;
@@ -807,6 +1113,7 @@
             return;
         }
         closeCreateMenu();
+        closeKindMenu();
         resetAllPointerTimers();
         selection = type === "node" ? { type: "classifier", id } : { type: "package", id };
         renameError = false;
@@ -944,6 +1251,7 @@
             return;
         }
         closeCreateMenu();
+        closeKindMenu();
         resetAllPointerTimers();
         if (!(selection?.type === "classifier" && selection.id === nodeId)) {
             selection = { type: "classifier", id: nodeId };
@@ -1027,6 +1335,7 @@
             return;
         }
         closeCreateMenu();
+        closeKindMenu();
         resetAllPointerTimers();
         selection = { type: "note", id };
         noteError = false;
@@ -1285,14 +1594,19 @@
     }
 
     function onDocumentMouseDown(event: MouseEvent): void {
-        if (!createMenu) {
+        if (!createMenu && !kindMenu) {
             return;
         }
         const target = event.target as Element | null;
-        if (target && typeof target.closest === "function" && target.closest(".uml-create-menu")) {
-            return;
+        const inCreateMenu = target && typeof target.closest === "function" && target.closest(".uml-create-menu") !== null;
+        const inKindMenu = target && typeof target.closest === "function" && target.closest(".uml-kind-menu") !== null;
+        // A press outside a floating menu closes it; the press itself still reaches the canvas / page.
+        if (createMenu && !inCreateMenu) {
+            closeCreateMenu();
         }
-        closeCreateMenu();
+        if (kindMenu && !inKindMenu) {
+            closeKindMenu();
+        }
     }
 
     /**
@@ -1430,6 +1744,11 @@
             if (helpOpen) {
                 event.preventDefault();
                 helpOpen = false;
+                return;
+            }
+            if (kindMenu) {
+                event.preventDefault();
+                closeKindMenu();
                 return;
             }
             if (createMenu) {
@@ -1663,6 +1982,7 @@
         }
         if (on) {
             closeCreateMenu();
+            closeKindMenu();
             switcher?.closeMenu?.();
         }
         const left = scrollEl ? scrollEl.scrollLeft : 0;
@@ -1731,6 +2051,7 @@
         selection = null;
         zoom = 1;
         closeCreateMenu();
+        closeKindMenu();
         if (scrollEl) {
             scrollEl.scrollLeft = 0;
             scrollEl.scrollTop = 0;
@@ -1934,6 +2255,7 @@
 
     function doLoadSample(): void {
         discardInlineEdits();
+        closeKindMenu();
         store.replaceModel(createSampleModel());
         selection = null;
         zoom = 1;
@@ -1950,6 +2272,7 @@
 
     function doClearModel(): void {
         discardInlineEdits();
+        closeKindMenu();
         store.replaceModel(createEmptyModel());
         selection = null;
         zoom = 1;
@@ -2232,6 +2555,7 @@
 
     /** v1.7 §14.2 / §14.3: route drag / waypoint drag release → persist layout.relations[id] (rounded / clamped in operations) + toast. */
     function onCommitRelationRoute(id: string, points: RoutePoint[]): void {
+        lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
         store.update((m) => {
             setRelationRouteOverride(m, id, points);
         });
@@ -2343,6 +2667,7 @@
     }
 
     function handleExportClick(): void {
+        closeKindMenu();
         const gate = checkExportGate(model);
         if (!gate.ok && gate.first) {
             locateIssue(gate.first);
@@ -2482,7 +2807,7 @@
             </span>
         </div>
         <div class="uml-top-actions">
-            <button id="uml-btn-help" class="uml-btn ghost" type="button" onclick={() => (helpOpen = true)}>{t("btnHelp")}</button>
+            <button id="uml-btn-help" class="uml-btn ghost" type="button" onclick={openHelp}>{t("btnHelp")}</button>
             <button
                 id="uml-btn-sample"
                 class="uml-btn ghost"
@@ -2838,6 +3163,46 @@
             <button class="uml-create-item" type="button" role="menuitem" data-create="pkg" onclick={() => createFromMenu("pkg")}>
                 <span class="uml-create-ico pkg" aria-hidden="true">P</span><span>{t("createMenuPackage")}</span>
             </button>
+        </div>
+    {/if}
+
+    {#if kindMenu}
+        <div
+            class="uml-kind-menu"
+            role="menu"
+            aria-label={tf("edgeKindPickerAria", { from: kindMenu.fromName, to: kindMenu.toName })}
+            tabindex="-1"
+            data-testid="kind-menu"
+            style={`left:${kindMenuPos.left}px;top:${kindMenuPos.top}px`}
+            bind:this={kindMenuEl}
+            onmousedown={(event) => event.preventDefault()}
+            onkeydown={onKindMenuKeyDown}
+            onfocusout={onKindMenuFocusOut}
+        >
+            <div class="uml-kind-head">
+                <span class="uml-kind-title">{t("edgeKindPickerTitle")}</span>
+                <span class="uml-kind-target" data-testid="kind-target">{kindMenu.fromName} → {kindMenu.toName}</span>
+            </div>
+            {#each kindMenu.options as option (option.kind)}
+                <button
+                    class="uml-kind-item"
+                    class:is-current={option.current}
+                    class:is-disabled={option.duplicate}
+                    type="button"
+                    role="menuitemradio"
+                    tabindex="-1"
+                    aria-checked={option.current ? "true" : "false"}
+                    aria-disabled={option.duplicate ? "true" : undefined}
+                    title={option.duplicate ? tf("edgeKindDuplicateTitle", { kind: relShort(option.kind) }) : undefined}
+                    data-kind={option.kind}
+                    onclick={() => onKindItemClick(option)}
+                >
+                    <span class="uml-kind-glyph" aria-hidden="true">{@html kindGlyphSvg(option.kind)}</span>
+                    <span class="uml-kind-name">{relShort(option.kind)}</span>
+                    {#if option.current}<span class="uml-kind-chk" aria-hidden="true">✓</span>{/if}
+                    {#if option.duplicate}<span class="uml-kind-note">{t("edgeKindDuplicateNote")}</span>{/if}
+                </button>
+            {/each}
         </div>
     {/if}
 
