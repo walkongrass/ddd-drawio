@@ -400,5 +400,11 @@
   "edgeKindPickerAria": "Switch relation type: {from} → {to}",
   "edgeKindDuplicateNote": "Same type exists",
   "edgeKindDuplicateTitle": "A “{kind}” relation already exists and cannot be duplicated",
-  "toastEdgeKindSwitched": "Relation type switched to 「{kind}」"
+  "toastEdgeKindSwitched": "Relation type switched to 「{kind}」",
+  "treeCollapse": "Collapse",
+  "treeExpand": "Expand",
+  "treeToggleAria": "Collapse package “{name}”",
+  "treeToggleAriaExpand": "Expand package “{name}”",
+  "treeToggleGroupAria": "Collapse unassigned group",
+  "treeToggleGroupAriaExpand": "Expand unassigned group"
 }

@@ -619,12 +619,77 @@
     flex: none;
 }
 
+/* v1.9 §19 (0.6.0): model tree collapse / expand */
+.uml-t-arrow {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: -3px 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: var(--uml-ink-3);
+    cursor: pointer;
+    line-height: 1;
+    user-select: none;
+}
+
+.uml-t-arrow::before {
+    content: "▾";
+    font-size: 11px;
+    line-height: 1;
+}
+
+.uml-t-arrow.is-collapsed::before {
+    content: "▸";
+}
+
+.uml-t-arrow:hover {
+    color: var(--uml-ink);
+    background: var(--uml-hover);
+}
+
+/* Leaf rows (and class / interface rows): equal-width 24px placeholder, no glyph, not clickable. */
+.uml-t-arrow.is-leaf {
+    pointer-events: none;
+    cursor: default;
+}
+
+.uml-t-arrow.is-leaf::before {
+    content: "";
+}
+
 .uml-t-section {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    margin-top: 6px;
+    padding: 4px 6px 3px;
+    border-radius: 6px;
     font-size: 10.5px;
     color: var(--uml-ink-3);
     font-weight: 700;
     letter-spacing: 0.03em;
-    padding: 10px 8px 3px;
+    user-select: none;
+    outline: none;
+}
+
+.uml-t-section:hover {
+    background: var(--uml-hover);
+}
+
+.uml-t-section:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
+.uml-t-section-text {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .uml-t-ico {

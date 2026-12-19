@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onMount, tick, untrack } from "svelte";
     import { isEnglish, t, tf } from "@/i18n";
     import { legalizeModel } from "@/model/drawio/avoidance";
     import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
@@ -309,6 +309,93 @@
         const sel = selection;
         if (sel?.type === "note" && !(model.notes ?? []).some((item) => item.id === sel.id)) {
             selection = null;
+        }
+    });
+
+    // ---- v1.9 §19 (0.6.0): model tree collapse / expand — pure view state, never persisted ----
+    const UNASSIGNED_TREE_KEY = "group:__unassigned__";
+    /** Collapsed tree keys: `pkg:<id>` for packages, `group:__unassigned__` for the unassigned group. */
+    let collapsedTree = $state<string[]>([]);
+
+    function toggleTreeKey(key: string): void {
+        collapsedTree = collapsedTree.includes(key) ? collapsedTree.filter((item) => item !== key) : [...collapsedTree, key];
+    }
+
+    /** Removes `keys` from the collapsed set (selection reveal — expands the collapsed ancestors). */
+    function revealTreeKeys(keys: string[]): void {
+        if (collapsedTree.length === 0) {
+            return;
+        }
+        const keep = collapsedTree.filter((item) => !keys.includes(item));
+        if (keep.length !== collapsedTree.length) {
+            collapsedTree = keep;
+        }
+    }
+
+    /**
+     * Tree keys of the ancestors that hide the current selection: for a classifier inside a package
+     * (or inside a nested package) its package chain; for an unassigned classifier the unassigned
+     * group; for a package its parent chain (never the package itself — a selected collapsed package
+     * stays collapsed). Relations / notes / no selection → [].
+     */
+    function ancestorTreeKeysForSelection(sel: Selection | null): string[] {
+        const chain: string[] = [];
+        const pushAncestors = (startParentId: string | null): string[] => {
+            const out: string[] = [];
+            const guard = new Set<string>();
+            let cur = startParentId;
+            while (cur !== null && !guard.has(cur)) {
+                guard.add(cur);
+                out.push(`pkg:${cur}`);
+                cur = model.packages.find((item) => item.id === cur)?.parentId ?? null;
+            }
+            return out;
+        };
+        if (!sel) {
+            return chain;
+        }
+        if (sel.type === "classifier") {
+            const node = model.classifiers.find((item) => item.id === sel.id);
+            if (!node) {
+                return chain;
+            }
+            if (node.packageId === null) {
+                return [UNASSIGNED_TREE_KEY];
+            }
+            return pushAncestors(node.packageId);
+        }
+        if (sel.type === "package") {
+            const pkg = model.packages.find((item) => item.id === sel.id);
+            if (!pkg || pkg.parentId === null) {
+                return chain;
+            }
+            return pushAncestors(pkg.parentId);
+        }
+        return chain;
+    }
+
+    const selectedAncestorKeys = $derived.by(() => ancestorTreeKeysForSelection(selection));
+    let lastRevealedSelection: Selection | null | undefined = undefined;
+    let lastRevealedKeySig = "";
+    /**
+     * v1.9 §19.5 selection reveal: runs when the selection changes (every select sets a fresh
+     * Selection object — re-clicking the same object reveals again) or when the model changes the
+     * selected object's ancestor chain (e.g. moving it into another package). Collapsing a package
+     * manually (toggleTreeKey) never touches selection / the chain, so a manual collapse of the
+     * selected object's package is kept; unrelated edits leave the chain signature unchanged.
+     * collapsedTree is only read inside untrack so toggling never re-triggers this effect.
+     */
+    $effect(() => {
+        const sel = selection;
+        const keys = selectedAncestorKeys;
+        const sig = keys.join("|");
+        const forced = sel !== lastRevealedSelection;
+        lastRevealedSelection = sel;
+        if (forced || sig !== lastRevealedKeySig) {
+            lastRevealedKeySig = sig;
+            if (keys.length > 0) {
+                untrack(() => revealTreeKeys(keys));
+            }
         }
     });
 
@@ -2050,6 +2137,9 @@
         rightHidden = false;
         selection = null;
         zoom = 1;
+        // v1.9 §19.4: tree collapse is pure view state — switching / creating / copying / deleting a
+        // project shows every package expanded again.
+        collapsedTree = [];
         closeCreateMenu();
         closeKindMenu();
         if (scrollEl) {
@@ -2256,6 +2346,7 @@
     function doLoadSample(): void {
         discardInlineEdits();
         closeKindMenu();
+        collapsedTree = [];
         store.replaceModel(createSampleModel());
         selection = null;
         zoom = 1;
@@ -2273,6 +2364,7 @@
     function doClearModel(): void {
         discardInlineEdits();
         closeKindMenu();
+        collapsedTree = [];
         store.replaceModel(createEmptyModel());
         selection = null;
         zoom = 1;
@@ -2841,7 +2933,9 @@
         <ModelTree
             {model}
             {selection}
+            collapsed={collapsedTree}
             onSelect={setSelection}
+            onToggle={toggleTreeKey}
             onAddPackage={addTopPackage}
             onAddClass={addClassInContext}
             onAddInterface={addInterfaceInContext}

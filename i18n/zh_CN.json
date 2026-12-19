@@ -400,5 +400,11 @@
   "edgeKindPickerAria": "切换关系类型：{from} → {to}",
   "edgeKindDuplicateNote": "已存在相同关系",
   "edgeKindDuplicateTitle": "已存在相同的「{kind}」关系，不能重复",
-  "toastEdgeKindSwitched": "已将关系类型切换为「{kind}」"
+  "toastEdgeKindSwitched": "已将关系类型切换为「{kind}」",
+  "treeCollapse": "折叠",
+  "treeExpand": "展开",
+  "treeToggleAria": "折叠「{name}」包",
+  "treeToggleAriaExpand": "展开「{name}」包",
+  "treeToggleGroupAria": "折叠未分包分组",
+  "treeToggleGroupAriaExpand": "展开未分包分组"
 }
