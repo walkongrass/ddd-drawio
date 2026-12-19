@@ -1,6 +1,6 @@
 # UML-DDD
 
-Version 0.5.2 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+Version 0.6.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 A lightweight UML class diagram modeler for SiYuan with multiple projects and export to a single-page Draw.io (`.drawio`) file that you can keep editing in draw.io / diagrams.net.
 
@@ -12,41 +12,49 @@ A lightweight UML class diagram modeler for SiYuan with multiple projects and ex
 
 ## Screenshots
 
-Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list; model structure tree on the left, live preview in the middle, property form on the right; the canvas toolbar now carries the ◧ Left / ◨ Right pane toggles; note labels sit on the canvas linked to their targets by purple dashed lines.
+Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list; model structure tree on the left (package rows with children carry a ▾ fold arrow at the start), live preview in the middle, property form on the right; the canvas toolbar carries the ◧ Left / ◨ Right pane toggles; note labels sit on the canvas linked to their targets by purple dashed lines.
 
-![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-class-diagram.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-class-diagram.png)
+
+Switch a relation's kind by double-clicking the line: double-click any relation line on the canvas to open the Switch relation type picker — it lists only the kinds the two endpoint nodes allow (each with a line-type glyph), highlights and focuses the current kind with ✓, and greys out kinds that already exist with the same direction; pick another kind to switch and see a toast, with the right-panel form synced; only the kind changes — label, multiplicities, manual route, notes and association class are all kept.
+
+![Switch relation kind by double-clicking a relation](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-kind-picker.png)
+
+Model tree collapse / expand: package rows with children and the Unassigned group row show a ▾ / ▸ fold arrow at the start (clicking the arrow never changes the selection); double-click the row or focus it and press ← / → to collapse / expand; leaf rows keep an equal-width placeholder; collapsing only hides descendant rows and is never persisted, and selecting / creating / moving an object inside a collapsed package automatically expands its ancestors (manually collapsing a package that holds the current selection keeps it collapsed).
+
+![Model tree collapse / expand](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-tree-collapse.png)
 
 Keyboard delete: select a class / interface / package / relation and press Delete or Backspace to open the same confirmation dialog as the right-panel delete button (with cascade counts); notes are deleted directly without confirmation and the selection returns to their target.
 
-![Keyboard delete](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-keyboard-delete.png)
+![Keyboard delete](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-keyboard-delete.png)
 
 Hide the side panes: click ◧ Left / ◨ Right in the canvas toolbar to collapse the left model tree / right property form and widen the canvas; a hidden pane's button is highlighted and reads ◧ Show left / ◨ Show right — press it again to restore; the state is not persisted, and the buttons are hidden in fullscreen with the previous pane state restored on exit.
 
-![Hide the side panes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-pane-hide.png)
+![Hide the side panes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-pane-hide.png)
 
 Overlap avoidance: drag a class / interface box or a package onto another shape and release — the dragged shape moves to the nearest free spot (gap ≥ 8px), the manual position is written back and a toast reports the avoidance; resizing, content growth and opening an old project avoid overlaps the same way, and Reset layout clears them.
 
-![Overlap avoidance](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-avoid.png)
+![Overlap avoidance](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-avoid.png)
 
 Canvas fullscreen: click ⤢ Fullscreen at the right end of the toolbar (or press Alt+Shift+F) — the top bar / tree / form collapse into a narrow toolbar row plus the full-bleed canvas; exit via Exit fullscreen, Esc or Alt+Shift+F; the toolbar also has an optional ⛶ System fullscreen button.
 
-![Canvas fullscreen](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-fullscreen.png)
+![Canvas fullscreen](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-fullscreen.png)
 
 ＋ handle: it appears after the pointer rests on a node box or the handle hot zone for ~90ms and stays for a 400ms grace after leaving; the clickable hot zone is 24px across and screen-constant across zoom levels, and with a node selected it wins over the resize handles.
 
-![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-link-handle.png)
+![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-link-handle.png)
 
 Relation route dragging: press and drag a relation line to reroute it; a dragged relation shows waypoint handles when selected (drag to fine-tune or double-click to delete), and the relation form on the right shows the manual-route row with a Reset route button.
 
-![Relation route dragging](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-route-drag.png)
+![Relation route dragging](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-route-drag.png)
 
 Notes: select a note label on the canvas (blue outline) to open it in the right panel — its target, the note text (saves as you type) and Delete note; click ＋ Add note at the bottom of a target's form to create one, double-click a label (or press F2) to edit it, drag a label to move it.
 
-![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-notes.png)
+![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-notes.png)
 
 Multiple projects: click ▾ to open the project list (✓ current + highlighted, inline ✎ rename / ⧉ copy / ✕ delete, ＋ New project at the bottom); new and copied projects switch immediately with the name field focused.
 
-![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/panel-project-switcher.png)
+![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/panel-project-switcher.png)
 
 ## Development
 
@@ -66,7 +74,7 @@ pnpm check    # type check + svelte-check
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.5.2/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.6.0/images/wechat-reward.png)
 
 ## License
 
