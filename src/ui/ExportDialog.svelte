@@ -1,6 +1,6 @@
 <script lang="ts">
-    import { noun, t, tf } from "@/i18n";
-    import type { ClassExportResult } from "@/model/drawio/classExport";
+    import { isEnglish, noun, t, tf } from "@/i18n";
+    import type { ExportPage, ProjectExportResult } from "@/model/drawio/projectExport";
 
     let {
         result,
@@ -10,13 +10,15 @@
         onCopy,
         onExport
     }: {
-        result: ClassExportResult;
+        result: ProjectExportResult;
         busy: boolean;
         error: string;
         onClose: () => void;
         onCopy: () => void;
         onExport: () => void;
     } = $props();
+
+    const english = isEnglish();
 
     let dialogEl: HTMLDivElement | undefined = $state();
     $effect(() => {
@@ -29,9 +31,17 @@
         }
     }
 
-    /** v1.5 §11.6: the base counts line is unchanged for 0 notes; notes > 0 appends "· N 条备注". */
-    const countsText = $derived.by(() => {
-        const counts = result.counts;
+    /** Counts line for one export page: class page = 0.6.0 wording (notes suffix when > 0); use case page = §20.9 counts. */
+    function pageCountsText(page: ExportPage): string {
+        if (page.kind === "useCase") {
+            return tf("exportUcCounts", {
+                actors: page.counts.actors,
+                useCases: page.counts.useCases,
+                boundaries: page.counts.boundaries,
+                relations: page.counts.relations
+            });
+        }
+        const counts = page.counts;
         const base = tf("exportCounts", {
             packages: counts.packages,
             classes: counts.classes,
@@ -50,7 +60,23 @@
             return `${base} ${tf("exportCountsNotes", { n: counts.notes, notesNoun: noun("exportNounNote", counts.notes) })}`;
         }
         return base;
-    });
+    }
+
+    /** Single page → "W × H"; multiple pages → "类图 W × H；用例图 W × H" (spec §20.8.4). */
+    const dimsText = $derived(
+        result.pages.length > 1
+            ? result.pages.map((page) => `${page.name} ${page.width} × ${page.height}`).join(english ? "; " : "；")
+            : `${result.width} × ${result.height}`
+    );
+
+    /** Single class page keeps the 0.6.0 hint verbatim; multi-page / use-case-only use the v1.10 texts. */
+    const hintKey = $derived(
+        result.pages.length === 1 && result.pages[0].kind === "class"
+            ? "exportHint"
+            : result.pages[0].kind === "class"
+              ? "exportHintBoth"
+              : "exportHintUseCaseOnly"
+    );
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
@@ -68,21 +94,23 @@
             <button class="uml-x-btn" type="button" aria-label={t("closeAria")} data-testid="export-close" onclick={onClose}>✕</button>
         </div>
         <div class="uml-pmbody">
-            <div class="uml-export-sum-title">{t("exportSummaryTitle")}</div>
-            <div class="uml-export-row">
-                <span class="uml-export-num">1</span>
-                <div class="uml-export-rowtext">
-                    <b>{t("exportPageName")}</b>
-                    <span data-testid="export-counts">
-                        {countsText}
-                    </span>
+            <div class="uml-export-sum-title">{result.pages.length > 1 ? t("exportSummaryTitleMulti") : t("exportSummaryTitle")}</div>
+            {#each result.pages as page, i (page.kind)}
+                <div class="uml-export-row" data-testid="export-page-row" data-page-kind={page.kind}>
+                    <span class="uml-export-num">{i + 1}</span>
+                    <div class="uml-export-rowtext">
+                        <b>{page.name}</b>
+                        <span data-testid={i === 0 ? "export-counts" : `export-counts-${page.kind}`}>
+                            {pageCountsText(page)}
+                        </span>
+                    </div>
                 </div>
-            </div>
+            {/each}
             <dl class="uml-export-kv">
                 <dt>{t("exportFileName")}</dt>
                 <dd data-testid="export-file-name">{result.fileName}</dd>
                 <dt>{t("exportPageSize")}</dt>
-                <dd data-testid="export-page-size">{result.width} × {result.height}</dd>
+                <dd data-testid="export-page-size">{dimsText}</dd>
                 <dt>{t("exportSaveMode")}</dt>
                 <dd>{t("exportSaveModeValue")}</dd>
                 <dt>{t("exportOpenWith")}</dt>
@@ -91,7 +119,7 @@
             {#if error}
                 <div class="uml-export-err" role="alert" data-testid="export-error">{error}</div>
             {/if}
-            <div class="uml-export-hint">{t("exportHint")}</div>
+            <div class="uml-export-hint">{t(hintKey)}</div>
         </div>
         <div class="uml-pmfoot">
             <button class="uml-btn" type="button" data-testid="export-cancel" disabled={busy} onclick={onClose}>{t("exportCancel")}</button>

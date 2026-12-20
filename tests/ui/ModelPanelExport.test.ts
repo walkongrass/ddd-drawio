@@ -278,7 +278,7 @@ describe("Export gate (AC-04, AC-12, AC-25)", () => {
         const named = await mountPanel({ model: createEmptyModel("空模型") });
         await openExport(named.container);
         expect(queryByTestId(named.container, "export-dialog")).toBeNull();
-        expect(byTestId(named.container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包");
+        expect(byTestId(named.container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
     });
 
     it("blocks unnamed packages / classes / interfaces, shows the reason and locates the object", async () => {
@@ -350,7 +350,7 @@ describe("Export command bus", () => {
     it("gate applies to command-triggered exports too", async () => {
         const { container } = await mountPanel({ model: createEmptyModel("空模型") });
         requestExport();
-        await waitFor(() => expect(byTestId(container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包"));
+        await waitFor(() => expect(byTestId(container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界"));
         expect(queryByTestId(container, "export-dialog")).toBeNull();
     });
 

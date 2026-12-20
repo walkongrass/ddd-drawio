@@ -4,6 +4,7 @@
  */
 
 import { isEnglish, tf } from "@/i18n";
+import { useCaseAvoidNames } from "@/model/drawio/useCaseAvoidance";
 import type { ClassifierLayoutOverride, Model, PackageLayoutOverride } from "@/model/uml/types";
 import { classifierTreeName, packageTreeName } from "./display";
 
@@ -49,6 +50,13 @@ export function avoidMovedList(model: Model, moved: readonly string[]): string[]
             const pkg = model.packages.find((item) => item.id === id);
             if (pkg) {
                 out.push(english ? `package “${packageTreeName(pkg)}”` : `「${packageTreeName(pkg)}」包`);
+            }
+        } else if (kind === "actor" || kind === "boundary" || kind === "usecase") {
+            // v1.10 §20.5.3: use case shapes report their plain display names (spec toast example:
+            // 「已自动避让重叠：支付系统 移到最近空位（…）」); boundary–boundary yields report the boundary name.
+            const [name] = useCaseAvoidNames(model.useCase, [key]);
+            if (name !== undefined) {
+                out.push(name);
             }
         }
     }

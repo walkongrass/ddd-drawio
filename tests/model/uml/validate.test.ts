@@ -23,9 +23,11 @@ describe("validateModel — baseline", () => {
 
     it("reports the empty model and helpers", () => {
         const empty = createEmptyModel("空模型");
-        expect(validateModel(empty).map((i) => [i.code, i.message])).toEqual([["model.empty", "模型为空：至少添加 1 个类、接口或包"]]);
+        expect(validateModel(empty).map((i) => [i.code, i.message])).toEqual([
+            ["model.empty", "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界"]
+        ]);
         expect(canExport(empty)).toBe(false);
-        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或包");
+        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
     });
 
     it("orders issues: model name → packages → classifiers → empty model → relations", () => {

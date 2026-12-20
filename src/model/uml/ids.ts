@@ -39,6 +39,20 @@ export function collectIds(model: Model): Set<string> {
     for (const note of model.notes ?? []) {
         ids.add(note.id);
     }
+    if (model.useCase) {
+        for (const actor of model.useCase.actors) {
+            ids.add(actor.id);
+        }
+        for (const boundary of model.useCase.boundaries) {
+            ids.add(boundary.id);
+        }
+        for (const node of model.useCase.useCases) {
+            ids.add(node.id);
+        }
+        for (const relation of model.useCase.relations) {
+            ids.add(relation.id);
+        }
+    }
     return ids;
 }
 

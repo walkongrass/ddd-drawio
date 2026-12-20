@@ -1,6 +1,7 @@
 import { writable, type Readable } from "svelte/store";
 import { currentExportLang, t } from "@/i18n";
 import { legalizeLoadedModel } from "@/model/drawio/avoidanceLoad";
+import { legalizeLoadedUseCase } from "@/model/drawio/useCaseAvoidance";
 import { createId } from "@/model/uml/ids";
 import {
     PROJECT_NAME_MAX,
@@ -219,16 +220,21 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
         projectId: string,
         file: ModelFile
     ): Promise<{ file: ModelFile; moved: string[]; error: string }> => {
+        // v1.10 §20.5.3: class diagram solver first, then the independent use case solver (no active
+        // shape). When neither moves anything the file is returned untouched (no write, no toast).
         const legal = legalizeLoadedModel(file.model, currentExportLang());
-        if (!legal.changed) {
+        const legalUseCase = legalizeLoadedUseCase(legal.model);
+        const moved = [...legal.moved, ...legalUseCase.moved];
+        if (moved.length === 0) {
             return { file, moved: [], error: "" };
         }
-        const nextFile = nextModelFile(file, legal.model, now(), file.rev);
+        const legalModel = legalUseCase.model;
+        const nextFile = nextModelFile(file, legalModel, now(), file.rev);
         try {
             await saveProjectFile(plugin, projectId, nextFile, timeoutOptions);
-            return { file: nextFile, moved: legal.moved, error: "" };
+            return { file: nextFile, moved, error: "" };
         } catch (error) {
-            return { file: { ...file, model: legal.model }, moved: legal.moved, error: errorMessage(error) };
+            return { file: { ...file, model: legalModel }, moved, error: errorMessage(error) };
         }
     };
 
@@ -430,7 +436,10 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             clone.name = name;
             // v1.8 §17.9: a copied project's initial model is legalised before its first write (the
             // new file is still written once at rev 1; an active source was already legal on open).
+            // v1.10 §20.5.3: the use case solver runs right after the class solver.
             const legal = legalizeLoadedModel(clone, currentExportLang());
+            const legalUseCase = legalizeLoadedUseCase(legal.model);
+            const moved = [...legal.moved, ...legalUseCase.moved];
             const id = createId(
                 "prj",
                 state.projects.map((project) => project.id)
@@ -440,11 +449,11 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 schemaVersion: SCHEMA_VERSION,
                 rev: 1,
                 updatedAt: createdAt,
-                model: legal.model
+                model: legalUseCase.model
             };
             const persisted = await persistNewProject({ id, name, createdAt }, file);
             if (persisted.ok) {
-                pendingAvoidMoved = legal.moved;
+                pendingAvoidMoved = moved;
             }
             return persisted;
         });

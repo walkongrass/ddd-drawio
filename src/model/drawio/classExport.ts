@@ -6,12 +6,13 @@
 
 import { modelCounts } from "@/model/uml/sample";
 import type { Model } from "@/model/uml/types";
-import { validateModel, type ValidationIssue } from "@/model/uml/validate";
+import { EMPTY_MODEL_MESSAGE as GATE_EMPTY_MODEL_MESSAGE, validateModel, type ValidationIssue } from "@/model/uml/validate";
 import { buildClassDiagramXml } from "./classDiagram";
 import type { ClassLayout } from "./classLayout";
 import type { ExportLang } from "./umlLabels";
 
-export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或包";
+/** Spec v1.10 §20.8.4: empty-model gate text (triggered only when both diagrams are empty). */
+export const EMPTY_MODEL_MESSAGE = GATE_EMPTY_MODEL_MESSAGE;
 
 export class ClassExportError extends Error {
     readonly code: string;

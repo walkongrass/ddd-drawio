@@ -6,12 +6,17 @@ import {
     RELATION_KINDS,
     isNoteTargetKind,
     isRelationKind,
+    isUseCaseRelationKind,
     type Classifier,
     type ClassifierKind,
     type ClassRelation,
     type Model,
     type RelationKind
 } from "./types";
+import { hasUseCaseContent, useCaseKindAllowed } from "./useCase";
+
+/** Empty-model gate text (spec v1.10 §20.8.4: triggered only when BOTH diagrams are empty). */
+export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界";
 
 export type IssueSeverity = "error";
 
@@ -22,7 +27,7 @@ export interface ValidationIssue {
     /** Indexed path into the model, e.g. "classifiers[0].name". */
     path: string;
     /** Kind of the object to locate in the UI, when the issue can be attached to one. */
-    ownerKind?: "model" | "package" | "classifier" | "relation" | "note";
+    ownerKind?: "model" | "package" | "classifier" | "relation" | "note" | "ucActor" | "ucBoundary" | "ucUseCase" | "ucRelation";
     /** Id of the owning object when the issue can be attached to one. */
     ownerId?: string;
     /** Human-readable message (zh-CN; UI may localize by `code`). */
@@ -215,9 +220,9 @@ export function validateModel(model: Model): ValidationIssue[] {
         }
     });
 
-    // ---- Empty model ----
-    if (model.packages.length === 0 && model.classifiers.length === 0) {
-        error("model.empty", "model", "模型为空：至少添加 1 个类、接口或包", "model");
+    // ---- Empty model (v1.10 §20.8.4: only when BOTH diagrams are empty) ----
+    if (model.packages.length === 0 && model.classifiers.length === 0 && !hasUseCaseContent(model.useCase)) {
+        error("model.empty", "model", EMPTY_MODEL_MESSAGE, "model");
     }
 
     // ---- Relations ----
@@ -323,6 +328,53 @@ export function validateModel(model: Model): ValidationIssue[] {
                 error("route.tooMany", basePath, `折点不能超过 ${MAX_ROUTE_POINTS} 个`, "relation", relationId);
             }
         }
+    }
+
+    // ---- Use case diagram (spec v1.10 §20.8.4; guards hand-edited JSON — normalize drops these) ----
+    // Order inside the use case section: actors → useCases → boundaries → relations (Demo v14
+    // collectIssues order, spec §20.8.4 list).
+    const useCase = model.useCase;
+    if (useCase) {
+        useCase.actors.forEach((actor, index) => {
+            if ((actor.name ?? "").trim() === "") {
+                error("uc.actor.name.required", `useCase.actors[${index}].name`, "参与者名称不能为空", "ucActor", actor.id);
+            }
+        });
+        useCase.useCases.forEach((node, index) => {
+            if ((node.name ?? "").trim() === "") {
+                error("uc.usecase.name.required", `useCase.useCases[${index}].name`, "用例名称不能为空", "ucUseCase", node.id);
+            }
+        });
+        useCase.boundaries.forEach((boundary, index) => {
+            if ((boundary.name ?? "").trim() === "") {
+                error("uc.boundary.name.required", `useCase.boundaries[${index}].name`, "系统边界名称不能为空", "ucBoundary", boundary.id);
+            }
+        });
+        const nodeKinds = new Map<string, "actor" | "usecase">();
+        useCase.actors.forEach((actor) => nodeKinds.set(actor.id, "actor"));
+        useCase.useCases.forEach((node) => nodeKinds.set(node.id, "usecase"));
+        const seenUseCaseRelations = new Set<string>();
+        useCase.relations.forEach((relation, index) => {
+            const path = `useCase.relations[${index}]`;
+            const fromKind = nodeKinds.get(relation.fromId);
+            const toKind = nodeKinds.get(relation.toId);
+            if (
+                !isUseCaseRelationKind(relation.kind) ||
+                !fromKind ||
+                !toKind ||
+                relation.fromId === relation.toId ||
+                !useCaseKindAllowed(relation.kind, fromKind, toKind)
+            ) {
+                error("uc.relation.invalid", path, "存在无效的关系", "ucRelation", relation.id);
+                return;
+            }
+            const key = `${relation.kind}\u0000${relation.fromId}\u0000${relation.toId}`;
+            if (seenUseCaseRelations.has(key)) {
+                error("uc.relation.duplicate", path, "存在重复的关系", "ucRelation", relation.id);
+                return;
+            }
+            seenUseCaseRelations.add(key);
+        });
     }
 
     return errors;

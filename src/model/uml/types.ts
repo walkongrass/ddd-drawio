@@ -85,6 +85,79 @@ export interface Model {
     notes?: Note[];
     /** Present only when at least one package, classifier or note override exists (absent = pure auto layout). */
     layout?: ModelLayout;
+    /**
+     * 0.7.0 (spec v1.10 §20.1): optional use case diagram stored in the same project file.
+     * Present only when the use case diagram has content (at least one actor / boundary / use
+     * case); pure class-diagram models never serialize this key (byte-identical to 0.6.0).
+     * Storage envelope stays schemaVersion 4.
+     */
+    useCase?: UseCaseDiagram;
+}
+
+// ---- Use case diagram (spec v1.10 §20.1, v0.7.0) ----
+
+export const USE_CASE_RELATION_KINDS = ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"] as const;
+
+export type UseCaseRelationKind = (typeof USE_CASE_RELATION_KINDS)[number];
+
+export function isUseCaseRelationKind(value: unknown): value is UseCaseRelationKind {
+    return typeof value === "string" && (USE_CASE_RELATION_KINDS as readonly string[]).includes(value);
+}
+
+/** Participant (stick figure). Export cell id = uc-actor-{id}. */
+export interface ActorNode {
+    /** Frontend-generated, immutable after creation; prefix ac-. */
+    id: string;
+    /** Required, <= 40 code points. */
+    name: string;
+}
+
+/** System boundary (non-nested container around use cases). Export cell id = uc-boundary-{id}. */
+export interface SystemBoundary {
+    id: string;
+    /** Required, <= 40 code points. */
+    name: string;
+}
+
+/** One use case (ellipse). Export cell id = uc-usecase-{id}. */
+export interface UseCaseNode {
+    id: string;
+    /** Required, <= 40 code points. */
+    name: string;
+    /** Owning system boundary id, or null when unassigned. */
+    boundaryId: string | null;
+}
+
+/** One use case relation (spec v1.10 §20.1.2). Export cells = uc-rel-{id} (+ uc-rel-label-{id}). */
+export interface UseCaseRelation {
+    /** Prefix ur-. */
+    id: string;
+    kind: UseCaseRelationKind;
+    fromId: string;
+    toId: string;
+    /** Optional label (<= 40 code points); only shown for ASSOCIATION. */
+    label: string;
+}
+
+/** Manual world-coordinate position (element bounding box top-left, before page normalization). */
+export interface UseCaseLayoutPoint {
+    x: number;
+    y: number;
+}
+
+/** Manual geometry overrides (spec v1.10 §20.5.2); present only when at least one override exists. */
+export interface UseCaseLayout {
+    actors?: Record<string, UseCaseLayoutPoint>;
+    useCases?: Record<string, UseCaseLayoutPoint>;
+}
+
+/** The whole use case diagram (model.useCase, spec v1.10 §20.1.1). */
+export interface UseCaseDiagram {
+    actors: ActorNode[];
+    boundaries: SystemBoundary[];
+    useCases: UseCaseNode[];
+    relations: UseCaseRelation[];
+    layout?: UseCaseLayout;
 }
 
 /** A package; nested packages reference their parent via `parentId`. */

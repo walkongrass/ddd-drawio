@@ -1,4 +1,4 @@
-import type { Classifier, ClassRelation, MemberLine, Model, PackageNode } from "./types";
+import type { Classifier, ClassRelation, MemberLine, Model, PackageNode, UseCaseDiagram } from "./types";
 
 function lines(classifierKey: string, field: "a" | "m", texts: string[]): MemberLine[] {
     return texts.map((text, index) => ({ id: `m-${classifierKey}-${field}${index + 1}`, text }));
@@ -128,6 +128,56 @@ export function createSampleModel(): Model {
     ];
 
     return { name: "电商订单系统", packages, classifiers, relations };
+}
+
+/**
+ * Built-in sample use case diagram "电商订单系统" (spec v1.10 §20.1.3 / AC-255, Demo v14):
+ * 1 boundary / 4 actors / 8 use cases / 10 relations (6 association, 2 include, 1 extend,
+ * 1 generalization). Ids follow Demo v14 so export cell ids stay stable
+ * (uc-actor-ac-customer, uc-usecase-uc-order, uc-rel-ur-c-order …).
+ */
+export function createUseCaseSample(): UseCaseDiagram {
+    return {
+        actors: [
+            { id: "ac-customer", name: "顾客" },
+            { id: "ac-vip", name: "VIP 顾客" },
+            { id: "ac-paygate", name: "支付网关" },
+            { id: "ac-admin", name: "管理员" }
+        ],
+        boundaries: [{ id: "sb-shop", name: "电商订单系统" }],
+        useCases: [
+            { id: "uc-browse", name: "浏览商品", boundaryId: "sb-shop" },
+            { id: "uc-order", name: "下单", boundaryId: "sb-shop" },
+            { id: "uc-pay", name: "支付订单", boundaryId: "sb-shop" },
+            { id: "uc-ship", name: "计算运费", boundaryId: "sb-shop" },
+            { id: "uc-cancel", name: "取消订单", boundaryId: "sb-shop" },
+            { id: "uc-query", name: "查询订单", boundaryId: "sb-shop" },
+            { id: "uc-refund", name: "申请退款", boundaryId: "sb-shop" },
+            { id: "uc-manage", name: "管理商品", boundaryId: "sb-shop" }
+        ],
+        relations: [
+            { id: "ur-c-browse", kind: "ASSOCIATION", fromId: "ac-customer", toId: "uc-browse", label: "" },
+            { id: "ur-c-order", kind: "ASSOCIATION", fromId: "ac-customer", toId: "uc-order", label: "" },
+            { id: "ur-c-query", kind: "ASSOCIATION", fromId: "ac-customer", toId: "uc-query", label: "" },
+            { id: "ur-c-cancel", kind: "ASSOCIATION", fromId: "ac-customer", toId: "uc-cancel", label: "" },
+            { id: "ur-pay-pay", kind: "ASSOCIATION", fromId: "ac-paygate", toId: "uc-pay", label: "" },
+            { id: "ur-admin-manage", kind: "ASSOCIATION", fromId: "ac-admin", toId: "uc-manage", label: "" },
+            { id: "ur-vip-gen", kind: "GENERALIZATION", fromId: "ac-vip", toId: "ac-customer", label: "" },
+            { id: "ur-order-ship", kind: "INCLUDE", fromId: "uc-order", toId: "uc-ship", label: "" },
+            { id: "ur-refund-query", kind: "INCLUDE", fromId: "uc-refund", toId: "uc-query", label: "" },
+            { id: "ur-cancel-order", kind: "EXTEND", fromId: "uc-cancel", toId: "uc-order", label: "" }
+        ]
+    };
+}
+
+/**
+ * Combined "加载示例" factory (spec §20.1.3): class diagram sample + use case diagram sample.
+ * `createSampleModel()` deliberately stays class-only (the 10 frozen golden fixtures use it).
+ */
+export function createSampleProjectModel(): Model {
+    const model = createSampleModel();
+    model.useCase = createUseCaseSample();
+    return model;
 }
 
 /** Counts shown in the tree toolbar and export summary. */

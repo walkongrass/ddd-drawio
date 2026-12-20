@@ -22,7 +22,23 @@ const FIXED: Record<string, string> = {
     "关联类不存在": "Association class does not exist",
     "关联类不能是该关系的起点或终点": "The association class cannot be an endpoint of this relation",
     "存在无效的关系": "Invalid relation",
+    "存在重复的关系": "Duplicate relation",
+    "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界":
+        "Empty model: add at least 1 class, interface or package, or 1 use case, actor or system boundary",
     "模型为空：至少添加 1 个类、接口或包": "Empty model: add at least 1 class, interface or package",
+    // ---- Use case diagram (v1.10 §20) ----
+    参与者名称不能为空: "Actor name cannot be empty",
+    用例名称不能为空: "Use case name cannot be empty",
+    系统边界名称不能为空: "System boundary name cannot be empty",
+    元素不存在: "Element does not exist",
+    未知的关系类型: "Unknown relation type",
+    "「关联」只能从参与者指向用例": "“Association” can only go from an actor to a use case",
+    "「包含」只能从用例指向用例": "“Include” can only go between use cases",
+    "「扩展」只能从用例指向用例": "“Extend” can only go between use cases",
+    "「泛化」只能从参与者指向参与者，或从用例指向用例":
+        "“Generalization” can only go from an actor to an actor or from a use case to a use case",
+    "这两个元素之间没有可用的关系类型": "No relation type is available between these two elements",
+    "关系的起点和终点不能是同一个元素": "Start and end of a relation cannot be the same element",
     "包名称不能为空": "Package name cannot be empty",
     "类名称不能为空": "Class name cannot be empty",
     "接口名称不能为空": "Interface name cannot be empty",
@@ -47,9 +63,18 @@ export const RELATION_SHORT_EN: Record<RelationKind, string> = {
 const DUPLICATE_RE = /^已存在相同的「(.+?)」关系（(.+?) → (.+?)）$/;
 const TOO_LONG_RE = /^(.+?)不能超过 (\d+) 个字符$/;
 
+const USE_CASE_RELATION_SHORT_EN: Record<string, string> = {
+    包含: "Include",
+    扩展: "Extend",
+    泛化: "Generalization"
+};
+
 function shortNameEn(zh: string): string {
     const kind = RELATION_KINDS.find((key) => RELATION_SHORT_ZH[key] === zh);
-    return kind ? RELATION_SHORT_EN[kind] : zh;
+    if (kind) {
+        return RELATION_SHORT_EN[kind];
+    }
+    return USE_CASE_RELATION_SHORT_EN[zh] ?? zh;
 }
 
 export function localizeReason(reason: string, english: boolean): string {

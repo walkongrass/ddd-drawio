@@ -1,15 +1,12 @@
 <script lang="ts">
     import { onMount, tick, untrack } from "svelte";
-    import { isEnglish, t, tf } from "@/i18n";
+    import { isEnglish, noun, t, tf } from "@/i18n";
     import { legalizeModel } from "@/model/drawio/avoidance";
     import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import { removeRoutePoint } from "@/model/drawio/routeEdit";
-    import {
-        checkExportGate,
-        exportClassDiagram,
-        type ClassExportResult
-    } from "@/model/drawio/classExport";
+    import { checkExportGate } from "@/model/drawio/classExport";
+    import { exportProjectDiagram, type ProjectExportResult } from "@/model/drawio/projectExport";
     import {
         addClassifier,
         addMemberLines,
@@ -105,7 +102,7 @@
 
     let selection = $state<Selection | null>(null);
     let confirmState = $state<{ title: string; lines: string[]; confirmLabel?: string; onConfirm: () => void } | null>(null);
-    let exportState = $state<ClassExportResult | null>(null);
+    let exportState = $state<ProjectExportResult | null>(null);
     let exportError = $state("");
     let exportBusy = $state(false);
     let helpOpen = $state(false);
@@ -2767,7 +2764,7 @@
             return;
         }
         try {
-            const result = exportClassDiagram(model, {
+            const result = exportProjectDiagram(model, {
                 lang: english ? "en" : "zh",
                 now: now ? now() : new Date()
             });
@@ -2797,7 +2794,16 @@
             exportBusy = false;
             if (outcome === "saved") {
                 exportState = null;
-                showToast(tf("exportSuccess", { file: current.fileName }), 3600);
+                const pageCount = current.pages.length;
+                showToast(
+                    tf("exportSuccessPages", {
+                        file: current.fileName,
+                        count: pageCount,
+                        pageNoun: noun("exportPageNoun", pageCount),
+                        pages: current.pages.map((page) => page.name).join(" + ")
+                    }),
+                    3600
+                );
             }
             // "cancelled" (browser picker): no error, no file, model unchanged, dialog stays open.
         } catch (error) {

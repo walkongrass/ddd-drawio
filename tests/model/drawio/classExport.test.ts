@@ -119,7 +119,7 @@ describe("checkExportGate (spec §6.1)", () => {
 
         const empty = createEmptyModel("有名字");
         const gate2 = checkExportGate(empty);
-        expect(gate2.toast).toBe("无法导出：模型为空：至少添加 1 个类、接口或包");
+        expect(gate2.toast).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
         expect(gate2.first?.code).toBe("model.empty");
     });
 

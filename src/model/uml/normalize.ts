@@ -1,4 +1,5 @@
 import { singleLineText } from "./parseMember";
+import { hasUseCaseContent, normalizeUseCase } from "./useCase";
 import {
     DEFAULT_RELATION_KIND,
     LIMITS,
@@ -433,6 +434,12 @@ export function normalizeModel(raw: unknown): Model {
     }
     if (layout) {
         result.layout = layout;
+    }
+    // v1.10 §20.1: optional use case diagram — only present when it carries content; empty
+    // diagrams are never serialized so class-only models stay byte-identical to 0.6.0.
+    const useCase = normalizeUseCase(source.useCase);
+    if (hasUseCaseContent(useCase)) {
+        result.useCase = useCase;
     }
     return result;
 }

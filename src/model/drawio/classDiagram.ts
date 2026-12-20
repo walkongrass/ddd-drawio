@@ -122,6 +122,14 @@ class XmlLines {
     }
 }
 
+export interface ClassDiagramLines {
+    /** `<diagram …> … </diagram>` lines (2-space base indent), ready to embed in a multi-page mxfile. */
+    lines: string[];
+    width: number;
+    height: number;
+    layout: ClassLayout;
+}
+
 function vertexCell(out: XmlLines, id: string, parent: string, value: string, style: string, x: number, y: number, w: number, h: number): void {
     out.push(`        <mxCell id="${escapeAttr(id)}" value="${escapeAttr(value)}" style="${escapeAttr(style)}" vertex="1" parent="${escapeAttr(parent)}">`);
     out.push(`          <mxGeometry x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" as="geometry" />`);
@@ -187,23 +195,18 @@ export function relationEdgeStyle(relation: ClassRelation, layout: ClassLayout):
 }
 
 /**
- * Generates the complete uncompressed .drawio XML for a model (single page).
- * Cell order is fixed (#15 §4.3, v1.5 §11.6): root cells → packages (pre-order, each
- * followed by its tab) → classifiers (each followed by its children) →
- * relations (each followed by its multiplicity vertices) → notes (each label
- * vertex immediately followed by its dashed link edge).
+ * Builds the `<diagram …> … </diagram>` block of the class diagram page (v1.10 §20.8.1: shared by
+ * the single-page exporter and the multi-page project exporter). Cell order is fixed (#15 §4.3,
+ * v1.5 §11.6): root cells → packages (pre-order, each followed by its tab) → classifiers (each
+ * followed by its children) → relations (each followed by its multiplicity vertices) → notes
+ * (each label vertex immediately followed by its dashed link edge).
  */
-export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions = {}): ClassDiagramBuild {
+export function buildClassDiagramLines(model: Model, options: ClassDiagramOptions = {}): ClassDiagramLines {
     const lang: ExportLang = options.lang ?? "zh";
     const labels = umlLabels(lang);
     const layout = computeClassLayout(model, lang);
-    const modified = options.modified ?? new Date().toISOString();
     const out = new XmlLines();
 
-    out.push('<?xml version="1.0" encoding="UTF-8"?>');
-    out.push(
-        `<mxfile host="${UML_MXFILE_HOST}" modified="${escapeAttr(modified)}" agent="${UML_MXFILE_AGENT}" version="${UML_MXFILE_VERSION}" type="device">`
-    );
     out.push(`  <diagram id="${UML_DIAGRAM_ID}" name="${escapeAttr(labels.diagramName)}">`);
     out.push(
         `    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="${layout.width}" pageHeight="${layout.height}" math="0" shadow="0">`
@@ -307,9 +310,27 @@ export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions 
     out.push("      </root>");
     out.push("    </mxGraphModel>");
     out.push("  </diagram>");
-    out.push("</mxfile>");
+    const joined = out.join();
+    return { lines: joined.split("\n"), width: layout.width, height: layout.height, layout };
+}
 
-    return { xml: `${out.join()}\n`, width: layout.width, height: layout.height, layout };
+/**
+ * Generates the complete uncompressed .drawio XML for a model (single class page). Byte-identical
+ * to 0.6.0 (v1.10 §20.8.1: pure class output unchanged).
+ */
+export function buildClassDiagramXml(model: Model, options: ClassDiagramOptions = {}): ClassDiagramBuild {
+    const modified = options.modified ?? new Date().toISOString();
+    const built = buildClassDiagramLines(model, options);
+    const out = new XmlLines();
+    out.push('<?xml version="1.0" encoding="UTF-8"?>');
+    out.push(
+        `<mxfile host="${UML_MXFILE_HOST}" modified="${escapeAttr(modified)}" agent="${UML_MXFILE_AGENT}" version="${UML_MXFILE_VERSION}" type="device">`
+    );
+    for (const line of built.lines) {
+        out.push(line);
+    }
+    out.push("</mxfile>");
+    return { xml: `${out.join()}\n`, width: built.width, height: built.height, layout: built.layout };
 }
 
 function writeClassifierChildren(
