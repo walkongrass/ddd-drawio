@@ -21,9 +21,13 @@ describe("ModelPanel — empty state and sample model", () => {
         const err = byTestId(container, "model-name-error");
         expect(err.hidden).toBe(false);
         expect(err.textContent).toBe("工程名称不能为空");
-        // No diagram-type tabs: the panel is the class modeling workspace directly (AC-34).
-        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        // v1.10 §20.2: the two real diagram tabs (类图 | 用例图) replace the old placeholder tabs (AC-241).
+        const tabs = container.querySelectorAll('[role="tab"]');
+        expect(tabs).toHaveLength(2);
+        expect(container.querySelector('[role="tablist"]')).not.toBeNull();
+        expect(tabs[0].getAttribute("data-view")).toBe("class");
+        expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+        expect(tabs[1].getAttribute("data-view")).toBe("usecase");
     });
 
     it("loads the sample model from the empty state (AC-01)", async () => {
@@ -142,7 +146,7 @@ describe("ModelPanel — tree, package and classifier CRUD", () => {
         expect(store.getState().file.model.packages.find((p) => p.id === "pkg-product")?.parentId).toBe("pkg-pay");
         // The tree nests it (indent padding grows).
         const row = container.querySelector('[data-sel="package:pkg-product"]') as HTMLElement;
-        expect(row.getAttribute("style")).toContain("padding-left: 20px");
+        expect(row.getAttribute("style")).toContain("padding-left: 34px");
     });
 
     it("deletes a package after confirmation listing the cascade counts", async () => {

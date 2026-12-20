@@ -219,6 +219,51 @@ export function useCaseLinkError(
     return null;
 }
 
+export interface UseCaseLinkCandidate {
+    ok: boolean;
+    kind: UseCaseRelationKind;
+    fromId: string;
+    toId: string;
+    /** zh-CN rejection reason; "" when ok. "no-target" when the pointer is not on an actor / use case. */
+    reason: string;
+}
+
+/**
+ * Default relation created by dragging the ＋ handle from a source actor / use case onto a target
+ * (spec §20.5.4 / AC-263): actor→use case 关联; use case→actor 关联 reversed to actor→use case;
+ * actor→actor 泛化; use case→use case 包含. Returns the candidate and rejection reason.
+ */
+export function useCaseLinkCandidate(
+    useCase: Pick<UseCaseDiagram, "actors" | "useCases" | "relations">,
+    srcKind: UseCaseNodeKind,
+    sourceId: string,
+    targetKind: UseCaseNodeKind | null,
+    targetId: string | null
+): UseCaseLinkCandidate {
+    if (!targetKind || !targetId) {
+        return { ok: false, kind: "ASSOCIATION", fromId: sourceId, toId: "", reason: "no-target" };
+    }
+    if (targetId === sourceId) {
+        return { ok: false, kind: "ASSOCIATION", fromId: sourceId, toId: targetId, reason: "不能连到自身" };
+    }
+    let kind: UseCaseRelationKind;
+    let fromId = sourceId;
+    let toId = targetId;
+    if (srcKind === "actor" && targetKind === "usecase") {
+        kind = "ASSOCIATION";
+    } else if (srcKind === "usecase" && targetKind === "actor") {
+        kind = "ASSOCIATION";
+        fromId = targetId;
+        toId = sourceId;
+    } else if (srcKind === "actor" && targetKind === "actor") {
+        kind = "GENERALIZATION";
+    } else {
+        kind = "INCLUDE";
+    }
+    const error = useCaseLinkError(useCase, kind, fromId, toId);
+    return { ok: error === null, kind, fromId, toId, reason: error ?? "" };
+}
+
 /** Text drawn on a relation label plate (spec §20.4.2): fixed «include» / «extend», optional association label, none for generalization. */
 export function useCaseRelationLabelText(relation: Pick<UseCaseRelation, "kind" | "label">): string {
     if (relation.kind === "INCLUDE") {

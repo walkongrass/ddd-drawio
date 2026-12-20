@@ -572,7 +572,8 @@
     line-height: 1.6;
 }
 
-.uml-t-row {
+.uml-t-row,
+.uml-t-cat-row {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -587,15 +588,18 @@
     text-align: left;
 }
 
-.uml-t-row:hover {
+.uml-t-row:hover,
+.uml-t-cat-row:hover {
     background: var(--uml-hover);
 }
 
-.uml-t-row.on {
+.uml-t-row.on,
+.uml-t-cat-row.on {
     background: var(--uml-accent-soft);
 }
 
-.uml-t-row.on .uml-t-name {
+.uml-t-row.on .uml-t-name,
+.uml-t-cat-row.on .uml-t-name {
     color: var(--uml-accent);
     font-weight: 700;
 }
@@ -2566,5 +2570,179 @@
 
     .uml-zoom-tools .uml-pane-btn {
         flex: none;
+    }
+}
+
+/* ---------- v1.10 §20 (0.7.0): use case diagram view ---------- */
+
+/* Top-bar view tabs 类图 | 用例图 (segmented control right of the project switcher). */
+.uml-view-tabs {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--uml-line-soft);
+    border-radius: 8px;
+}
+
+.uml-view-tab {
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--uml-ink-2);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 3px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.uml-view-tab:hover {
+    background: var(--uml-hover);
+    color: var(--uml-ink);
+}
+
+.uml-view-tab.is-on {
+    background: var(--uml-accent);
+    color: #ffffff;
+}
+
+.uml-view-tab:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
+/* Model tree: category rows (类图 / 用例图) + use case rows / groups. */
+.uml-t-cat-row {
+    font-weight: 700;
+}
+
+.uml-t-cat-empty {
+    padding: 4px 6px 4px 34px;
+    font-size: 11px;
+    color: var(--uml-ink-3);
+}
+
+.uml-t-uc-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    margin-top: 6px;
+    padding: 4px 6px 3px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    color: var(--uml-ink-3);
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    user-select: none;
+    outline: none;
+    cursor: pointer;
+}
+
+.uml-t-uc-group:hover {
+    background: var(--uml-hover);
+}
+
+.uml-t-uc-group:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
+.uml-t-uc-ico {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--uml-ink-2);
+}
+
+.uml-lg-sq.uc-actor {
+    background: #1f2328;
+    border-radius: 50%;
+}
+
+.uml-lg-sq.uc-usecase {
+    background: #dae8fc;
+    border: 1px solid #6c8ebf;
+    border-radius: 50%;
+}
+
+.uml-lg-sq.uc-boundary {
+    background: #fff2cc;
+    border: 1px solid #c9b25c;
+}
+
+/* Use case canvas (fixed light "paper" like the class diagram canvas). */
+.uml-uc-diagram {
+    background: #ffffff;
+    border-radius: 6px;
+}
+
+.uml-uc-diagram .uml-uc-actor,
+.uml-uc-diagram .uml-uc-usecase {
+    cursor: move;
+}
+
+.uml-uc-diagram .uml-uc-boundary,
+.uml-uc-diagram .uml-uc-edge,
+.uml-uc-diagram .uml-uc-edge-label-layer {
+    cursor: pointer;
+}
+
+.uml-uc-diagram .uml-uc-name-hit {
+    cursor: text;
+}
+
+.uml-uc-diagram.is-dragging,
+.uml-uc-diagram.is-dragging .uml-uc-actor,
+.uml-uc-diagram.is-dragging .uml-uc-usecase {
+    cursor: grabbing;
+}
+
+.uml-uc-rename-wrap.type-actor,
+.uml-uc-rename-wrap.type-usecase {
+    background: #ffffff;
+}
+
+.uml-uc-rename-wrap.type-boundary {
+    background: #fff2cc;
+}
+
+.uml-uc-form-placeholder {
+    padding: 14px 14px 10px;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--uml-ink-2);
+}
+
+.uml-create-ico.uc-actor {
+    background: #eef2f7;
+    border: 1px solid #94a3b8;
+    color: #1f2328;
+}
+
+.uml-create-ico.uc-usecase {
+    background: #dae8fc;
+    border: 1px solid #6c8ebf;
+    border-radius: 50%;
+    color: #3b6ea5;
+}
+
+.uml-create-ico.uc-boundary {
+    background: #fff2cc;
+    border: 1px solid #c9b25c;
+    color: #7c5a12;
+}
+
+@media (max-width: 760px) {
+    .uml-top-mid {
+        flex-wrap: wrap;
+        row-gap: 6px;
     }
 }

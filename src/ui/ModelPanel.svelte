@@ -6,7 +6,9 @@
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import { removeRoutePoint } from "@/model/drawio/routeEdit";
     import { checkExportGate } from "@/model/drawio/classExport";
-    import { exportProjectDiagram, type ProjectExportResult } from "@/model/drawio/projectExport";
+    import { exportIssueTarget, exportProjectDiagram, type ProjectExportResult } from "@/model/drawio/projectExport";
+    import { legalizeUseCase } from "@/model/drawio/useCaseAvoidance";
+    import { UC_GEOM, computeUseCaseLayout, ucUseCaseBox } from "@/model/drawio/useCaseLayout";
     import {
         addClassifier,
         addMemberLines,
@@ -34,7 +36,40 @@
         type RelationResult,
         type Selection
     } from "@/model/uml/operations";
-    import { createSampleModel } from "@/model/uml/sample";
+    import { createSampleProjectModel } from "@/model/uml/sample";
+    import {
+        findDuplicateUseCaseRelation,
+        hasUseCaseContent,
+        useCaseCounts,
+        useCaseDisplayName,
+        useCaseKindsFor,
+        useCaseLinkError,
+        useCaseNodeKind,
+        type UseCaseNodeKind
+    } from "@/model/uml/useCase";
+    import {
+        addActor,
+        addBoundary,
+        addUseCase,
+        addUseCaseRelation,
+        boundaryUseCaseCount,
+        clearUseCaseLayout,
+        deleteActor,
+        deleteBoundary,
+        deleteUseCase,
+        deleteUseCaseRelation,
+        findActor,
+        findBoundary,
+        findUseCase,
+        findUseCaseRelation,
+        setActorName,
+        setBoundaryName,
+        setUseCaseBoundary,
+        setUseCaseLayoutOverride,
+        setUseCaseName,
+        setUseCaseRelationKind,
+        useCaseRelationCountForNode
+    } from "@/model/uml/useCaseOperations";
     import {
         LIMITS,
         createEmptyModel,
@@ -46,7 +81,8 @@
         type NoteTargetKind,
         type PackageLayoutOverride,
         type RelationKind,
-        type RoutePoint
+        type RoutePoint,
+        type UseCaseRelationKind
     } from "@/model/uml/types";
     import {
         allowedRelationKinds,
@@ -68,7 +104,21 @@
     import PackageForm from "@/ui/PackageForm.svelte";
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
-    import { classifierChipName, classifierTreeName, packageTreeName, relShort } from "@/ui/display";
+    import UseCaseCanvas, { type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
+    import {
+        actorTreeName,
+        boundaryTreeName,
+        classifierChipName,
+        classifierTreeName,
+        packageTreeName,
+        relShort,
+        shortKindLabel,
+        ucNodeTreeName,
+        ucRelShort,
+        ucSelectionKindLabel,
+        useCaseTreeName,
+        type UcSelection
+    } from "@/ui/display";
     import {
         appendAvoidSuffix,
         avoidSuffixText,
@@ -101,6 +151,13 @@
     const english = isEnglish();
 
     let selection = $state<Selection | null>(null);
+    /** v1.10 §20.2: active diagram — pure view state, never persisted. */
+    let activeDiagram = $state<"class" | "usecase">("class");
+    /** v1.10 §20.2: use case diagram selection (kept independently of the class selection). */
+    let ucSelection = $state<UcSelection | null>(null);
+    /** True while the use case canvas has an active drag (pointer moved ≥ 5px) — Esc / Delete guards. */
+    let ucDragging = $state(false);
+    let ucCanvasRef: any = $state();
     let confirmState = $state<{ title: string; lines: string[]; confirmLabel?: string; onConfirm: () => void } | null>(null);
     let exportState = $state<ProjectExportResult | null>(null);
     let exportError = $state("");
@@ -136,8 +193,12 @@
         /** Double-click point in view / page coordinates (already ÷ zoom). */
         vx: number;
         vy: number;
-        /** Innermost package under the double-click point (null = unassigned / top level). */
+        /** Class view: innermost package under the double-click point (null = unassigned / top level). */
         pkgId: string | null;
+        /** v1.10 §20.5.4: which diagram's create menu is open. */
+        view: "class" | "usecase";
+        /** Use case view: system boundary under the double-click point (null = outside / unassigned). */
+        boundaryId: string | null;
     }
     let createMenu = $state<CreateMenuState | null>(null);
     let createMenuEl = $state<HTMLDivElement | undefined>();
@@ -153,12 +214,14 @@
 
     // ---- v1.9 §18 (0.6.0): double-click a relation line → switch relation kind picker ----
     interface KindMenuOption {
-        kind: RelationKind;
+        kind: RelationKind | UseCaseRelationKind;
         current: boolean;
         /** Another relation with the same kind and direction already exists → greyed out, not clickable. */
         duplicate: boolean;
     }
     interface KindMenuState {
+        /** v1.10 §20.7: the picker is shared by class relations and use case relations. */
+        domain: "class" | "usecase";
         relationId: string;
         /** Tree display names of the two endpoints (title second line + aria-label). */
         fromName: string;
@@ -246,12 +309,48 @@
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
     const selectedNote = $derived(selection?.type === "note" ? (model.notes ?? []).find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
-    const hasManualLayout = $derived(
+    const classHasManualLayout = $derived(
         Object.keys(model.layout?.packages ?? {}).length > 0 ||
             Object.keys(model.layout?.classifiers ?? {}).length > 0 ||
             Object.keys(model.layout?.notes ?? {}).length > 0 ||
             Object.keys(model.layout?.relations ?? {}).length > 0
     );
+    // ---- v1.10 §20.2–§20.5: use case diagram view state / derived values ----
+    const ucEmpty = $derived(!hasUseCaseContent(model.useCase));
+    const isEmptyBoth = $derived(isEmptyModel && ucEmpty);
+    const hasUcManualLayout = $derived(
+        Object.keys(model.useCase?.layout?.actors ?? {}).length > 0 || Object.keys(model.useCase?.layout?.useCases ?? {}).length > 0
+    );
+    /** 「重置布局」: enabled only when the ACTIVE diagram has manual overrides (§20.5.4 / AC-266). */
+    const hasManualLayout = $derived(activeDiagram === "usecase" ? hasUcManualLayout : classHasManualLayout);
+    const activeEmpty = $derived(activeDiagram === "usecase" ? ucEmpty : isEmptyModel);
+    const ucLayoutInfo = $derived(computeUseCaseLayout(model.useCase));
+    const ucLayoutSize = $derived({ w: ucLayoutInfo.width, h: ucLayoutInfo.height });
+    const ucCounts = $derived(useCaseCounts(model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }));
+    const canvasAriaText = $derived(activeDiagram === "usecase" ? t("ucCanvasAria") : t("canvasAria"));
+    const canvasHintText = $derived(activeDiagram === "usecase" ? t("ucCanvasHint") : t("canvasHint"));
+    const canvasHintTitle = $derived(activeDiagram === "usecase" ? t("ucCanvasHintTitle") : undefined);
+    const selectedUcActor = $derived(ucSelection?.type === "actor" ? findActor(model, ucSelection.id) ?? null : null);
+    const selectedUcUseCase = $derived(ucSelection?.type === "usecase" ? findUseCase(model, ucSelection.id) ?? null : null);
+    const selectedUcBoundary = $derived(ucSelection?.type === "boundary" ? findBoundary(model, ucSelection.id) ?? null : null);
+    const selectedUcRelation = $derived(ucSelection?.type === "relation" ? findUseCaseRelation(model, ucSelection.id) ?? null : null);
+    const ucPlaceholderText = $derived.by(() => {
+        const sel = ucSelection;
+        if (!sel) {
+            return "";
+        }
+        let name = "";
+        if (sel.type === "actor") {
+            name = selectedUcActor ? actorTreeName(selectedUcActor) : "";
+        } else if (sel.type === "usecase") {
+            name = selectedUcUseCase ? useCaseTreeName(selectedUcUseCase) : "";
+        } else if (sel.type === "boundary") {
+            name = selectedUcBoundary ? boundaryTreeName(selectedUcBoundary) : "";
+        } else if (sel.type === "relation" && selectedUcRelation) {
+            name = `${ucNodeTreeName(model.useCase, selectedUcRelation.fromId)} → ${ucNodeTreeName(model.useCase, selectedUcRelation.toId)}`;
+        }
+        return tf("ucFormPlaceholder", { kind: ucSelectionKindLabel(sel.type), name });
+    });
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
     const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
@@ -278,6 +377,15 @@
     });
     const currentLayout = $derived.by(() => computeClassLayout(displayModel, english ? "en" : "zh"));
     const layoutSize = $derived({ w: currentLayout.width, h: currentLayout.height });
+    const canvasCaptionText = $derived(
+        activeDiagram === "usecase"
+            ? ucEmpty
+                ? t("ucCanvasCaptionEmpty")
+                : tf("ucCanvasCaption", { w: ucLayoutSize.w, h: ucLayoutSize.h })
+            : isEmptyModel
+              ? t("canvasCaptionEmpty")
+              : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })
+    );
 
     // If the edited element disappears from the model (deleted / model replaced), close its editor
     // so the canvas is never stuck in editing mode.
@@ -297,10 +405,28 @@
         if (nu && !(model.notes ?? []).some((item) => item.id === nu.id)) {
             closeNoteUi();
         }
-        // v1.9 §18: a picker whose relation no longer exists closes (deleted / model replaced).
+        // v1.9 §18 / v1.10 §20.7: a picker whose relation no longer exists closes (deleted / model replaced).
         const km = kindMenu;
-        if (km && !model.relations.some((item) => item.id === km.relationId)) {
+        if (km && km.domain === "class" && !model.relations.some((item) => item.id === km.relationId)) {
             closeKindMenu();
+        }
+        if (km && km.domain === "usecase" && !findUseCaseRelation(model, km.relationId)) {
+            closeKindMenu();
+        }
+        // v1.10 §20.2: a stale use case selection (deleted element / cleared model) is cleared.
+        const usel = ucSelection;
+        if (usel) {
+            const exists =
+                usel.type === "actor"
+                    ? findActor(model, usel.id) !== undefined
+                    : usel.type === "usecase"
+                      ? findUseCase(model, usel.id) !== undefined
+                      : usel.type === "boundary"
+                        ? findBoundary(model, usel.id) !== undefined
+                        : findUseCaseRelation(model, usel.id) !== undefined;
+            if (!exists) {
+                ucSelection = null;
+            }
         }
         // v1.5 §11.4: a cascade delete removes notes — clear a stale note selection.
         const sel = selection;
@@ -311,6 +437,9 @@
 
     // ---- v1.9 §19 (0.6.0): model tree collapse / expand — pure view state, never persisted ----
     const UNASSIGNED_TREE_KEY = "group:__unassigned__";
+    /** v1.10 §20.3: category rows (类图 / 用例图) toggle keys. */
+    const CAT_CLASS_KEY = "cat:class";
+    const CAT_USECASE_KEY = "cat:usecase";
     /** Collapsed tree keys: `pkg:<id>` for packages, `group:__unassigned__` for the unassigned group. */
     let collapsedTree = $state<string[]>([]);
 
@@ -357,29 +486,51 @@
                 return chain;
             }
             if (node.packageId === null) {
-                return [UNASSIGNED_TREE_KEY];
+                // v1.10 §20.3.2: any class selection also treats the 类图 category as an ancestor key.
+                return [CAT_CLASS_KEY, UNASSIGNED_TREE_KEY];
             }
-            return pushAncestors(node.packageId);
+            return [CAT_CLASS_KEY, ...pushAncestors(node.packageId)];
         }
         if (sel.type === "package") {
             const pkg = model.packages.find((item) => item.id === sel.id);
             if (!pkg || pkg.parentId === null) {
-                return chain;
+                return [CAT_CLASS_KEY];
             }
-            return pushAncestors(pkg.parentId);
+            return [CAT_CLASS_KEY, ...pushAncestors(pkg.parentId)];
         }
-        return chain;
+        // relation / note: the 类图 category itself is the only ancestor.
+        return [CAT_CLASS_KEY];
+    }
+
+    /** v1.10 §20.3.5: ancestors hiding a use case selection — the 用例图 category + its boundary / group. */
+    function ucAncestorTreeKeysForSelection(sel: UcSelection | null): string[] {
+        if (!sel) {
+            return [];
+        }
+        const keys = [CAT_USECASE_KEY];
+        if (sel.type === "usecase") {
+            const node = model.useCase?.useCases.find((item) => item.id === sel.id);
+            if (node) {
+                keys.push(node.boundaryId ? `sb:${node.boundaryId}` : "ucgroup:unassigned");
+            }
+        } else if (sel.type === "actor") {
+            keys.push("ucgroup:actors");
+        }
+        return keys;
     }
 
     const selectedAncestorKeys = $derived.by(() => ancestorTreeKeysForSelection(selection));
+    const ucSelectedAncestorKeys = $derived.by(() => ucAncestorTreeKeysForSelection(ucSelection));
     let lastRevealedSelection: Selection | null | undefined = undefined;
     let lastRevealedKeySig = "";
+    let lastRevealedUcSelection: UcSelection | null | undefined = undefined;
+    let lastRevealedUcKeySig = "";
     /**
-     * v1.9 §19.5 selection reveal: runs when the selection changes (every select sets a fresh
-     * Selection object — re-clicking the same object reveals again) or when the model changes the
-     * selected object's ancestor chain (e.g. moving it into another package). Collapsing a package
-     * manually (toggleTreeKey) never touches selection / the chain, so a manual collapse of the
-     * selected object's package is kept; unrelated edits leave the chain signature unchanged.
+     * v1.9 §19.5 + v1.10 §20.3.5 selection reveal: runs when the selection changes (every select sets
+     * a fresh Selection object — re-clicking the same object reveals again) or when the model changes
+     * the selected object's ancestor chain (e.g. moving it into another package / boundary). Collapsing
+     * an ancestor manually (toggleTreeKey) never touches selection / the chain, so a manual collapse of
+     * the selected object's package is kept; unrelated edits leave the chain signature unchanged.
      * collapsedTree is only read inside untrack so toggling never re-triggers this effect.
      */
     $effect(() => {
@@ -395,6 +546,88 @@
             }
         }
     });
+    $effect(() => {
+        const sel = ucSelection;
+        const keys = ucSelectedAncestorKeys;
+        const sig = keys.join("|");
+        const forced = sel !== lastRevealedUcSelection;
+        lastRevealedUcSelection = sel;
+        if (forced || sig !== lastRevealedUcKeySig) {
+            lastRevealedUcKeySig = sig;
+            if (keys.length > 0) {
+                untrack(() => revealTreeKeys(keys));
+            }
+        }
+    });
+
+    // ---- v1.10 §20.2: view switching (pure view state) ----
+
+    /**
+     * Switches the active diagram. Pure view state: zoom resets to 100%, scroll returns to the
+     * top-left, floating menus / inline editors close and in-flight drags cancel (the inactive canvas
+     * unmounts); both selections (class / use case) and the tree collapse state are kept.
+     */
+    function setActiveDiagram(view: "class" | "usecase"): void {
+        if (view === activeDiagram) {
+            return;
+        }
+        closeCreateMenu();
+        closeKindMenu();
+        resetAllPointerTimers();
+        if (renameUi) {
+            closeRenameUi();
+        }
+        if (noteUi) {
+            closeNoteUi();
+        }
+        if (memberUi) {
+            memberUi = null;
+        }
+        ucCanvasRef?.cancelDrag?.();
+        canvasDragging = false;
+        ucDragging = false;
+        activeDiagram = view;
+        zoom = 1;
+        if (scrollEl) {
+            scrollEl.scrollLeft = 0;
+            scrollEl.scrollTop = 0;
+        }
+    }
+
+    function setUcSelection(next: UcSelection | null): void {
+        ucSelection = next;
+    }
+
+    /** Tree use case row click / Enter: select (and switch to the use case view when needed). */
+    function onTreeSelectUc(next: { type: "actor" | "usecase" | "boundary"; id: string }): void {
+        if (activeDiagram !== "usecase") {
+            setActiveDiagram("usecase");
+        }
+        ucSelection = { type: next.type, id: next.id };
+    }
+
+    /** v1.10 §20.2: top-bar view tabs — ← / → (and Home / End) switch diagrams and move focus. */
+    function onViewTabKeyDown(event: KeyboardEvent, current: "class" | "usecase"): void {
+        let next: "class" | "usecase" | null = null;
+        if (event.key === "ArrowLeft") {
+            next = current === "usecase" ? "class" : "usecase";
+        } else if (event.key === "ArrowRight") {
+            next = current === "class" ? "usecase" : "class";
+        } else if (event.key === "Home") {
+            next = "class";
+        } else if (event.key === "End") {
+            next = "usecase";
+        }
+        if (next === null) {
+            return;
+        }
+        event.preventDefault();
+        setActiveDiagram(next);
+        const id = next === "class" ? "uml-tab-class" : "uml-tab-usecase";
+        void tick().then(() => {
+            document.getElementById(id)?.focus();
+        });
+    }
 
     function round1(value: number): number {
         return Math.round(value * 10) / 10;
@@ -641,8 +874,16 @@
         return pkg ? packageTreeName(pkg) : t("unnamedPackage");
     }
 
-    async function openCreateMenu(clientX: number, clientY: number, vx: number, vy: number, pkgId: string | null): Promise<void> {
-        createMenu = { clientX, clientY, vx, vy, pkgId };
+    async function openCreateMenu(
+        clientX: number,
+        clientY: number,
+        vx: number,
+        vy: number,
+        pkgId: string | null,
+        view: "class" | "usecase" = "class",
+        boundaryId: string | null = null
+    ): Promise<void> {
+        createMenu = { clientX, clientY, vx, vy, pkgId, view, boundaryId };
         await tick();
         if (!createMenu) {
             return;
@@ -655,6 +896,16 @@
             }
             createMenuEl.querySelector<HTMLButtonElement>(".uml-create-item")?.focus();
         }
+    }
+
+    /** v1.10 §20.5.4: double-click on blank use case canvas (inside a boundary or outside) → 3-item create menu. */
+    function onUcOpenCreateMenu(menu: { clientX: number; clientY: number; vx: number; vy: number; boundaryId: string | null }): void {
+        if (confirmState || exportState || helpOpen) {
+            return;
+        }
+        closeKindMenu();
+        switcher?.closeMenu?.();
+        void openCreateMenu(menu.clientX, menu.clientY, menu.vx, menu.vy, null, "usecase", menu.boundaryId);
     }
 
     function closeCreateMenu(): void {
@@ -695,7 +946,7 @@
     // ---- v1.9 §18 (0.6.0): relation-kind picker (double-click a relation line) ----
 
     /** Small line-type glyph for a relation kind (48×16 SVG; hollow markers stay hollow, all strokes currentColor). */
-    function kindGlyphSvg(kind: RelationKind): string {
+    function kindGlyphSvg(kind: RelationKind | UseCaseRelationKind): string {
         const ln = (x1: number, x2: number, dashed: boolean): string =>
             `<line x1="${x1}" y1="8" x2="${x2}" y2="8" stroke="currentColor" stroke-width="1.4"${
                 dashed ? ' stroke-dasharray="4 3"' : ""
@@ -717,8 +968,10 @@
             el =
                 '<polygon points="1,8 7.5,4 14,8 7.5,12" fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
                 ln(14, 47, false);
-        } else if (kind === "DEPENDENCY") {
+        } else if (kind === "DEPENDENCY" || kind === "INCLUDE" || kind === "EXTEND") {
             el = ln(1, 38, true) + '<path d="M38 3 L47 8 L38 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>';
+        } else if (kind === "GENERALIZATION") {
+            el = ln(1, 33, false) + '<polygon points="47,8 33,2.5 33,13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>';
         }
         return `<svg viewBox="0 0 48 16" width="48" height="16" aria-hidden="true" focusable="false">${el}</svg>`;
     }
@@ -755,6 +1008,7 @@
             };
         });
         kindMenu = {
+            domain: "class",
             relationId,
             fromName: classifierTreeName(from),
             toName: classifierTreeName(to),
@@ -787,7 +1041,11 @@
         if (option.duplicate) {
             return;
         }
-        chooseKind(option.kind);
+        if (kindMenu?.domain === "usecase") {
+            chooseUcKind(option.kind as UseCaseRelationKind);
+            return;
+        }
+        chooseKind(option.kind as RelationKind);
     }
 
     /**
@@ -875,7 +1133,7 @@
         if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             const item = index >= 0 ? items[index] : items[0];
-            const kind = item.getAttribute("data-kind") as RelationKind | null;
+            const kind = item.getAttribute("data-kind");
             const option = kind ? kindMenu.options.find((entry) => entry.kind === kind) : undefined;
             if (option) {
                 onKindItemClick(option);
@@ -992,6 +1250,11 @@
      * it (no select / drag / link) and still counts as the first click of its double-click action.
      */
     function onCanvasPointerDownCapture(event: PointerEvent): void {
+        // v1.10 §20.2: the class canvas capture handler is inactive while the use case view is shown
+        // (UseCaseCanvas has its own capture handler on its SVG).
+        if (activeDiagram !== "class") {
+            return;
+        }
         if (event.button !== 0 || confirmState || exportState || helpOpen) {
             resetAllPointerTimers();
             return;
@@ -1596,7 +1859,11 @@
             event.preventDefault();
             const item = index >= 0 ? items[index] : items[0];
             const kind = item.getAttribute("data-create");
-            if (kind === "class" || kind === "interface" || kind === "pkg") {
+            if (createMenu.view === "usecase") {
+                if (kind === "actor" || kind === "usecase" || kind === "boundary") {
+                    createUcFromMenu(kind);
+                }
+            } else if (kind === "class" || kind === "interface" || kind === "pkg") {
                 createFromMenu(kind);
             }
         }
@@ -1675,6 +1942,387 @@
         }
         selection = { type: "package", id: created.id };
         void focusFormName("package");
+    }
+
+    // ---- v1.10 §20.5.4 / §20.7: use case diagram actions ----
+
+    /** Display name of a use case shape in the given model (localized placeholder when blank). */
+    function ucShapeName(source: Model, type: "actor" | "usecase" | "boundary", id: string): string {
+        if (type === "actor") {
+            const actor = findActor(source, id);
+            return actor ? actorTreeName(actor) : "";
+        }
+        if (type === "usecase") {
+            const node = findUseCase(source, id);
+            return node ? useCaseTreeName(node) : "";
+        }
+        const boundary = findBoundary(source, id);
+        return boundary ? boundaryTreeName(boundary) : "";
+    }
+
+    /** Runs the D1 use case overlap solver inside the same store update; returns the moved keys. */
+    function applyUcAvoid(m: Model, active: readonly string[] | null): string[] {
+        if (!m.useCase) {
+            return [];
+        }
+        const result = legalizeUseCase(m.useCase, active);
+        if (result.count > 0) {
+            m.useCase = result.useCase;
+        }
+        return result.moved.map((entry) => entry.key);
+    }
+
+    function createUcFromMenu(kind: "actor" | "usecase" | "boundary"): void {
+        const cm = createMenu;
+        if (!cm) {
+            return;
+        }
+        closeCreateMenu();
+        if (kind === "actor") {
+            createUcActor();
+            return;
+        }
+        if (kind === "usecase") {
+            createUcUseCase(cm.boundaryId, { x: cm.vx, y: cm.vy });
+            return;
+        }
+        createUcBoundary();
+    }
+
+    function createUcActor(): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const actor = addActor(m);
+            box.id = actor.id;
+            applyUcAvoid(m, [`actor:${actor.id}`]);
+        });
+        if (box.id === "") {
+            return;
+        }
+        ucSelection = { type: "actor", id: box.id };
+        showToast(t("toastUcCreatedActor"));
+    }
+
+    function createUcBoundary(): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const boundary = addBoundary(m);
+            box.id = boundary.id;
+        });
+        if (box.id === "") {
+            return;
+        }
+        ucSelection = { type: "boundary", id: box.id };
+        showToast(t("toastUcCreatedBoundary"));
+    }
+
+    /**
+     * Creates a use case. With `at` (double-click blank) the raw landing spot is centred on the
+     * pointer (clamped ≥ 0); without it, inside a boundary the use case lands at the boundary's
+     * bottom-left inner corner, otherwise the automatic layout places it. The active-shape solver
+     * then moves it out of any overlap (silently — the creation toast does not mention avoidance).
+     */
+    function createUcUseCase(boundaryId: string | null, at?: { x: number; y: number }): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const before = computeUseCaseLayout(m.useCase);
+            const sh = before.shift;
+            const node = addUseCase(m, boundaryId, "新用例");
+            if (!node) {
+                return;
+            }
+            box.id = node.id;
+            const size = ucUseCaseBox(useCaseDisplayName(node));
+            let spot: { x: number; y: number } | null = null;
+            if (at) {
+                spot = {
+                    x: Math.max(0, Math.round(at.x - sh.x - size.w / 2)),
+                    y: Math.max(0, Math.round(at.y - sh.y - size.h / 2))
+                };
+            } else if (boundaryId) {
+                const bb = before.boundaryBoxes[boundaryId];
+                if (bb) {
+                    spot = {
+                        x: Math.max(0, Math.round(bb.x - sh.x + UC_GEOM.BND_PAD)),
+                        y: Math.max(0, Math.round(bb.y - sh.y + bb.h - UC_GEOM.BND_PAD - size.h))
+                    };
+                }
+            }
+            if (spot) {
+                setUseCaseLayoutOverride(m, "usecase", node.id, spot.x, spot.y);
+            }
+            applyUcAvoid(m, [`usecase:${node.id}`]);
+        });
+        if (box.id === "") {
+            return;
+        }
+        ucSelection = { type: "usecase", id: box.id };
+        const after = store.getState().file.model;
+        const boundary = boundaryId ? findBoundary(after, boundaryId) : undefined;
+        showToast(boundary ? tf("toastUcCreatedUseCaseIn", { boundary: boundaryTreeName(boundary) }) : t("toastUcCreatedUseCase"));
+    }
+
+    function ucContextBoundaryId(): string | null {
+        if (ucSelection?.type === "boundary") {
+            return ucSelection.id;
+        }
+        if (ucSelection?.type === "usecase") {
+            const node = selectedUcUseCase;
+            return node ? node.boundaryId : null;
+        }
+        return null;
+    }
+
+    function onAddUcActor(): void {
+        createUcActor();
+    }
+    function onAddUcUseCase(): void {
+        createUcUseCase(ucContextBoundaryId());
+    }
+    function onAddUcBoundary(): void {
+        createUcBoundary();
+    }
+
+    /** Canvas drag release: write override (+ boundary change), settle overlap, toast (§20.5.2 / §20.5.3). */
+    function onUcMoveCommit(commit: UcMoveCommit): void {
+        const { type, id, x, y, targetBoundaryId, startBoundaryId } = commit;
+        const moved: { keys: string[] } = { keys: [] };
+        store.update((m) => {
+            setUseCaseLayoutOverride(m, type, id, x, y);
+            if (type === "usecase" && targetBoundaryId !== startBoundaryId) {
+                setUseCaseBoundary(m, id, targetBoundaryId);
+            }
+            moved.keys = applyUcAvoid(m, [`${type}:${id}`]);
+        });
+        const after = store.getState().file.model;
+        const name = ucShapeName(after, type, id);
+        const suffix = moved.keys.length > 0 ? avoidSuffixText(after, moved.keys) : "";
+        if (type === "usecase" && targetBoundaryId !== startBoundaryId) {
+            if (targetBoundaryId) {
+                const boundary = findBoundary(after, targetBoundaryId);
+                showToast(appendAvoidSuffix(tf("toastUcMovedIn", { boundary: boundary ? boundaryTreeName(boundary) : "" }), suffix), 3200);
+            } else {
+                showToast(appendAvoidSuffix(t("toastUcMovedOut"), suffix), 3200);
+            }
+            return;
+        }
+        showToast(appendAvoidSuffix(tf("toastNodeMoved", { name }), suffix), 3400);
+    }
+
+    /** ＋ handle link release: create the relation through the shared §20.1.2 rules and report per kind. */
+    function onUcLinkCreated(link: UcLinkCreated): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const result = addUseCaseRelation(m, { kind: link.kind, fromId: link.fromId, toId: link.toId, label: "" });
+            if (result.ok) {
+                box.id = result.relation.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        ucSelection = { type: "relation", id: box.id };
+        const uc = store.getState().file.model.useCase;
+        const fromName = ucNodeTreeName(uc, link.fromId);
+        const toName = ucNodeTreeName(uc, link.toId);
+        if (link.kind === "ASSOCIATION") {
+            showToast(tf("toastUcLinkAssociation", { from: fromName, to: toName }), 3200);
+        } else if (link.kind === "GENERALIZATION") {
+            showToast(tf("toastUcLinkGeneralization", { from: fromName, to: toName }), 3000);
+        } else {
+            showToast(tf("toastUcLinkInclude", { from: fromName, to: toName }), 3200);
+        }
+    }
+
+    /** Inline rename commit from the canvas: write the name, settle size-change overlaps, toast avoidance. */
+    function onUcRenameCommit(type: "actor" | "usecase" | "boundary", id: string, name: string): void {
+        const moved: { keys: string[] } = { keys: [] };
+        store.update((m) => {
+            if (type === "actor") {
+                setActorName(m, id, name);
+            } else if (type === "usecase") {
+                setUseCaseName(m, id, name);
+            } else {
+                setBoundaryName(m, id, name);
+            }
+            moved.keys = applyUcAvoid(m, type === "boundary" ? null : [`${type}:${id}`]);
+        });
+        if (moved.keys.length > 0) {
+            showToast(avoidToastText(store.getState().file.model, moved.keys), 2800);
+        }
+    }
+
+    function openDeleteConfirmLine(kind: "actor" | "usecase", id: string): void {
+        const actor = kind === "actor" ? findActor(model, id) : undefined;
+        const node = kind === "usecase" ? findUseCase(model, id) : undefined;
+        const name = actor ? actorTreeName(actor) : node ? useCaseTreeName(node) : "";
+        if (!name && !actor && !node) {
+            return;
+        }
+        const n = useCaseRelationCountForNode(model, id);
+        const lines = [tf(kind === "actor" ? "deleteUcActorQuestion" : "deleteUcUseCaseQuestion", { name })];
+        if (n > 0) {
+            lines.push(tf("deleteClassifierImpact", { n }));
+        }
+        askConfirm(kind === "actor" ? t("deleteUcActorTitle") : t("deleteUcUseCaseTitle"), lines, () => {
+            store.update((m) => {
+                if (kind === "actor") {
+                    deleteActor(m, id);
+                } else {
+                    deleteUseCase(m, id);
+                }
+            });
+            if (ucSelection && ucSelection.id === id) {
+                ucSelection = null;
+            }
+            showToast(kind === "actor" ? t("toastUcDeletedActor") : t("toastUcDeletedUseCase"));
+        });
+    }
+
+    function requestDeleteUcSelected(): boolean {
+        const sel = ucSelection;
+        if (!sel) {
+            return false;
+        }
+        if (sel.type === "actor") {
+            if (!findActor(model, sel.id)) {
+                return false;
+            }
+            openDeleteConfirmLine("actor", sel.id);
+            return true;
+        }
+        if (sel.type === "usecase") {
+            if (!findUseCase(model, sel.id)) {
+                return false;
+            }
+            openDeleteConfirmLine("usecase", sel.id);
+            return true;
+        }
+        if (sel.type === "boundary") {
+            const boundary = findBoundary(model, sel.id);
+            if (!boundary) {
+                return false;
+            }
+            const n = boundaryUseCaseCount(model, sel.id);
+            const lines = [tf("deleteUcBoundaryQuestion", { name: boundaryTreeName(boundary) })];
+            if (n > 0) {
+                lines.push(tf("deleteUcBoundaryImpact", { n }));
+            }
+            const id = boundary.id;
+            askConfirm(t("deleteUcBoundaryTitle"), lines, () => {
+                store.update((m) => {
+                    deleteBoundary(m, id);
+                });
+                if (ucSelection && ucSelection.id === id) {
+                    ucSelection = null;
+                }
+                showToast(t("toastUcDeletedBoundary"));
+            });
+            return true;
+        }
+        const relation = findUseCaseRelation(model, sel.id);
+        if (!relation) {
+            return false;
+        }
+        const uc = model.useCase;
+        const lines = [
+            tf("deleteRelationQuestion", {
+                kind: ucRelShort(relation.kind),
+                from: ucNodeTreeName(uc, relation.fromId),
+                to: ucNodeTreeName(uc, relation.toId)
+            })
+        ];
+        const id = relation.id;
+        askConfirm(t("deleteRelationTitle"), lines, () => {
+            store.update((m) => {
+                deleteUseCaseRelation(m, id);
+            });
+            if (ucSelection && ucSelection.id === id) {
+                ucSelection = null;
+            }
+            showToast(t("toastDeletedRelation"));
+        });
+        return true;
+    }
+
+    // ---- v1.10 §20.7: use case relation-kind picker (reuses the §18 picker component) ----
+
+    async function openUcKindMenu(relationId: string, clientX: number, clientY: number): Promise<void> {
+        if (confirmState || exportState || helpOpen) {
+            return;
+        }
+        const uc = model.useCase;
+        const relation = uc?.relations.find((item) => item.id === relationId);
+        if (!uc || !relation) {
+            return;
+        }
+        const fromKind = useCaseNodeKind(uc, relation.fromId);
+        const toKind = useCaseNodeKind(uc, relation.toId);
+        if (!fromKind || !toKind) {
+            return;
+        }
+        closeCreateMenu();
+        switcher?.closeMenu?.();
+        const options: KindMenuOption[] = useCaseKindsFor(fromKind, toKind).map((kind) => {
+            const current = kind === relation.kind;
+            return {
+                kind,
+                current,
+                duplicate: !current && findDuplicateUseCaseRelation(uc, kind, relation.fromId, relation.toId, relation.id) !== undefined
+            };
+        });
+        kindMenu = {
+            domain: "usecase",
+            relationId,
+            fromName: ucNodeTreeName(uc, relation.fromId),
+            toName: ucNodeTreeName(uc, relation.toId),
+            clientX,
+            clientY,
+            options
+        };
+        kindMenuSize = { w: 0, h: 0 };
+        await tick();
+        if (!kindMenu || !kindMenuEl) {
+            return;
+        }
+        const w = kindMenuEl.offsetWidth;
+        const h = kindMenuEl.offsetHeight;
+        if (w > 0 || h > 0) {
+            kindMenuSize = { w, h };
+        }
+        const target =
+            kindMenuEl.querySelector<HTMLButtonElement>('.uml-kind-item[aria-checked="true"]') ??
+            kindMenuEl.querySelector<HTMLButtonElement>('.uml-kind-item:not([aria-disabled="true"])');
+        target?.focus();
+    }
+
+    /** Picks a use case relation kind: only `kind` changes (id / endpoints kept); current closes; rejected keeps open. */
+    function chooseUcKind(kind: UseCaseRelationKind): void {
+        const menu = kindMenu;
+        if (!menu || menu.domain !== "usecase") {
+            return;
+        }
+        const uc = model.useCase;
+        const relation = uc?.relations.find((item) => item.id === menu.relationId);
+        if (!uc || !relation) {
+            closeKindMenu();
+            return;
+        }
+        if (kind === relation.kind) {
+            closeKindMenu();
+            return;
+        }
+        const error = useCaseLinkError(uc, kind, relation.fromId, relation.toId, relation.id);
+        if (error !== null) {
+            showToast(tf("toastEdgeKindFailed", { reason: localizeReason(error, english) }));
+            return;
+        }
+        const relationId = relation.id;
+        store.update((m) => {
+            setUseCaseRelationKind(m, relationId, kind);
+        });
+        closeKindMenu();
+        showToast(tf("toastUcKindSwitched", { kind: ucRelShort(kind) }), 2600);
     }
 
     function onDocumentMouseDown(event: MouseEvent): void {
@@ -1768,6 +2416,13 @@
             const target = event.target as HTMLElement | null;
             const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
             const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
+            if (activeDiagram === "usecase") {
+                if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && !kindMenu && !ucDragging && ucSelection) {
+                    event.preventDefault();
+                    void ucCanvasRef?.startRenameSelected?.();
+                }
+                return;
+            }
             const sel = selection;
             if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && sel) {
                 if (sel.type === "classifier" && model.classifiers.some((item) => item.id === sel.id)) {
@@ -1804,14 +2459,29 @@
             if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging) {
                 return;
             }
+            if (activeDiagram === "usecase") {
+                if (kindMenu || ucDragging) {
+                    return;
+                }
+                if (requestDeleteUcSelected()) {
+                    event.preventDefault();
+                }
+                return;
+            }
             if (requestDeleteSelected()) {
                 event.preventDefault();
             }
             return;
         }
         if (event.key === "Escape") {
-            // v1.6 §12.2: Esc order — cancel drag → dialogs → create menu → project menu → exit system
-            // fullscreen → exit canvas fullscreen. ClassPreview's own window handler cancels the drag.
+            // v1.6 §12.2 / v1.10 §20.5: Esc order — cancel drag → dialogs → create menu → project menu →
+            // exit system fullscreen → exit canvas fullscreen. The use case canvas drag cancels here;
+            // the class preview cancels its own drag in its window handler.
+            if (ucDragging) {
+                event.preventDefault();
+                ucCanvasRef?.cancelDrag?.();
+                return;
+            }
             if (canvasDragging) {
                 return;
             }
@@ -1859,7 +2529,7 @@
         if (!(event.ctrlKey || event.metaKey)) {
             return;
         }
-        if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || isEmptyModel) {
+        if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || activeEmpty) {
             return;
         }
         if (event.key === "=" || event.key === "+") {
@@ -1914,7 +2584,7 @@
     }
 
     async function zoomStep(direction: 1 | -1, anchor?: { x: number; y: number }): Promise<void> {
-        if (isEmptyModel) {
+        if (activeEmpty) {
             return;
         }
         const next = stepZoom(zoom, direction);
@@ -1925,7 +2595,7 @@
     }
 
     function zoomWheelStep(direction: 1 | -1, anchor: { x: number; y: number }): void {
-        if (isEmptyModel) {
+        if (activeEmpty) {
             return;
         }
         const next = wheelZoom(zoom, direction);
@@ -1936,17 +2606,18 @@
     }
 
     async function zoomReset100(): Promise<void> {
-        if (isEmptyModel || Math.abs(zoom - 1) < 0.001) {
+        if (activeEmpty || Math.abs(zoom - 1) < 0.001) {
             return;
         }
         await applyZoom(1, viewportCenter());
     }
 
     async function zoomFit(): Promise<void> {
-        if (isEmptyModel || !scrollEl) {
+        if (activeEmpty || !scrollEl) {
             return;
         }
-        const fit = fitZoom(layoutSize.w, layoutSize.h, scrollEl.clientWidth, scrollEl.clientHeight);
+        const size = activeDiagram === "usecase" ? ucLayoutSize : layoutSize;
+        const fit = fitZoom(size.w, size.h, scrollEl.clientWidth, scrollEl.clientHeight);
         await applyZoom(fit);
         if (scrollEl) {
             scrollEl.scrollLeft = 0;
@@ -1960,7 +2631,7 @@
             return;
         }
         event.preventDefault();
-        if (isEmptyModel) {
+        if (activeEmpty) {
             return;
         }
         const nowMs = Date.now();
@@ -2133,6 +2804,10 @@
         leftHidden = false;
         rightHidden = false;
         selection = null;
+        ucSelection = null;
+        activeDiagram = "class";
+        canvasDragging = false;
+        ucDragging = false;
         zoom = 1;
         // v1.9 §19.4: tree collapse is pure view state — switching / creating / copying / deleting a
         // project shows every package expanded again.
@@ -2343,15 +3018,19 @@
     function doLoadSample(): void {
         discardInlineEdits();
         closeKindMenu();
+        closeCreateMenu();
+        ucCanvasRef?.cancelDrag?.();
         collapsedTree = [];
-        store.replaceModel(createSampleModel());
+        // v1.10 §20.1.3: 加载示例 loads BOTH the class diagram sample and the use case diagram sample.
+        store.replaceModel(createSampleProjectModel());
         selection = null;
+        ucSelection = null;
         zoom = 1;
         showToast(t("toastSampleLoaded"));
     }
 
     function requestLoadSample(): void {
-        if (isEmptyModel) {
+        if (isEmptyBoth) {
             doLoadSample();
             return;
         }
@@ -2361,9 +3040,12 @@
     function doClearModel(): void {
         discardInlineEdits();
         closeKindMenu();
+        closeCreateMenu();
+        ucCanvasRef?.cancelDrag?.();
         collapsedTree = [];
         store.replaceModel(createEmptyModel());
         selection = null;
+        ucSelection = null;
         zoom = 1;
         showToast(t("toastCleared"));
     }
@@ -2671,6 +3353,21 @@
         if (!hasManualLayout) {
             return;
         }
+        if (activeDiagram === "usecase") {
+            askConfirm(
+                t("confirmResetUcTitle"),
+                [t("confirmResetUcLine")],
+                () => {
+                    ucCanvasRef?.cancelDrag?.();
+                    store.update((m) => {
+                        clearUseCaseLayout(m);
+                    });
+                    showToast(t("resetLayoutDone"));
+                },
+                t("resetLayout")
+            );
+            return;
+        }
         askConfirm(
             t("resetLayout"),
             [t("resetLayoutConfirmLine")],
@@ -2741,17 +3438,26 @@
             selection = null;
             return;
         }
-        if (!issue.ownerId) {
+        const target = exportIssueTarget(issue);
+        if (!target) {
             return;
         }
-        if (issue.ownerKind === "package") {
-            selection = { type: "package", id: issue.ownerId };
-        } else if (issue.ownerKind === "classifier") {
-            selection = { type: "classifier", id: issue.ownerId };
-        } else if (issue.ownerKind === "relation") {
-            selection = { type: "relation", id: issue.ownerId };
-        } else if (issue.ownerKind === "note") {
-            selection = { type: "note", id: issue.ownerId };
+        if (target.diagram === "useCase") {
+            if (activeDiagram !== "usecase") {
+                setActiveDiagram("usecase");
+            }
+            const sel = target.selection;
+            if (sel.type === "actor" || sel.type === "usecase" || sel.type === "boundary" || sel.type === "relation") {
+                ucSelection = { type: sel.type, id: sel.id };
+            }
+            return;
+        }
+        if (activeDiagram !== "class") {
+            setActiveDiagram("class");
+        }
+        const sel = target.selection;
+        if (sel.type === "package" || sel.type === "classifier" || sel.type === "relation" || sel.type === "note") {
+            selection = { type: sel.type, id: sel.id };
         }
     }
 
@@ -2897,6 +3603,34 @@
                 onDelete={onProjectDeleteRequest}
                 onCreate={() => void onProjectCreate()}
             />
+            <div class="uml-view-tabs" role="tablist" aria-label={t("viewTabsAria")} data-testid="view-tabs">
+                <button
+                    id="uml-tab-class"
+                    class="uml-view-tab"
+                    class:is-on={activeDiagram === "class"}
+                    type="button"
+                    role="tab"
+                    data-view="class"
+                    data-testid="view-tab-class"
+                    aria-selected={activeDiagram === "class" ? "true" : "false"}
+                    tabindex={activeDiagram === "class" ? 0 : -1}
+                    onclick={() => setActiveDiagram("class")}
+                    onkeydown={(event) => onViewTabKeyDown(event, "class")}>{t("viewTabClass")}</button
+                >
+                <button
+                    id="uml-tab-usecase"
+                    class="uml-view-tab"
+                    class:is-on={activeDiagram === "usecase"}
+                    type="button"
+                    role="tab"
+                    data-view="usecase"
+                    data-testid="view-tab-usecase"
+                    aria-selected={activeDiagram === "usecase" ? "true" : "false"}
+                    tabindex={activeDiagram === "usecase" ? 0 : -1}
+                    onclick={() => setActiveDiagram("usecase")}
+                    onkeydown={(event) => onViewTabKeyDown(event, "usecase")}>{t("viewTabUseCase")}</button
+                >
+            </div>
             <span class="uml-save" data-testid="save-status" data-state={saveState} title={storeState.error || ""}>
                 {saveText}
                 {#if storeState.error}
@@ -2939,27 +3673,34 @@
         <ModelTree
             {model}
             {selection}
+            {ucSelection}
+            {activeDiagram}
             collapsed={collapsedTree}
             onSelect={setSelection}
+            onSelectUc={onTreeSelectUc}
+            onActivateCat={(view) => setActiveDiagram(view)}
             onToggle={toggleTreeKey}
             onAddPackage={addTopPackage}
             onAddClass={addClassInContext}
             onAddInterface={addInterfaceInContext}
+            onAddActor={onAddUcActor}
+            onAddUseCase={onAddUcUseCase}
+            onAddBoundary={onAddUcBoundary}
         />
 
-        <section class="uml-pane uml-canvas-pane" aria-label={t("canvasAria")}>
+        <section class="uml-pane uml-canvas-pane" aria-label={canvasAriaText} data-view={activeDiagram}>
             <div class="uml-canvas-cap">
                 <span id="uml-canvas-caption" data-testid="canvas-caption">
-                    {isEmptyModel ? t("canvasCaptionEmpty") : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })}
+                    {canvasCaptionText}
                 </span>
                 <div class="uml-cap-right">
-                    <span class="uml-cap-hint">{t("canvasHint")}</span>
+                    <span class="uml-cap-hint" title={canvasHintTitle}>{canvasHintText}</span>
                     <div class="uml-zoom-tools" role="toolbar" aria-label={t("zoomToolbarAria")}>
                         <button
                             id="uml-zoom-out"
                             class="uml-zoom-btn"
                             type="button"
-                            disabled={isEmptyModel || zoomAtMin}
+                            disabled={activeEmpty || zoomAtMin}
                             title={t("zoomOutTitle")}
                             aria-label={t("zoomOut")}
                             onclick={() => void zoomStep(-1)}>−</button
@@ -2969,7 +3710,7 @@
                             class="uml-zoom-pct"
                             type="button"
                             data-testid="zoom-pct"
-                            disabled={isEmptyModel}
+                            disabled={activeEmpty}
                             title={t("zoomResetTitle")}
                             aria-label={tf("zoomPctAria", { pct: zoomPct })}
                             onclick={() => void zoomReset100()}>{zoomPct}</button
@@ -2978,7 +3719,7 @@
                             id="uml-zoom-in"
                             class="uml-zoom-btn"
                             type="button"
-                            disabled={isEmptyModel || zoomAtMax}
+                            disabled={activeEmpty || zoomAtMax}
                             title={t("zoomInTitle")}
                             aria-label={t("zoomIn")}
                             onclick={() => void zoomStep(1)}>＋</button
@@ -2987,7 +3728,7 @@
                             id="uml-zoom-fit"
                             class="uml-btn ghost sm"
                             type="button"
-                            disabled={isEmptyModel}
+                            disabled={activeEmpty}
                             title={t("zoomFitTitle")}
                             onclick={() => void zoomFit()}>{t("zoomFit")}</button
                         >
@@ -2996,7 +3737,7 @@
                             class="uml-btn ghost sm"
                             type="button"
                             disabled={!hasManualLayout}
-                            title={t("resetLayoutTitle")}
+                            title={activeDiagram === "usecase" ? t("confirmResetUcTitle") : t("resetLayoutTitle")}
                             onclick={requestResetLayout}>{t("resetLayout")}</button
                         >
                         <button
@@ -3053,7 +3794,8 @@
             </div>
             <div class="uml-canvas-scroll" bind:this={scrollEl}>
                 <div class="uml-canvas-stage">
-                    {#if isEmptyModel}
+                    {#if activeEmpty}
+                        {#if activeDiagram === "class"}
                         <div class="uml-empty-state" data-testid="empty-state">
                             <div class="uml-empty-ico" aria-hidden="true">✦</div>
                             <h4>{t("emptyTitle")}</h4>
@@ -3067,8 +3809,24 @@
                                 </button>
                             </div>
                         </div>
+                        {:else}
+                        <div class="uml-empty-state" data-testid="uc-empty-state" data-view="usecase">
+                            <div class="uml-empty-ico" aria-hidden="true">✦</div>
+                            <h4>{t("ucEmptyTitle")}</h4>
+                            <p>{t("ucEmptyDesc")}</p>
+                            <div class="uml-empty-acts">
+                                <button id="uml-empty-add-actor" class="uml-btn primary" type="button" data-testid="uc-empty-add" onclick={createUcActor}>
+                                    {t("ucEmptyAddActor")}
+                                </button>
+                                <button id="uml-uc-empty-sample" class="uml-btn" type="button" data-testid="uc-empty-sample" onclick={requestLoadSample}>
+                                    {t("emptySample")}
+                                </button>
+                            </div>
+                        </div>
+                        {/if}
                     {:else}
                         <div class="uml-canvas-wrap">
+                            {#if activeDiagram === "class"}
                             <ClassPreview
                                 model={displayModel}
                                 {selection}
@@ -3165,6 +3923,23 @@
                                     <div id="inline-note-err" class="inline-note-err" role="alert" hidden={!noteError}>{t("noteRequired")}</div>
                                 </div>
                             {/if}
+                            {:else}
+                            <UseCaseCanvas
+                                bind:this={ucCanvasRef}
+                                useCase={model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }}
+                                selection={ucSelection}
+                                {zoom}
+                                interactive={!confirmState && !helpOpen && !exportState}
+                                onSelect={setUcSelection}
+                                onMoveCommit={onUcMoveCommit}
+                                onLinkCreated={onUcLinkCreated}
+                                onOpenCreateMenu={onUcOpenCreateMenu}
+                                onOpenKindPicker={(pick) => void openUcKindMenu(pick.relationId, pick.clientX, pick.clientY)}
+                                onToast={(message, ms) => showToast(message, ms)}
+                                onRenameCommit={onUcRenameCommit}
+                                onDraggingChange={(value) => (ucDragging = value)}
+                            />
+                            {/if}
                         </div>
                     {/if}
                 </div>
@@ -3173,7 +3948,11 @@
         </section>
 
         <aside id="uml-form" class="uml-pane uml-form-pane" aria-label={t("formAria")}>
-            {#if selectedPackage}
+            {#if activeDiagram === "usecase"}
+                <div class="uml-uc-form-placeholder" data-testid="uc-form-placeholder" data-uc-sel-type={ucSelection?.type ?? ""}>
+                    {ucSelection ? ucPlaceholderText : t("ucFormPlaceholderNone")}
+                </div>
+            {:else if selectedPackage}
                 {#key selectedPackage.id}
                     <PackageForm
                         bind:this={packageForm}
@@ -3252,17 +4031,35 @@
             onkeydown={onCreateMenuKeyDown}
         >
             <div class="uml-create-target" data-testid="create-target">
-                {createMenu.pkgId !== null ? tf("createMenuInPkg", { pkg: pkgDisplayName(createMenu.pkgId) }) : t("createMenuTop")}
+                {#if createMenu.view === "usecase"}
+                    {createMenu.boundaryId
+                        ? tf("ucCreateMenuInBoundary", { boundary: boundaryTreeName(findBoundary(model, createMenu.boundaryId) ?? { name: "" }) })
+                        : t("ucCreateMenuOutside")}
+                {:else}
+                    {createMenu.pkgId !== null ? tf("createMenuInPkg", { pkg: pkgDisplayName(createMenu.pkgId) }) : t("createMenuTop")}
+                {/if}
             </div>
-            <button class="uml-create-item" type="button" role="menuitem" data-create="class" onclick={() => createFromMenu("class")}>
-                <span class="uml-create-ico class" aria-hidden="true">C</span><span>{t("createMenuClass")}</span>
-            </button>
-            <button class="uml-create-item" type="button" role="menuitem" data-create="interface" onclick={() => createFromMenu("interface")}>
-                <span class="uml-create-ico interface" aria-hidden="true">I</span><span>{t("createMenuInterface")}</span>
-            </button>
-            <button class="uml-create-item" type="button" role="menuitem" data-create="pkg" onclick={() => createFromMenu("pkg")}>
-                <span class="uml-create-ico pkg" aria-hidden="true">P</span><span>{t("createMenuPackage")}</span>
-            </button>
+            {#if createMenu.view === "usecase"}
+                <button class="uml-create-item" type="button" role="menuitem" data-create="actor" onclick={() => createUcFromMenu("actor")}>
+                    <span class="uml-create-ico uc-actor" aria-hidden="true">A</span><span>{t("ucLegendActor")}</span>
+                </button>
+                <button class="uml-create-item" type="button" role="menuitem" data-create="usecase" onclick={() => createUcFromMenu("usecase")}>
+                    <span class="uml-create-ico uc-usecase" aria-hidden="true">U</span><span>{t("ucLegendUseCase")}</span>
+                </button>
+                <button class="uml-create-item" type="button" role="menuitem" data-create="boundary" onclick={() => createUcFromMenu("boundary")}>
+                    <span class="uml-create-ico uc-boundary" aria-hidden="true">B</span><span>{t("treeSubBoundary")}</span>
+                </button>
+            {:else}
+                <button class="uml-create-item" type="button" role="menuitem" data-create="class" onclick={() => createFromMenu("class")}>
+                    <span class="uml-create-ico class" aria-hidden="true">C</span><span>{t("createMenuClass")}</span>
+                </button>
+                <button class="uml-create-item" type="button" role="menuitem" data-create="interface" onclick={() => createFromMenu("interface")}>
+                    <span class="uml-create-ico interface" aria-hidden="true">I</span><span>{t("createMenuInterface")}</span>
+                </button>
+                <button class="uml-create-item" type="button" role="menuitem" data-create="pkg" onclick={() => createFromMenu("pkg")}>
+                    <span class="uml-create-ico pkg" aria-hidden="true">P</span><span>{t("createMenuPackage")}</span>
+                </button>
+            {/if}
         </div>
     {/if}
 
@@ -3293,12 +4090,12 @@
                     tabindex="-1"
                     aria-checked={option.current ? "true" : "false"}
                     aria-disabled={option.duplicate ? "true" : undefined}
-                    title={option.duplicate ? tf("edgeKindDuplicateTitle", { kind: relShort(option.kind) }) : undefined}
+                    title={option.duplicate ? tf("edgeKindDuplicateTitle", { kind: shortKindLabel(option.kind) }) : undefined}
                     data-kind={option.kind}
                     onclick={() => onKindItemClick(option)}
                 >
                     <span class="uml-kind-glyph" aria-hidden="true">{@html kindGlyphSvg(option.kind)}</span>
-                    <span class="uml-kind-name">{relShort(option.kind)}</span>
+                    <span class="uml-kind-name">{shortKindLabel(option.kind)}</span>
                     {#if option.current}<span class="uml-kind-chk" aria-hidden="true">✓</span>{/if}
                     {#if option.duplicate}<span class="uml-kind-note">{t("edgeKindDuplicateNote")}</span>{/if}
                 </button>

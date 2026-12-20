@@ -25,8 +25,11 @@ function expectNoPlaceholderCopy(text: string): void {
 describe("no diagram-type tabs or placeholders (AC-34)", () => {
     it("renders the class modeling workspace directly without tabs or placeholder pages (zh)", async () => {
         const { container, store } = await mountPanel({ model: sample() });
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
-        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
+        // v1.10 §20.2: real view tabs 类图 | 用例图 (no placeholder / future pages).
+        const tabs = container.querySelectorAll('[role="tab"]');
+        expect(tabs).toHaveLength(2);
+        expect(tabs[0].textContent).toBe("类图");
+        expect(tabs[1].textContent).toBe("用例图");
         expect(container.querySelector("#uml-future-view")).toBeNull();
         expect(queryByTestId(container, "empty-state")).toBeNull();
         const workspace = container.querySelector("#uml-workspace") as HTMLElement;
@@ -65,7 +68,7 @@ describe("no diagram-type tabs or placeholders (AC-34)", () => {
         expect(workspace.hasAttribute("hidden")).toBe(false);
         expect(queryByTestId(container, "empty-state")).not.toBeNull();
         expect(container.querySelector("#uml-future-view")).toBeNull();
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
         expectNoPlaceholderCopy(container.textContent ?? "");
     });
 });
@@ -76,7 +79,9 @@ describe("English UI (AC-27)", () => {
         expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML-DDD");
         expect(byTestId(container, "tree-counts").textContent).toBe("3 packages · 5 classes · 1 interface");
         expect(container.querySelector("#uml-model-name")?.getAttribute("placeholder")).toBe("Untitled project");
-        expect(container.querySelector('[role="tablist"]')).toBeNull();
+        const tabs = container.querySelectorAll('[role="tab"]');
+        expect(tabs[0].textContent).toBe("Class Diagram");
+        expect(tabs[1].textContent).toBe("Use Case Diagram");
         expect(container.querySelector("#uml-btn-help")?.textContent).toBe("Notes & scope");
         expect(container.querySelector("#uml-btn-sample")?.textContent).toBe("Load sample");
         expect(container.querySelector("#uml-btn-export")?.textContent?.trim()).toBe("Export .drawio");

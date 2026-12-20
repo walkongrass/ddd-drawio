@@ -3,32 +3,61 @@
     import { noun, t, tf } from "@/i18n";
     import type { Selection } from "@/model/uml/operations";
     import { modelCounts } from "@/model/uml/sample";
+    import { hasUseCaseContent, useCaseCounts } from "@/model/uml/useCase";
     import type { ClassifierKind, Model, PackageNode } from "@/model/uml/types";
-    import { classifierTreeName, packageTreeName } from "./display";
+    import {
+        actorTreeName,
+        boundaryTreeName,
+        classifierTreeName,
+        packageTreeName,
+        useCaseTreeName,
+        type UcSelection
+    } from "./display";
 
     /** Group row id (`data-tree-group`) and its toggle key inside the collapsed set. */
     const UNASSIGNED_GROUP = "__unassigned__";
     const UNASSIGNED_KEY = "group:__unassigned__";
+    /** v1.10 §20.3: category rows + use case tree toggle keys. */
+    const CAT_CLASS_KEY = "cat:class";
+    const CAT_USECASE_KEY = "cat:usecase";
+    const UC_GROUP_ACTORS = "ucgroup:actors";
+    const UC_GROUP_UNASSIGNED = "ucgroup:unassigned";
+
+    type ActiveDiagram = "class" | "usecase";
 
     let {
         model,
         selection,
+        ucSelection,
+        activeDiagram,
         collapsed,
         onSelect,
+        onSelectUc,
+        onActivateCat,
         onToggle,
         onAddPackage,
         onAddClass,
-        onAddInterface
+        onAddInterface,
+        onAddActor,
+        onAddUseCase,
+        onAddBoundary
     }: {
         model: Model;
         selection: Selection | null;
-        /** v1.9 §19: collapsed tree keys ("pkg:<id>" / "group:__unassigned__") — pure view state. */
+        ucSelection: UcSelection | null;
+        activeDiagram: ActiveDiagram;
+        /** v1.9 §19 / v1.10 §20.3: collapsed tree keys — pure view state, never persisted. */
         collapsed: string[];
         onSelect: (selection: Selection) => void;
+        onSelectUc: (selection: { type: "actor" | "usecase" | "boundary"; id: string }) => void;
+        onActivateCat: (view: ActiveDiagram) => void;
         onToggle: (key: string) => void;
         onAddPackage: () => void;
         onAddClass: () => void;
         onAddInterface: () => void;
+        onAddActor: () => void;
+        onAddUseCase: () => void;
+        onAddBoundary: () => void;
     } = $props();
 
     interface TreeRow {
@@ -47,7 +76,27 @@
     }
 
     const counts = $derived(modelCounts(model));
-    const isEmpty = $derived(model.packages.length === 0 && model.classifiers.length === 0);
+    const ucCounts = $derived(useCaseCounts(model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }));
+    const hasClassContent = $derived(model.packages.length > 0 || model.classifiers.length > 0);
+    const hasUcContent = $derived(hasUseCaseContent(model.useCase));
+    const bothEmpty = $derived(!hasClassContent && !hasUcContent);
+    const classCatCollapsed = $derived(collapsed.includes(CAT_CLASS_KEY));
+    const ucCatCollapsed = $derived(collapsed.includes(CAT_USECASE_KEY));
+
+    const countsText = $derived(
+        activeDiagram === "usecase"
+            ? tf("treeCountsUseCase", { actors: ucCounts.actors, useCases: ucCounts.useCases, boundaries: ucCounts.boundaries })
+            : tf("treeCounts", {
+                  pkgs: counts.packages,
+                  classes: counts.classes,
+                  interfaces: counts.interfaces,
+                  pkgsNoun: noun("treeNounPackage", counts.packages),
+                  classesNoun: noun("treeNounClass", counts.classes),
+                  interfacesNoun: noun("treeNounInterface", counts.interfaces)
+              })
+    );
+
+    // ---- Class diagram rows (under the 类图 category: depth shifted +1) ----
 
     const rows = $derived.by<TreeRow[]>(() => {
         const out: TreeRow[] = [];
@@ -127,6 +176,44 @@
         return out;
     });
 
+    // ---- Use case rows (under the 用例图 category, fixed order: boundaries → actors group → unassigned group) ----
+
+    interface UcUseCaseRow {
+        id: string;
+        name: string;
+    }
+
+    const ucBoundaryRows = $derived.by(() => {
+        const uc = model.useCase;
+        if (!uc) {
+            return [];
+        }
+        const collapsedSet = new Set(collapsed);
+        return uc.boundaries.map((boundary) => {
+            const toggleKey = `sb:${boundary.id}`;
+            const kids: UcUseCaseRow[] = uc.useCases
+                .filter((node) => node.boundaryId === boundary.id)
+                .map((node) => ({ id: node.id, name: useCaseTreeName(node) }));
+            const collapsible = kids.length > 0;
+            return {
+                id: boundary.id,
+                name: boundaryTreeName(boundary),
+                toggleKey,
+                collapsible,
+                collapsed: collapsible && collapsedSet.has(toggleKey),
+                kids
+            };
+        });
+    });
+    const ucActorsCollapsed = $derived(collapsed.includes(UC_GROUP_ACTORS));
+    const ucActorRows = $derived((model.useCase?.actors ?? []).map((actor) => ({ id: actor.id, name: actorTreeName(actor) })));
+    const ucUnassignedRows = $derived(
+        (model.useCase?.useCases ?? []).filter((node) => !node.boundaryId).map((node) => ({ id: node.id, name: useCaseTreeName(node) }))
+    );
+    const ucUnassignedCollapsed = $derived(collapsed.includes(UC_GROUP_UNASSIGNED));
+
+    // ---- Selection / display helpers ----
+
     function isSelected(row: TreeRow): boolean {
         if (!selection || !row.type) {
             return false;
@@ -134,12 +221,16 @@
         return selection.type === row.type && selection.id === row.id;
     }
 
+    function isUcSelected(type: UcSelection["type"], id: string): boolean {
+        return ucSelection !== null && ucSelection.type === type && ucSelection.id === id;
+    }
+
     function pad(depth: number): string {
         return `${6 + depth * 14}px`;
     }
 
-    function arrowTitle(row: TreeRow): string {
-        return row.collapsed ? t("treeExpand") : t("treeCollapse");
+    function arrowTitle(collapsedState: boolean): string {
+        return collapsedState ? t("treeExpand") : t("treeCollapse");
     }
 
     function arrowAria(row: TreeRow): string {
@@ -149,10 +240,33 @@
         return row.collapsed ? tf("treeToggleAriaExpand", { name: row.name }) : tf("treeToggleAria", { name: row.name });
     }
 
+    function catAria(cat: ActiveDiagram, collapsedState: boolean): string {
+        const name = t(cat === "class" ? "viewTabClass" : "viewTabUseCase");
+        return collapsedState ? tf("treeToggleUcAriaExpand", { name }) : tf("treeToggleUcAria", { name });
+    }
+
+    function ucRowAria(name: string, collapsedState: boolean): string {
+        return collapsedState ? tf("treeToggleUcAriaExpand", { name }) : tf("treeToggleUcAria", { name });
+    }
+
+    function groupAria(kind: "actors" | "unassigned", collapsedState: boolean): string {
+        if (kind === "actors") {
+            return collapsedState ? t("treeToggleUcGroupAriaExpand") : t("treeToggleUcGroupAria");
+        }
+        return collapsedState ? t("treeToggleUcUnassignedAriaExpand") : t("treeToggleUcUnassignedAria");
+    }
+
+    function groupToggleKey(group: string): string {
+        return group.startsWith("ucgroup:") ? group : `group:${group}`;
+    }
+
     function rowKeyOf(el: Element): string | null {
+        if (el.hasAttribute("data-tree-cat")) {
+            return `cat:${el.getAttribute("data-tree-cat")}`;
+        }
         const group = el.getAttribute("data-tree-group");
         if (group !== null) {
-            return `group:${group}`;
+            return groupToggleKey(group);
         }
         if (el.hasAttribute("aria-expanded")) {
             return el.getAttribute("data-tree-row");
@@ -160,7 +274,7 @@
         return null;
     }
 
-    function selectRowEl(el: Element): void {
+    function selectClassRowEl(el: Element): void {
         const sel = el.getAttribute("data-sel") ?? "";
         const sep = sel.indexOf(":");
         if (sep < 0) {
@@ -173,18 +287,31 @@
         }
     }
 
+    function selectUcRowEl(el: Element): void {
+        const raw = el.getAttribute("data-uc-sel") ?? "";
+        const sep = raw.indexOf(":");
+        if (sep < 0) {
+            return;
+        }
+        const type = raw.slice(0, sep);
+        const id = raw.slice(sep + 1);
+        if (type === "actor" || type === "usecase" || type === "boundary") {
+            onSelectUc({ type, id });
+        }
+    }
+
     function focusRowEl(el: Element | null): void {
         if (el && typeof (el as HTMLElement).focus === "function") {
             (el as HTMLElement).focus();
         }
     }
 
-    // v1.9 §19 (0.6.0): tree interactions are delegated on the .uml-tree container so the fold-arrow
-    // heat zone can live inside the row button (span, not a nested button). Listeners are attached in
-    // onMount (like the canvas pointer capture in ModelPanel) so the role="tree" container itself is
-    // not turned into a tab stop.
+    // v1.9 §19 + v1.10 §20.3: tree interactions are delegated on the .uml-tree container so the
+    // fold-arrow heat zone can live inside the row element (span, not a nested button). Listeners
+    // are attached in onMount so the role="tree" container itself is not turned into a tab stop.
     let treeEl = $state<HTMLDivElement | undefined>();
     let lastRowClick = { t: 0, key: "" };
+    let lastCatClick = { t: 0, key: "" };
 
     onMount(() => {
         const el = treeEl;
@@ -204,21 +331,63 @@
         if (!target || typeof target.closest !== "function") {
             return;
         }
-        // Arrow heat zone: toggle only — never changes selection, never triggers reveal, no scroll,
-        // and does not count as the first click of a row double-click (each arrow click toggles once).
+        // Arrow heat zone: toggle only — never changes selection / active diagram / reveal.
         const toggleEl = target.closest("[data-tree-toggle]");
         if (toggleEl) {
             lastRowClick = { t: 0, key: "" };
+            lastCatClick = { t: 0, key: "" };
             const key = toggleEl.getAttribute("data-tree-toggle");
             if (key) {
                 onToggle(key);
             }
             return;
         }
-        // 「未分包」group row: not selectable; double-click (two clicks on the same row < 450ms) toggles.
+        // v1.10 §20.3.1: category rows (类图 / 用例图) — click text = activate that diagram;
+        // two clicks on the same category row (< 450ms) = collapse / expand.
+        const catRowEl = target.closest("[data-tree-cat]");
+        if (catRowEl) {
+            const cat = catRowEl.getAttribute("data-tree-cat") as ActiveDiagram;
+            const key = `cat:${cat}`;
+            const now = performance.now();
+            if (lastCatClick.t !== 0 && lastCatClick.key === key && now - lastCatClick.t < 450) {
+                lastCatClick = { t: 0, key: "" };
+                onToggle(key);
+                focusRowEl(catRowEl);
+                return;
+            }
+            lastCatClick = { t: now, key };
+            onActivateCat(cat);
+            focusRowEl(catRowEl);
+            return;
+        }
+        // v1.10 §20.3.3: use case element rows (boundary / actor / use case) — select; a double
+        // click on a collapsible boundary row toggles it.
+        const ucRowEl = target.closest("[data-uc-sel]");
+        if (ucRowEl) {
+            lastCatClick = { t: 0, key: "" };
+            const raw = ucRowEl.getAttribute("data-uc-sel") ?? "";
+            selectUcRowEl(ucRowEl);
+            const boundaryKey = ucRowEl.hasAttribute("aria-expanded") ? ucRowEl.getAttribute("data-tree-row") : null;
+            const now = performance.now();
+            if (boundaryKey) {
+                if (lastRowClick.t !== 0 && lastRowClick.key === `U:${raw}` && now - lastRowClick.t < 450) {
+                    lastRowClick = { t: 0, key: "" };
+                    onToggle(boundaryKey);
+                    focusRowEl(ucRowEl);
+                    return;
+                }
+                lastRowClick = { t: now, key: `U:${raw}` };
+            } else {
+                lastRowClick = { t: 0, key: "" };
+            }
+            focusRowEl(ucRowEl);
+            return;
+        }
+        // Group rows (未分包 / 参与者 / 未归属): not selectable; double-click toggles.
         const groupRow = target.closest("[data-tree-group]");
         if (groupRow) {
-            const key = `group:${groupRow.getAttribute("data-tree-group") ?? ""}`;
+            lastCatClick = { t: 0, key: "" };
+            const key = groupToggleKey(groupRow.getAttribute("data-tree-group") ?? "");
             const now = performance.now();
             if (lastRowClick.t !== 0 && lastRowClick.key === `G:${key}` && now - lastRowClick.t < 450) {
                 lastRowClick = { t: 0, key: "" };
@@ -233,10 +402,11 @@
         if (!row) {
             return;
         }
+        lastCatClick = { t: 0, key: "" };
         const selKey = row.getAttribute("data-sel") ?? "";
         // Single click selects (existing §2.2 behaviour); the second click of a double-click toggles
         // a collapsible package row (rows with aria-expanded). Node rows and leaf packages only select.
-        selectRowEl(row);
+        selectClassRowEl(row);
         const collapsible = row.hasAttribute("aria-expanded");
         const toggleKey = collapsible ? rowKeyOf(row) : null;
         const now = performance.now();
@@ -258,38 +428,52 @@
         if (!target || typeof target.closest !== "function") {
             return;
         }
-        const row = target.closest("[data-tree-row],[data-tree-group],[data-sel]");
+        const row = target.closest("[data-tree-cat],[data-uc-sel],[data-tree-group],[data-tree-row],[data-sel]");
         if (!row) {
             return;
         }
-        const isGroup = row.hasAttribute("data-tree-group");
+        const isCat = row.hasAttribute("data-tree-cat");
+        const ucSel = row.getAttribute("data-uc-sel");
+        const isUcGroup = (row.getAttribute("data-tree-group") ?? "").startsWith("ucgroup:");
+        const isClassGroup = row.hasAttribute("data-tree-group") && !isUcGroup;
+        const isGroup = isClassGroup || isUcGroup;
         const toggleKey = rowKeyOf(row);
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             if (!row.hasAttribute("aria-expanded")) {
-                return; // leaf package / classifier row: no action
+                return; // leaf row: no action
             }
             const expanded = row.getAttribute("aria-expanded") === "true";
             if ((event.key === "ArrowLeft" && expanded) || (event.key === "ArrowRight" && !expanded)) {
                 event.preventDefault();
                 if (toggleKey) {
                     onToggle(toggleKey);
-                    focusRowEl(row); // the row element stays mounted → focus remains on it
+                    focusRowEl(row);
                 }
             }
             return;
         }
         if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
+            if (isCat) {
+                onActivateCat(row.getAttribute("data-tree-cat") as ActiveDiagram);
+                focusRowEl(row);
+                return;
+            }
             if (isGroup) {
-                // 「未分包」group row: Enter / Space toggles collapse (focus stays on the group row).
+                // Group rows: Enter / Space toggles collapse (focus stays on the group row).
                 if (toggleKey) {
                     onToggle(toggleKey);
                     focusRowEl(row);
                 }
                 return;
             }
+            if (ucSel !== null) {
+                selectUcRowEl(row);
+                focusRowEl(row);
+                return;
+            }
             // Package rows (even collapsible ones) and classifier rows: Enter / Space only selects.
-            selectRowEl(row);
+            selectClassRowEl(row);
             focusRowEl(row);
         }
     }
@@ -298,85 +482,309 @@
 <aside id="uml-tree-pane" class="uml-pane uml-tree-pane" aria-label={t("treeAria")}>
     <div class="uml-pane-head">
         <span class="uml-pane-title">{t("paneTitleTree")}</span>
-        <span class="uml-pane-sub" data-testid="tree-counts">{tf("treeCounts", { pkgs: counts.packages, classes: counts.classes, interfaces: counts.interfaces, pkgsNoun: noun("treeNounPackage", counts.packages), classesNoun: noun("treeNounClass", counts.classes), interfacesNoun: noun("treeNounInterface", counts.interfaces) })}</span>
+        <span class="uml-pane-sub" data-testid="tree-counts">{countsText}</span>
     </div>
     <div class="uml-tree-tools">
-        <button class="uml-btn sm" type="button" title={t("addPackageTitle")} data-testid="add-package" onclick={onAddPackage}>{t("addPackage")}</button>
-        <button class="uml-btn sm" type="button" title={t("addClassTitle")} data-testid="add-class" onclick={onAddClass}>{t("addClass")}</button>
-        <button class="uml-btn sm" type="button" title={t("addInterfaceTitle")} data-testid="add-interface" onclick={onAddInterface}>{t("addInterface")}</button>
+        {#if activeDiagram === "class"}
+            <button class="uml-btn sm" type="button" title={t("addPackageTitle")} data-testid="add-package" onclick={onAddPackage}>{t("addPackage")}</button>
+            <button class="uml-btn sm" type="button" title={t("addClassTitle")} data-testid="add-class" onclick={onAddClass}>{t("addClass")}</button>
+            <button class="uml-btn sm" type="button" title={t("addInterfaceTitle")} data-testid="add-interface" onclick={onAddInterface}>{t("addInterface")}</button>
+        {:else}
+            <button class="uml-btn sm" type="button" title={t("ucAddActorTitle")} data-testid="add-actor" onclick={onAddActor}>{t("ucAddActor")}</button>
+            <button class="uml-btn sm" type="button" title={t("ucAddUseCaseTitle")} data-testid="add-usecase" onclick={onAddUseCase}>{t("ucAddUseCase")}</button>
+            <button class="uml-btn sm" type="button" title={t("ucAddBoundaryTitle")} data-testid="add-boundary" onclick={onAddBoundary}>{t("ucAddBoundary")}</button>
+        {/if}
     </div>
     <div class="uml-tree" role="tree" aria-label={t("treeAria")} bind:this={treeEl}>
-        {#if isEmpty}
+        {#if bothEmpty}
             <div class="uml-tree-empty" data-testid="tree-empty">{t("treeEmpty")}</div>
         {:else}
-            {#each rows as row (row.kind + ":" + row.id)}
-                {#if row.kind === "section"}
-                    <div
-                        class="uml-t-section uml-t-section-row"
-                        class:is-collapsed={row.collapsed}
-                        role="treeitem"
-                        tabindex="0"
-                        aria-level={row.depth + 1}
-                        aria-expanded={row.collapsed ? "false" : "true"}
-                        aria-selected="false"
-                        data-testid="tree-section"
-                        data-tree-group={UNASSIGNED_GROUP}
-                        style={`padding-left:${pad(row.depth)}`}
-                    ><span
-                            class="uml-t-arrow"
-                            class:is-collapsed={row.collapsed}
-                            role="img"
-                            data-tree-toggle={row.toggleKey}
-                            title={arrowTitle(row)}
-                            aria-label={arrowAria(row)}
-                        ></span><span class="uml-t-section-text">{row.name}</span></div>
+            <!-- v1.10 §20.3.1: fixed category rows 类图 / 用例图 -->
+            <button
+                class="uml-t-cat-row"
+                class:on={activeDiagram === "class"}
+                type="button"
+                role="treeitem"
+                tabindex="0"
+                aria-level="1"
+                aria-expanded={classCatCollapsed ? "false" : "true"}
+                aria-selected={activeDiagram === "class" ? "true" : "false"}
+                data-tree-cat="class"
+                data-tree-row={CAT_CLASS_KEY}
+                data-testid="tree-cat-class"
+                style={`padding-left:${pad(0)}`}
+            >
+                <span
+                    class="uml-t-arrow"
+                    class:is-collapsed={classCatCollapsed}
+                    role="img"
+                    data-tree-toggle={CAT_CLASS_KEY}
+                    title={arrowTitle(classCatCollapsed)}
+                    aria-label={catAria("class", classCatCollapsed)}
+                ></span>
+                <span class="uml-t-ico class" aria-hidden="true">C</span>
+                <span class="uml-t-name">{t("viewTabClass")}</span>
+            </button>
+            {#if !classCatCollapsed}
+                {#if !hasClassContent}
+                    <div class="uml-t-cat-empty" data-testid="tree-cat-class-empty">{t("treeCatClassEmpty")}</div>
                 {:else}
-                    <button
-                        class="uml-t-row"
-                        class:on={isSelected(row)}
-                        type="button"
-                        role="treeitem"
-                        tabindex="0"
-                        aria-level={row.depth + 1}
-                        aria-expanded={row.collapsible ? (row.collapsed ? "false" : "true") : undefined}
-                        aria-selected={isSelected(row) ? "true" : "false"}
-                        data-sel={`${row.type}:${row.id}`}
-                        data-tree-row={row.kind === "package" ? row.toggleKey : undefined}
-                        style={`padding-left:${pad(row.depth)}`}
-                    >
-                        {#if row.collapsible}
-                            <span
-                                class="uml-t-arrow"
+                    {#each rows as row (row.kind + ":" + row.id)}
+                        {#if row.kind === "section"}
+                            <div
+                                class="uml-t-section uml-t-section-row"
                                 class:is-collapsed={row.collapsed}
-                                role="img"
-                                data-tree-toggle={row.toggleKey}
-                                title={arrowTitle(row)}
-                                aria-label={arrowAria(row)}
-                            ></span>
+                                role="treeitem"
+                                tabindex="0"
+                                aria-level={row.depth + 2}
+                                aria-expanded={row.collapsed ? "false" : "true"}
+                                aria-selected="false"
+                                data-testid="tree-section"
+                                data-tree-group={UNASSIGNED_GROUP}
+                                style={`padding-left:${pad(row.depth + 1)}`}
+                            ><span
+                                    class="uml-t-arrow"
+                                    class:is-collapsed={row.collapsed}
+                                    role="img"
+                                    data-tree-toggle={row.toggleKey}
+                                    title={arrowTitle(!!row.collapsed)}
+                                    aria-label={arrowAria(row)}
+                                ></span><span class="uml-t-section-text">{row.name}</span></div>
                         {:else}
-                            <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                            <button
+                                class="uml-t-row"
+                                class:on={isSelected(row)}
+                                type="button"
+                                role="treeitem"
+                                tabindex="0"
+                                aria-level={row.depth + 2}
+                                aria-expanded={row.collapsible ? (row.collapsed ? "false" : "true") : undefined}
+                                aria-selected={isSelected(row) ? "true" : "false"}
+                                data-sel={`${row.type}:${row.id}`}
+                                data-tree-row={row.kind === "package" ? row.toggleKey : undefined}
+                                style={`padding-left:${pad(row.depth + 1)}`}
+                            >
+                                {#if row.collapsible}
+                                    <span
+                                        class="uml-t-arrow"
+                                        class:is-collapsed={row.collapsed}
+                                        role="img"
+                                        data-tree-toggle={row.toggleKey}
+                                        title={arrowTitle(!!row.collapsed)}
+                                        aria-label={arrowAria(row)}
+                                    ></span>
+                                {:else}
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                {/if}
+                                {#if row.kind === "package"}
+                                    <span class="uml-t-ico pkg" aria-hidden="true"></span>
+                                    <span class="uml-t-name">{row.name}</span>
+                                    <span class="uml-t-sub">{t("treeSubPackage")}</span>
+                                {:else}
+                                    <span class="uml-t-ico" class:iface={row.classifierKind === "interface"} class:class={row.classifierKind !== "interface"} aria-hidden="true">
+                                        {row.classifierKind === "interface" ? "I" : "C"}
+                                    </span>
+                                    <span class="uml-t-name" class:is-abstract={row.abstract}>{row.name}</span>
+                                    {#if row.classifierKind === "interface"}
+                                        <span class="uml-t-sub">{t("treeSubInterface")}</span>
+                                    {/if}
+                                {/if}
+                            </button>
                         {/if}
-                        {#if row.kind === "package"}
-                            <span class="uml-t-ico pkg" aria-hidden="true"></span>
-                            <span class="uml-t-name">{row.name}</span>
-                            <span class="uml-t-sub">{t("treeSubPackage")}</span>
-                        {:else}
-                            <span class="uml-t-ico" class:iface={row.classifierKind === "interface"} class:class={row.classifierKind !== "interface"} aria-hidden="true">
-                                {row.classifierKind === "interface" ? "I" : "C"}
-                            </span>
-                            <span class="uml-t-name" class:is-abstract={row.abstract}>{row.name}</span>
-                            {#if row.classifierKind === "interface"}
-                                <span class="uml-t-sub">{t("treeSubInterface")}</span>
-                            {/if}
-                        {/if}
-                    </button>
+                    {/each}
                 {/if}
-            {/each}
+            {/if}
+
+            <button
+                class="uml-t-cat-row"
+                class:on={activeDiagram === "usecase"}
+                type="button"
+                role="treeitem"
+                tabindex="0"
+                aria-level="1"
+                aria-expanded={ucCatCollapsed ? "false" : "true"}
+                aria-selected={activeDiagram === "usecase" ? "true" : "false"}
+                data-tree-cat="usecase"
+                data-tree-row={CAT_USECASE_KEY}
+                data-testid="tree-cat-usecase"
+                style={`padding-left:${pad(0)}`}
+            >
+                <span
+                    class="uml-t-arrow"
+                    class:is-collapsed={ucCatCollapsed}
+                    role="img"
+                    data-tree-toggle={CAT_USECASE_KEY}
+                    title={arrowTitle(ucCatCollapsed)}
+                    aria-label={catAria("usecase", ucCatCollapsed)}
+                ></span>
+                <span class="uml-t-ico iface" aria-hidden="true">U</span>
+                <span class="uml-t-name">{t("viewTabUseCase")}</span>
+            </button>
+            {#if !ucCatCollapsed}
+                {#if !hasUcContent}
+                    <div class="uml-t-cat-empty" data-testid="tree-cat-usecase-empty">{t("treeCatUseCaseEmpty")}</div>
+                {:else}
+                    {#each ucBoundaryRows as boundary (boundary.id)}
+                        <button
+                            class="uml-t-row uml-t-uc-row uml-t-uc-boundary"
+                            class:on={isUcSelected("boundary", boundary.id)}
+                            type="button"
+                            role="treeitem"
+                            tabindex="0"
+                            aria-level="2"
+                            aria-selected={isUcSelected("boundary", boundary.id) ? "true" : "false"}
+                            aria-expanded={boundary.collapsible ? (boundary.collapsed ? "false" : "true") : undefined}
+                            data-uc-sel={`boundary:${boundary.id}`}
+                            data-tree-row={boundary.toggleKey}
+                            style={`padding-left:${pad(2)}`}
+                        >
+                            {#if boundary.collapsible}
+                                <span
+                                    class="uml-t-arrow"
+                                    class:is-collapsed={boundary.collapsed}
+                                    role="img"
+                                    data-tree-toggle={boundary.toggleKey}
+                                    title={arrowTitle(boundary.collapsed)}
+                                    aria-label={ucRowAria(boundary.name, boundary.collapsed)}
+                                ></span>
+                            {:else}
+                                <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                            {/if}
+                            <span class="uml-t-uc-ico boundary" aria-hidden="true">
+                                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                    <rect x="1.5" y="3" width="15" height="12" rx="2" fill="#fff2cc" stroke="#c9b25c" stroke-width="1.3" />
+                                    <rect x="1.5" y="3" width="15" height="4.4" rx="2" fill="#fff2cc" stroke="#c9b25c" stroke-width="1.2" />
+                                </svg>
+                            </span>
+                            <span class="uml-t-name">{boundary.name}</span>
+                            <span class="uml-t-sub">{t("treeSubBoundary")}</span>
+                        </button>
+                        {#if !boundary.collapsed}
+                            {#each boundary.kids as kid (kid.id)}
+                                <button
+                                    class="uml-t-row uml-t-uc-row uml-t-uc-usecase"
+                                    class:on={isUcSelected("usecase", kid.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isUcSelected("usecase", kid.id) ? "true" : "false"}
+                                    data-uc-sel={`usecase:${kid.id}`}
+                                    style={`padding-left:${pad(3)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-uc-ico usecase" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <ellipse cx="9" cy="9" rx="7" ry="4.4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.3" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{kid.name}</span>
+                                </button>
+                            {/each}
+                        {/if}
+                    {/each}
+                    {#if ucActorRows.length > 0}
+                        <div
+                            class="uml-t-uc-group"
+                            class:is-collapsed={ucActorsCollapsed}
+                            role="treeitem"
+                            tabindex="0"
+                            aria-level="2"
+                            aria-expanded={ucActorsCollapsed ? "false" : "true"}
+                            aria-selected="false"
+                            data-tree-group={UC_GROUP_ACTORS}
+                            data-testid="tree-uc-actors-group"
+                            style={`padding-left:${pad(2)}`}
+                        ><span
+                                class="uml-t-arrow"
+                                class:is-collapsed={ucActorsCollapsed}
+                                role="img"
+                                data-tree-toggle={UC_GROUP_ACTORS}
+                                title={arrowTitle(ucActorsCollapsed)}
+                                aria-label={groupAria("actors", ucActorsCollapsed)}
+                            ></span><span class="uml-t-section-text">{t("ucGroupActors")}</span></div>
+                        {#if !ucActorsCollapsed}
+                            {#each ucActorRows as actor (actor.id)}
+                                <button
+                                    class="uml-t-row uml-t-uc-row uml-t-uc-actor"
+                                    class:on={isUcSelected("actor", actor.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isUcSelected("actor", actor.id) ? "true" : "false"}
+                                    data-uc-sel={`actor:${actor.id}`}
+                                    style={`padding-left:${pad(3)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-uc-ico actor" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <circle cx="9" cy="4.2" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+                                            <path d="M9 6.8v5M4.5 9h9M9 11.8 5.8 16M9 11.8 12.2 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{actor.name}</span>
+                                </button>
+                            {/each}
+                        {/if}
+                    {/if}
+                    {#if ucUnassignedRows.length > 0}
+                        <div
+                            class="uml-t-uc-group"
+                            class:is-collapsed={ucUnassignedCollapsed}
+                            role="treeitem"
+                            tabindex="0"
+                            aria-level="2"
+                            aria-expanded={ucUnassignedCollapsed ? "false" : "true"}
+                            aria-selected="false"
+                            data-tree-group={UC_GROUP_UNASSIGNED}
+                            data-testid="tree-uc-unassigned-group"
+                            style={`padding-left:${pad(2)}`}
+                        ><span
+                                class="uml-t-arrow"
+                                class:is-collapsed={ucUnassignedCollapsed}
+                                role="img"
+                                data-tree-toggle={UC_GROUP_UNASSIGNED}
+                                title={arrowTitle(ucUnassignedCollapsed)}
+                                aria-label={groupAria("unassigned", ucUnassignedCollapsed)}
+                            ></span><span class="uml-t-section-text">{t("ucGroupUnassigned")}</span></div>
+                        {#if !ucUnassignedCollapsed}
+                            {#each ucUnassignedRows as kid (kid.id)}
+                                <button
+                                    class="uml-t-row uml-t-uc-row uml-t-uc-usecase"
+                                    class:on={isUcSelected("usecase", kid.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isUcSelected("usecase", kid.id) ? "true" : "false"}
+                                    data-uc-sel={`usecase:${kid.id}`}
+                                    style={`padding-left:${pad(3)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-uc-ico usecase" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <ellipse cx="9" cy="9" rx="7" ry="4.4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.3" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{kid.name}</span>
+                                </button>
+                            {/each}
+                        {/if}
+                    {/if}
+                {/if}
+            {/if}
         {/if}
     </div>
     <div class="uml-tree-legend">
-        <span><i class="uml-lg-sq class"></i>{t("legendClass")}</span>
-        <span><i class="uml-lg-sq iface"></i>{t("legendInterface")}</span>
-        <span><i class="uml-lg-sq pkg"></i>{t("legendPackage")}</span>
+        {#if activeDiagram === "class"}
+            <span><i class="uml-lg-sq class"></i>{t("legendClass")}</span>
+            <span><i class="uml-lg-sq iface"></i>{t("legendInterface")}</span>
+            <span><i class="uml-lg-sq pkg"></i>{t("legendPackage")}</span>
+        {:else}
+            <span><i class="uml-lg-sq uc-actor"></i>{t("ucLegendActor")}</span>
+            <span><i class="uml-lg-sq uc-usecase"></i>{t("ucLegendUseCase")}</span>
+            <span><i class="uml-lg-sq uc-boundary"></i>{t("ucLegendBoundary")}</span>
+        {/if}
     </div>
 </aside>

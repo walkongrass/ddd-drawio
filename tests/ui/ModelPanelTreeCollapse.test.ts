@@ -213,7 +213,7 @@ describe("AC-218 initial state: all expanded, arrows / placeholders / aria / ind
         expect(treeRowKeys(container)).toEqual(SAMPLE_ROWS);
         expect(countsText(container)).toBe("3 包 · 5 类 · 1 接口");
 
-        // Package rows: collapsible, role=treeitem, tabindex=0, aria-level=1, aria-expanded=true, indent 6px.
+        // Package rows under the 类图 category (v1.10 §20.3.2: level +1): aria-level=2, indent 20px.
         for (const [id, name] of [
             ["pkg-order", "订单"],
             ["pkg-product", "商品"],
@@ -223,10 +223,10 @@ describe("AC-218 initial state: all expanded, arrows / placeholders / aria / ind
             expect(row.tagName).toBe("BUTTON");
             expect(row.getAttribute("role")).toBe("treeitem");
             expect(row.getAttribute("tabindex")).toBe("0");
-            expect(row.getAttribute("aria-level")).toBe("1");
+            expect(row.getAttribute("aria-level")).toBe("2");
             expect(row.getAttribute("aria-expanded")).toBe("true");
             expect(row.getAttribute("aria-selected")).toBe("false");
-            expect(row.getAttribute("style")).toContain("padding-left: 6px");
+            expect(row.getAttribute("style")).toContain("padding-left: 20px");
             // The arrow is the first child (before the icon), a span (never a nested button), 24×24 via CSS.
             const arrow = arrowOf(container, `pkg:${id}`);
             expect(arrow.tagName).toBe("SPAN");
@@ -241,14 +241,14 @@ describe("AC-218 initial state: all expanded, arrows / placeholders / aria / ind
             expect(row.textContent ?? "").not.toMatch(/[▾▸]/);
         }
 
-        // Classifier rows: no arrow / no aria-expanded, equal 24px leaf placeholder, aria-level=2, indent 20px.
+        // Classifier rows: no arrow / no aria-expanded, equal 24px leaf placeholder, aria-level=3, indent 34px.
         for (const id of ["n-order-item", "n-order", "n-product", "n-channel", "n-card", "n-alipay"]) {
             const row = rowEl(container, `classifier:${id}`);
             expect(row.getAttribute("role")).toBe("treeitem");
             expect(row.getAttribute("tabindex")).toBe("0");
-            expect(row.getAttribute("aria-level")).toBe("2");
+            expect(row.getAttribute("aria-level")).toBe("3");
             expect(row.hasAttribute("aria-expanded")).toBe(false);
-            expect(row.getAttribute("style")).toContain("padding-left: 20px");
+            expect(row.getAttribute("style")).toContain("padding-left: 34px");
             const leaf = row.firstElementChild as HTMLElement;
             expect(leaf.classList.contains("uml-t-arrow")).toBe(true);
             expect(leaf.classList.contains("is-leaf")).toBe(true);
@@ -347,19 +347,19 @@ describe("AC-221 nested sub-packages: parent hides the whole subtree; each packa
             "classifier:n-root",
             "package:p-empty"
         ]);
-        // aria-level / indent: root 1 @6px, depth1 2 @20px, depth2 3 @34px, depth3 4 @48px.
-        expect(rowEl(container, "package:p-root").getAttribute("aria-level")).toBe("1");
-        expect(rowEl(container, "package:p-root").getAttribute("style")).toContain("padding-left: 6px");
-        expect(rowEl(container, "classifier:n-root").getAttribute("aria-level")).toBe("2");
-        expect(rowEl(container, "classifier:n-root").getAttribute("style")).toContain("padding-left: 20px");
-        expect(rowEl(container, "package:p-child").getAttribute("aria-level")).toBe("2");
-        expect(rowEl(container, "package:p-child").getAttribute("style")).toContain("padding-left: 20px");
-        expect(rowEl(container, "classifier:n-child").getAttribute("aria-level")).toBe("3");
-        expect(rowEl(container, "classifier:n-child").getAttribute("style")).toContain("padding-left: 34px");
-        expect(rowEl(container, "package:p-grand").getAttribute("aria-level")).toBe("3");
-        expect(rowEl(container, "package:p-grand").getAttribute("style")).toContain("padding-left: 34px");
-        expect(rowEl(container, "classifier:n-grand").getAttribute("aria-level")).toBe("4");
-        expect(rowEl(container, "classifier:n-grand").getAttribute("style")).toContain("padding-left: 48px");
+        // v1.10 §20.3.2 (level +1): root 2 @20px, depth1 3 @34px, depth2 4 @48px, depth3 5 @62px.
+        expect(rowEl(container, "package:p-root").getAttribute("aria-level")).toBe("2");
+        expect(rowEl(container, "package:p-root").getAttribute("style")).toContain("padding-left: 20px");
+        expect(rowEl(container, "classifier:n-root").getAttribute("aria-level")).toBe("3");
+        expect(rowEl(container, "classifier:n-root").getAttribute("style")).toContain("padding-left: 34px");
+        expect(rowEl(container, "package:p-child").getAttribute("aria-level")).toBe("3");
+        expect(rowEl(container, "package:p-child").getAttribute("style")).toContain("padding-left: 34px");
+        expect(rowEl(container, "classifier:n-child").getAttribute("aria-level")).toBe("4");
+        expect(rowEl(container, "classifier:n-child").getAttribute("style")).toContain("padding-left: 48px");
+        expect(rowEl(container, "package:p-grand").getAttribute("aria-level")).toBe("4");
+        expect(rowEl(container, "package:p-grand").getAttribute("style")).toContain("padding-left: 48px");
+        expect(rowEl(container, "classifier:n-grand").getAttribute("aria-level")).toBe("5");
+        expect(rowEl(container, "classifier:n-grand").getAttribute("style")).toContain("padding-left: 62px");
         // Leaf package: no arrow, no aria-expanded, placeholder.
         const emptyRow = rowEl(container, "package:p-empty");
         expect(emptyRow.hasAttribute("aria-expanded")).toBe(false);
@@ -499,11 +499,11 @@ describe("AC-223 the 「未分包」group row is collapsible and its nodes inden
         const group = groupRow(container);
         expect(group.getAttribute("role")).toBe("treeitem");
         expect(group.getAttribute("tabindex")).toBe("0");
-        expect(group.getAttribute("aria-level")).toBe("1");
+        expect(group.getAttribute("aria-level")).toBe("2");
         expect(group.getAttribute("aria-expanded")).toBe("true");
         expect(group.getAttribute("data-tree-group")).toBe("__unassigned__");
         expect(group.getAttribute("data-testid")).toBe("tree-section");
-        expect(group.getAttribute("style")).toContain("padding-left: 6px");
+        expect(group.getAttribute("style")).toContain("padding-left: 20px");
         // Text stays strictly 「未分包」 (arrow glyph comes from CSS and adds no text).
         expect(group.textContent).toBe("未分包");
         expect(group.querySelector(".uml-t-section-text")?.textContent).toBe("未分包");
@@ -512,11 +512,11 @@ describe("AC-223 the 「未分包」group row is collapsible and its nodes inden
         expect(arrow.getAttribute("aria-label")).toBe("折叠未分包分组");
         expect(arrow.parentElement).toBe(group);
 
-        // Unassigned nodes: depth 0 → 1 (indent 20px, aria-level=2), aligned with package children.
+        // v1.10 §20.3.2: unassigned nodes sit at level 3 (indent 34px), aligned with package children.
         for (const id of ["u-one", "u-two"]) {
             const row = rowEl(container, `classifier:${id}`);
-            expect(row.getAttribute("aria-level")).toBe("2");
-            expect(row.getAttribute("style")).toContain("padding-left: 20px");
+            expect(row.getAttribute("aria-level")).toBe("3");
+            expect(row.getAttribute("style")).toContain("padding-left: 34px");
         }
 
         await clickTreeArrow(container, "group:__unassigned__");
@@ -689,7 +689,7 @@ describe("AC-226 selection reveal · tree toolbar ＋ 新建 into a collapsed pa
         const sub = store.getState().file.model.packages.find((p) => p.name === "新子包");
         expect(sub?.parentId).toBe("pkg-order");
         expect(onRows(container)).toEqual([`package:${sub!.id}`]);
-        expect(rowEl(container, `package:${sub!.id}`).getAttribute("aria-level")).toBe("2");
+        expect(rowEl(container, `package:${sub!.id}`).getAttribute("aria-level")).toBe("3");
     });
 
     it("collapsed package's ancestors are expanded as well when creating inside a nested collapsed package", async () => {
@@ -787,7 +787,7 @@ describe("AC-228 selection reveal · right-panel package change moves a selected
         expect(store.getState().file.model.packages.find((p) => p.id === "p-a")?.parentId).toBe("p-b");
         expect(expanded(rowEl(container, "package:p-b"))).toBe("true");
         expect(onRows(container)).toEqual(["package:p-a"]);
-        expect(rowEl(container, "package:p-a").getAttribute("aria-level")).toBe("2");
+        expect(rowEl(container, "package:p-a").getAttribute("aria-level")).toBe("3");
     });
 });
 
@@ -1090,7 +1090,7 @@ describe("AC-233 deleting a collapsed package's only child: row becomes a leaf (
         expect(treeRowKeys(container)).toEqual(["package:p-one", "classifier:n-one"]);
         expect(maybeArrowOf(container, "pkg:p-one")).not.toBeNull();
         expect(expanded(rowEl(container, "package:p-one"))).toBe("true");
-        expect(rowEl(container, "classifier:n-one").getAttribute("aria-level")).toBe("2");
+        expect(rowEl(container, "classifier:n-one").getAttribute("aria-level")).toBe("3");
 
         // Select the child → collapse its package (stays collapsed, selection kept) → Delete → confirm.
         await clickTreeRow(container, "classifier:n-one");
@@ -1253,11 +1253,12 @@ describe("large nested model: only visible rows are rendered, toggle stays O(vis
         await clickTreeArrow(container, "pkg:p-0");
         await waitFor(() => expect(rowCount(container)).toBe(1));
         expect(treeRowKeys(container)).toEqual(["package:p-0"]);
-        expect(container.querySelectorAll(".uml-tree [data-tree-toggle]")).toHaveLength(1);
+        // v1.10 §20.3.1: the two category arrows (cat:class / cat:usecase) + the collapsed root package arrow.
+        expect(container.querySelectorAll(".uml-tree [data-tree-toggle]")).toHaveLength(3);
         await clickTreeArrow(container, "pkg:p-0");
         await waitFor(() => expect(rowCount(container)).toBe(60));
-        // Deepest row aria-level / indent: p-29 is depth 29 → level 30, padding-left 6 + 29×14 = 412px.
-        expect(rowEl(container, "package:p-29").getAttribute("aria-level")).toBe("30");
-        expect(rowEl(container, "package:p-29").getAttribute("style")).toContain("padding-left: 412px");
+        // Deepest row aria-level / indent (level +1 under 类图): p-29 is depth 29 → level 31, padding-left 6 + 30×14 = 426px.
+        expect(rowEl(container, "package:p-29").getAttribute("aria-level")).toBe("31");
+        expect(rowEl(container, "package:p-29").getAttribute("style")).toContain("padding-left: 426px");
     });
 });
