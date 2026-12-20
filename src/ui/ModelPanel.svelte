@@ -58,6 +58,8 @@
         deleteBoundary,
         deleteUseCase,
         deleteUseCaseRelation,
+        duplicateActor,
+        duplicateUseCase,
         findActor,
         findBoundary,
         findUseCase,
@@ -105,6 +107,7 @@
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
     import UseCaseCanvas, { type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
+    import UseCaseForms from "@/ui/UseCaseForms.svelte";
     import {
         actorTreeName,
         boundaryTreeName,
@@ -115,12 +118,12 @@
         shortKindLabel,
         ucNodeTreeName,
         ucRelShort,
-        ucSelectionKindLabel,
         useCaseTreeName,
         type UcSelection
     } from "@/ui/display";
     import {
         appendAvoidSuffix,
+        avoidNamesText,
         avoidSuffixText,
         avoidToastText,
         AVOID_LOAD_TOAST_DELAY_MS,
@@ -170,6 +173,7 @@
     let loadAvoidTimer: ReturnType<typeof setTimeout> | null = null;
     let packageForm: any = $state();
     let classifierForm: any = $state();
+    let ucFormRef: any = $state();
     let switcher: any = $state();
     /** Pure view state: canvas zoom (default 100%), never written to the model or exported. */
     let zoom = $state(1);
@@ -330,27 +334,7 @@
     const canvasAriaText = $derived(activeDiagram === "usecase" ? t("ucCanvasAria") : t("canvasAria"));
     const canvasHintText = $derived(activeDiagram === "usecase" ? t("ucCanvasHint") : t("canvasHint"));
     const canvasHintTitle = $derived(activeDiagram === "usecase" ? t("ucCanvasHintTitle") : undefined);
-    const selectedUcActor = $derived(ucSelection?.type === "actor" ? findActor(model, ucSelection.id) ?? null : null);
     const selectedUcUseCase = $derived(ucSelection?.type === "usecase" ? findUseCase(model, ucSelection.id) ?? null : null);
-    const selectedUcBoundary = $derived(ucSelection?.type === "boundary" ? findBoundary(model, ucSelection.id) ?? null : null);
-    const selectedUcRelation = $derived(ucSelection?.type === "relation" ? findUseCaseRelation(model, ucSelection.id) ?? null : null);
-    const ucPlaceholderText = $derived.by(() => {
-        const sel = ucSelection;
-        if (!sel) {
-            return "";
-        }
-        let name = "";
-        if (sel.type === "actor") {
-            name = selectedUcActor ? actorTreeName(selectedUcActor) : "";
-        } else if (sel.type === "usecase") {
-            name = selectedUcUseCase ? useCaseTreeName(selectedUcUseCase) : "";
-        } else if (sel.type === "boundary") {
-            name = selectedUcBoundary ? boundaryTreeName(selectedUcBoundary) : "";
-        } else if (sel.type === "relation" && selectedUcRelation) {
-            name = `${ucNodeTreeName(model.useCase, selectedUcRelation.fromId)} → ${ucNodeTreeName(model.useCase, selectedUcRelation.toId)}`;
-        }
-        return tf("ucFormPlaceholder", { kind: ucSelectionKindLabel(sel.type), name });
-    });
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
     const zoomAtMax = $derived(zoom >= ZOOM_MAX - 1e-6);
@@ -1972,6 +1956,29 @@
         return result.moved.map((entry) => entry.key);
     }
 
+    /**
+     * Use case commit-layer wrapper (§20.5.3, Demo `afterUcEdit`): runs `mutate` on the draft, then the
+     * use case solver with `active` (null = default mode) inside ONE store update. Shows the standalone
+     * avoidance toast unless `opts.toast === false`; returns the moved keys / suffix for merged toasts.
+     */
+    function afterUcEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean } = {}): EditOutcome {
+        const outcome: EditOutcome = { moved: [], toast: "", suffix: "" };
+        store.update((m) => {
+            mutate(m);
+            const resolved = typeof active === "function" ? active(m) : active;
+            const keys = applyUcAvoid(m, resolved);
+            outcome.moved = keys;
+            if (keys.length > 0) {
+                outcome.toast = avoidToastText(m, keys);
+                outcome.suffix = avoidSuffixText(m, keys);
+            }
+        });
+        if (opts.toast !== false && outcome.toast !== "") {
+            showToast(outcome.toast, 2800);
+        }
+        return outcome;
+    }
+
     function createUcFromMenu(kind: "actor" | "usecase" | "boundary"): void {
         const cm = createMenu;
         if (!cm) {
@@ -2000,6 +2007,7 @@
             return;
         }
         ucSelection = { type: "actor", id: box.id };
+        void focusFormName("uc");
         showToast(t("toastUcCreatedActor"));
     }
 
@@ -2013,6 +2021,7 @@
             return;
         }
         ucSelection = { type: "boundary", id: box.id };
+        void focusFormName("uc");
         showToast(t("toastUcCreatedBoundary"));
     }
 
@@ -2021,8 +2030,9 @@
      * pointer (clamped ≥ 0); without it, inside a boundary the use case lands at the boundary's
      * bottom-left inner corner, otherwise the automatic layout places it. The active-shape solver
      * then moves it out of any overlap (silently — the creation toast does not mention avoidance).
+     * `toastStyle: "here"` is the boundary-form 「在此边界中新建」 button (its own toast wording).
      */
-    function createUcUseCase(boundaryId: string | null, at?: { x: number; y: number }): void {
+    function createUcUseCase(boundaryId: string | null, at?: { x: number; y: number }, toastStyle: "default" | "here" = "default"): void {
         const box: { id: string } = { id: "" };
         store.update((m) => {
             const before = computeUseCaseLayout(m.useCase);
@@ -2057,9 +2067,14 @@
             return;
         }
         ucSelection = { type: "usecase", id: box.id };
+        void focusFormName("uc");
         const after = store.getState().file.model;
         const boundary = boundaryId ? findBoundary(after, boundaryId) : undefined;
-        showToast(boundary ? tf("toastUcCreatedUseCaseIn", { boundary: boundaryTreeName(boundary) }) : t("toastUcCreatedUseCase"));
+        if (boundary && toastStyle === "here") {
+            showToast(tf("toastUcCreatedUseCaseHere", { boundary: boundaryTreeName(boundary) }));
+        } else {
+            showToast(boundary ? tf("toastUcCreatedUseCaseIn", { boundary: boundaryTreeName(boundary) }) : t("toastUcCreatedUseCase"));
+        }
     }
 
     function ucContextBoundaryId(): string | null {
@@ -2081,6 +2096,40 @@
     }
     function onAddUcBoundary(): void {
         createUcBoundary();
+    }
+    /** Boundary form 「在此边界中新建」 → ＋ 用例. */
+    function onAddUcUseCaseHere(boundaryId: string): void {
+        createUcUseCase(boundaryId, undefined, "here");
+    }
+
+    /**
+     * Actor / use case 「复制」(§20.6 / AC-268): the copy is inserted right after the original and
+     * selected; the overlap solver runs with the copy as the active shape. Conflicts → the copy
+     * yields to the nearest free spot and the toast spells out the avoidance (`toastUcDuplicatedAvoid`).
+     */
+    function onUcDuplicate(kind: "actor" | "usecase", id: string): void {
+        const box: { id: string } = { id: "" };
+        const options = english ? { suffix: t("duplicateSuffix"), unnamed: t("duplicateBase") } : undefined;
+        const keyKind = kind === "actor" ? "actor" : "usecase";
+        const outcome = afterUcEdit(
+            (m) => {
+                const copy = kind === "actor" ? duplicateActor(m, id, undefined, options) : duplicateUseCase(m, id, undefined, options);
+                if (copy) {
+                    box.id = copy.id;
+                }
+            },
+            () => (box.id === "" ? null : [`${keyKind}:${box.id}`]),
+            { toast: false }
+        );
+        if (box.id === "") {
+            return;
+        }
+        ucSelection = { type: kind, id: box.id };
+        if (outcome.moved.length > 0) {
+            showToast(tf("toastUcDuplicatedAvoid", { names: avoidNamesText(store.getState().file.model, outcome.moved) }), 3200);
+        } else {
+            showToast(t("toastDuplicated"));
+        }
     }
 
     /** Canvas drag release: write override (+ boundary change), settle overlap, toast (§20.5.2 / §20.5.3). */
@@ -2179,6 +2228,51 @@
         });
     }
 
+    function openDeleteBoundaryConfirm(id: string): void {
+        const boundary = findBoundary(model, id);
+        if (!boundary) {
+            return;
+        }
+        const n = boundaryUseCaseCount(model, id);
+        const lines = [tf("deleteUcBoundaryQuestion", { name: boundaryTreeName(boundary) })];
+        if (n > 0) {
+            lines.push(tf("deleteUcBoundaryImpact", { n }));
+        }
+        askConfirm(t("deleteUcBoundaryTitle"), lines, () => {
+            store.update((m) => {
+                deleteBoundary(m, id);
+            });
+            if (ucSelection && ucSelection.id === id) {
+                ucSelection = null;
+            }
+            showToast(t("toastUcDeletedBoundary"));
+        });
+    }
+
+    function openDeleteRelationConfirm(id: string): void {
+        const relation = findUseCaseRelation(model, id);
+        if (!relation) {
+            return;
+        }
+        const uc = model.useCase;
+        const lines = [
+            tf("deleteRelationQuestion", {
+                kind: ucRelShort(relation.kind),
+                from: ucNodeTreeName(uc, relation.fromId),
+                to: ucNodeTreeName(uc, relation.toId)
+            })
+        ];
+        askConfirm(t("deleteRelationTitle"), lines, () => {
+            store.update((m) => {
+                deleteUseCaseRelation(m, id);
+            });
+            if (ucSelection && ucSelection.id === id) {
+                ucSelection = null;
+            }
+            showToast(t("toastDeletedRelation"));
+        });
+    }
+
     function requestDeleteUcSelected(): boolean {
         const sel = ucSelection;
         if (!sel) {
@@ -2199,49 +2293,16 @@
             return true;
         }
         if (sel.type === "boundary") {
-            const boundary = findBoundary(model, sel.id);
-            if (!boundary) {
+            if (!findBoundary(model, sel.id)) {
                 return false;
             }
-            const n = boundaryUseCaseCount(model, sel.id);
-            const lines = [tf("deleteUcBoundaryQuestion", { name: boundaryTreeName(boundary) })];
-            if (n > 0) {
-                lines.push(tf("deleteUcBoundaryImpact", { n }));
-            }
-            const id = boundary.id;
-            askConfirm(t("deleteUcBoundaryTitle"), lines, () => {
-                store.update((m) => {
-                    deleteBoundary(m, id);
-                });
-                if (ucSelection && ucSelection.id === id) {
-                    ucSelection = null;
-                }
-                showToast(t("toastUcDeletedBoundary"));
-            });
+            openDeleteBoundaryConfirm(sel.id);
             return true;
         }
-        const relation = findUseCaseRelation(model, sel.id);
-        if (!relation) {
+        if (!findUseCaseRelation(model, sel.id)) {
             return false;
         }
-        const uc = model.useCase;
-        const lines = [
-            tf("deleteRelationQuestion", {
-                kind: ucRelShort(relation.kind),
-                from: ucNodeTreeName(uc, relation.fromId),
-                to: ucNodeTreeName(uc, relation.toId)
-            })
-        ];
-        const id = relation.id;
-        askConfirm(t("deleteRelationTitle"), lines, () => {
-            store.update((m) => {
-                deleteUseCaseRelation(m, id);
-            });
-            if (ucSelection && ucSelection.id === id) {
-                ucSelection = null;
-            }
-            showToast(t("toastDeletedRelation"));
-        });
+        openDeleteRelationConfirm(sel.id);
         return true;
     }
 
@@ -2931,12 +2992,14 @@
         }
     }
 
-    async function focusFormName(kind: "package" | "classifier"): Promise<void> {
+    async function focusFormName(kind: "package" | "classifier" | "uc"): Promise<void> {
         await tick();
         if (kind === "package") {
             packageForm?.focusName?.();
-        } else {
+        } else if (kind === "classifier") {
             classifierForm?.focusName?.();
+        } else {
+            ucFormRef?.focusName?.();
         }
     }
 
@@ -3949,9 +4012,25 @@
 
         <aside id="uml-form" class="uml-pane uml-form-pane" aria-label={t("formAria")}>
             {#if activeDiagram === "usecase"}
-                <div class="uml-uc-form-placeholder" data-testid="uc-form-placeholder" data-uc-sel-type={ucSelection?.type ?? ""}>
-                    {ucSelection ? ucPlaceholderText : t("ucFormPlaceholderNone")}
-                </div>
+                {#key ucSelection ? `${ucSelection.type}:${ucSelection.id}` : "model"}
+                    <UseCaseForms
+                        bind:this={ucFormRef}
+                        {store}
+                        selection={ucSelection}
+                        commitEdit={afterUcEdit}
+                        onSelect={setUcSelection}
+                        onToast={showToast}
+                        onModelName={onModelName}
+                        onLoadSample={requestLoadSample}
+                        onClear={requestClearModel}
+                        onDuplicate={onUcDuplicate}
+                        onDeleteActor={(id) => openDeleteConfirmLine("actor", id)}
+                        onDeleteUseCase={(id) => openDeleteConfirmLine("usecase", id)}
+                        onDeleteBoundary={openDeleteBoundaryConfirm}
+                        onDeleteRelation={openDeleteRelationConfirm}
+                        onAddUseCaseHere={onAddUcUseCaseHere}
+                    />
+                {/key}
             {:else if selectedPackage}
                 {#key selectedPackage.id}
                     <PackageForm

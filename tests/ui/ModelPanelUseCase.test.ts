@@ -122,6 +122,18 @@ function toastOf(container: HTMLElement): string {
     return byTestId(container, "toast").textContent ?? "";
 }
 
+function formEl(container: HTMLElement): HTMLElement {
+    return container.querySelector("#uml-form") as HTMLElement;
+}
+
+function formTitle(container: HTMLElement): string {
+    return container.querySelector('#uml-form [data-testid="form-title"]')?.textContent ?? "";
+}
+
+function formPill(container: HTMLElement): string {
+    return container.querySelector("#uml-form .uml-pill")?.textContent ?? "";
+}
+
 // ---------------------------------------------------------------------------
 // AC-241–244: top-bar view tabs, pure view state, shell switching, empty state
 // ---------------------------------------------------------------------------
@@ -161,7 +173,7 @@ describe("view tabs & switching (AC-241–244)", () => {
         expect(byTestId(container, "add-boundary").textContent).toBe("＋ 边界");
         expect(container.querySelector(".uml-canvas-pane")?.getAttribute("aria-label")).toBe("用例图预览");
         expect(container.querySelector(".uml-uc-diagram")?.getAttribute("aria-label")).toBe("UML 用例图预览");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。");
+        expect(formEl(container).textContent).toContain("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。");
         // class toolbar hidden, use case legend shown
         expect(queryByTestId(container, "add-package")).toBeNull();
         expect(container.querySelector(".uml-tree-legend")?.textContent).toContain("系统边界");
@@ -203,7 +215,7 @@ describe("view tabs & switching (AC-241–244)", () => {
         expect(scroll.scrollTop).toBe(0);
         // select an actor in the use case tree
         await fireEvent.click(container.querySelector('.uml-tree [data-uc-sel="actor:ac-customer"]') as HTMLElement);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：参与者「顾客」"));
+        await waitFor(() => expect(formTitle(container)).toBe("顾客"));
         // back to class: class selection + form restored, scroll reset again
         scroll.scrollLeft = 30;
         await clickTab(container, "class");
@@ -212,7 +224,8 @@ describe("view tabs & switching (AC-241–244)", () => {
         expect(scroll.scrollLeft).toBe(0);
         // back to use case: selection restored
         await clickTab(container, "usecase");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：参与者「顾客」");
+        expect(formPill(container)).toBe("参与者");
+        expect(formTitle(container)).toBe("顾客");
         expect(container.querySelector('.uml-tree [data-uc-sel="actor:ac-customer"]')?.classList.contains("on")).toBe(true);
         expect(store.getState().file.rev).toBe(revBefore);
         expect(JSON.stringify(store.getState().file.model)).toBe(savesBefore);
@@ -381,7 +394,8 @@ describe("model tree — category rows and use case branch (AC-245–249)", () =
         const actorRow = container.querySelector('[data-uc-sel="actor:ac-paygate"]') as HTMLElement;
         await fireEvent.click(actorRow);
         await waitFor(() => expect(byTestId(container, "view-tab-usecase").getAttribute("aria-selected")).toBe("true"));
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：参与者「支付网关」");
+        expect(formPill(container)).toBe("参与者");
+        expect(formTitle(container)).toBe("支付网关");
         expect(container.querySelector('[data-uc-sel="actor:ac-paygate"]')?.classList.contains("on")).toBe(true);
         // collapse boundary via its arrow
         await fireEvent.click(container.querySelector('[data-tree-toggle="sb:sb-shop"]') as HTMLElement);
@@ -443,7 +457,7 @@ describe("model tree — category rows and use case branch (AC-245–249)", () =
         // manually collapse the boundary that contains the selected use case → stays collapsed
         await fireEvent.click(container.querySelector('[data-tree-toggle="sb:sb-shop"]') as HTMLElement);
         await waitFor(() => expect(container.querySelector('[data-uc-sel="usecase:uc-browse"]')).toBeNull());
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：用例「浏览商品」");
+        expect(formTitle(container)).toBe("浏览商品");
         // clicking the same use case again on the canvas reveals it again
         await press(ucOf(container, '[data-uc-usecase="uc-browse"]'), 273, 105);
         await waitFor(() => expect(container.querySelector('[data-uc-sel="usecase:uc-browse"]')).not.toBeNull());
@@ -496,28 +510,29 @@ describe("use case canvas — rendering & selection (AC-250–253 / AC-257)", ()
     it("clicking an actor / use case / boundary / relation selects it (canvas highlight, tree row, right pane); blank clears", async () => {
         const { container } = await mountUc();
         await press(ucOf(container, '[data-uc-usecase="uc-order"]'), 385, 105);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：用例「下单」"));
+        await waitFor(() => expect(formTitle(container)).toBe("下单"));
         expect(container.querySelector('[data-uc-usecase="uc-order"]')?.classList.contains("is-selected")).toBe(true);
         expect(container.querySelector('[data-uc-sel="usecase:uc-order"]')?.classList.contains("on")).toBe(true);
 
         await press(ucOf(container, '[data-uc-boundary="sb-shop"]'), 486, 362);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：系统边界「电商订单系统」"));
+        await waitFor(() => expect(formPill(container)).toBe("系统边界"));
+        expect(formTitle(container)).toBe("电商订单系统");
         expect(container.querySelector('[data-uc-sel="boundary:sb-shop"]')?.classList.contains("on")).toBe(true);
 
         // relation: click its transparent halo line
         const halo = ucOf(container, '.uml-uc-edge[data-uc-edge="ur-c-browse"] .uml-uc-edge-halo');
         await press(halo, 160, 70);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：关系「顾客 → 浏览商品」"));
+        await waitFor(() => expect(formTitle(container)).toBe("顾客 ── 浏览商品"));
         expect(container.querySelector('.uml-uc-edge[data-uc-edge="ur-c-browse"]')?.classList.contains("is-selected")).toBe(true);
 
         // clicking the label plate itself (r2) selects that relation
         const plate = container.querySelector('.uml-uc-edge-label-layer[data-uc-edge="ur-cancel-order"] rect') as Element;
         await press(plate, 330, 160);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：关系「取消订单 → 下单」"));
+        await waitFor(() => expect(formTitle(container)).toBe("取消订单 - - ▷ 下单"));
         // clicking blank clears the selection → model info placeholder
         const svg = container.querySelector(".uml-uc-diagram") as SVGSVGElement;
         await press(svg, 480, 395);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。"));
+        await waitFor(() => expect(formEl(container).textContent).toContain("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。"));
         expect(container.querySelector(".uml-uc-diagram .is-selected")).toBeNull();
     });
 
@@ -621,7 +636,7 @@ describe("use case canvas — create, rename, link (AC-261–263)", () => {
         expect(created.name).toBe("新用例");
         expect(created.boundaryId).toBeNull();
         expect(toastOf(container)).toBe("已新建用例");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toContain("已选中：用例「新用例」");
+        expect(formTitle(container)).toBe("新用例");
 
         // create an actor from the menu
         await dblClick(svg, 475, 395);
@@ -662,7 +677,7 @@ describe("use case canvas — create, rename, link (AC-261–263)", () => {
         expect(toastOf(container)).toBe("已新建参与者");
         // select boundary → ＋ 用例 goes into that boundary
         await press(ucOf(container, '[data-uc-boundary="sb-shop"]'), 486, 362);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toContain("系统边界"));
+        await waitFor(() => expect(formPill(container)).toBe("系统边界"));
         await fireEvent.click(byTestId(container, "add-usecase"));
         await waitFor(() => expect(store.getState().file.model.useCase!.useCases).toHaveLength(9));
         expect(store.getState().file.model.useCase!.useCases[8].boundaryId).toBe("sb-shop");
@@ -701,7 +716,7 @@ describe("use case canvas — create, rename, link (AC-261–263)", () => {
 
         // F2 on the selected use case starts renaming the ellipse; Esc cancels without writing
         await press(ucOf(container, '[data-uc-usecase="uc-order"]'), 413, 105);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：用例「下单」"));
+        await waitFor(() => expect(formTitle(container)).toBe("下单"));
         await fireEvent.keyDown(window, { key: "F2" });
         await waitFor(() => expect(container.querySelector("#uc-inline-rename")).not.toBeNull());
         const input2 = container.querySelector("#uc-inline-rename") as HTMLInputElement;
@@ -728,7 +743,7 @@ describe("use case canvas — create, rename, link (AC-261–263)", () => {
         const created = store.getState().file.model.useCase!.relations[10];
         expect(created).toMatchObject({ kind: "ASSOCIATION", fromId: "ac-admin", toId: "uc-browse" });
         expect(toastOf(container)).toBe("已建立关联：管理员 — 浏览商品（可在右栏改标签）");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toContain("已选中：关系「管理员 → 浏览商品」");
+        expect(formTitle(container)).toBe("管理员 ── 浏览商品");
     });
 
     it("＋ handle link: usecase → usecase creates INCLUDE; duplicate → toast 无法建立关系; blank drop → hint; self → silent", async () => {
@@ -835,12 +850,12 @@ describe("use case relation kind picker (AC-273–275)", () => {
         const halo = ucOf(container, '.uml-uc-edge[data-uc-edge="ur-c-browse"] .uml-uc-edge-halo');
         await dblClick(halo, 160, 70);
         expect(queryByTestId(container, "kind-menu")).toBeNull();
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：关系「顾客 → 浏览商品」");
+        expect(formTitle(container)).toBe("顾客 ── 浏览商品");
         // actor–actor generalization: double-click selects only
         const genHalo = ucOf(container, '.uml-uc-edge[data-uc-edge="ur-vip-gen"] .uml-uc-edge-halo');
         await dblClick(genHalo, 50, 140);
         expect(queryByTestId(container, "kind-menu")).toBeNull();
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：关系「VIP 顾客 → 顾客」");
+        expect(formTitle(container)).toBe("VIP 顾客 ──▷ 顾客");
     });
 });
 
@@ -852,7 +867,7 @@ describe("use case delete & reset layout (AC-265 / AC-266)", () => {
     it("Delete on a selected actor asks with the impact text; confirming cascades relations and clears the selection", async () => {
         const { container, store } = await mountUc();
         await press(ucOf(container, '[data-uc-actor="ac-customer"]'), 51, 60);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：参与者「顾客」"));
+        await waitFor(() => expect(formTitle(container)).toBe("顾客"));
         await fireEvent.keyDown(window, { key: "Delete" });
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         const dialog = byTestId(container, "confirm-dialog");
@@ -863,13 +878,13 @@ describe("use case delete & reset layout (AC-265 / AC-266)", () => {
         await waitFor(() => expect(store.getState().file.model.useCase!.actors).toHaveLength(3));
         expect(store.getState().file.model.useCase!.relations).toHaveLength(5);
         expect(toastOf(container)).toBe("已删除参与者");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。");
+        expect(formEl(container).textContent).toContain("在左侧或预览里选中一个参与者 / 用例 / 系统边界 / 关系，即可编辑它的属性。");
     });
 
     it("deleting a system boundary keeps its use cases as unassigned; deleting a relation uses the exact question; cancel does nothing", async () => {
         const { container, store } = await mountUc();
         await press(ucOf(container, '[data-uc-boundary="sb-shop"]'), 486, 362);
-        await waitFor(() => expect(byTestId(container, "uc-form-placeholder").textContent).toContain("系统边界"));
+        await waitFor(() => expect(formPill(container)).toBe("系统边界"));
         await fireEvent.keyDown(window, { key: "Backspace" });
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         const dialog = byTestId(container, "confirm-dialog");
@@ -942,7 +957,7 @@ describe("export gate locating across diagrams (AC-278)", () => {
         await waitFor(() => expect(toastOf(container)).toBe("无法导出：参与者名称不能为空"));
         expect(queryByTestId(container, "export-dialog")).toBeNull();
         expect(byTestId(container, "view-tab-usecase").getAttribute("aria-selected")).toBe("true");
-        expect(byTestId(container, "uc-form-placeholder").textContent).toBe("已选中：参与者「未命名参与者」");
+        expect(formTitle(container)).toBe("未命名参与者");
         expect(container.querySelector('[data-uc-sel="actor:ac-paygate"]')?.classList.contains("on")).toBe(true);
     });
 

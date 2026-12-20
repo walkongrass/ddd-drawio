@@ -26,6 +26,17 @@ export function ucRelShort(kind: UseCaseRelationKind): string {
     return isEnglish() ? USE_CASE_RELATION_SHORT_EN[kind] : USE_CASE_RELATION_SHORT_ZH[kind];
 }
 
+/** Glyph shown in the use case relation form title (关联 ──、包含 / 扩展 - - ▷、泛化 ──▷). */
+export function ucRelGlyph(kind: UseCaseRelationKind): string {
+    if (kind === "GENERALIZATION") {
+        return "──▷";
+    }
+    if (kind === "INCLUDE" || kind === "EXTEND") {
+        return "- - ▷";
+    }
+    return "──";
+}
+
 /** Localized short relation name for both relation families (class RelationKind or use case kind). */
 export function shortKindLabel(kind: string): string {
     if (kind === "ASSOCIATION" || kind === "INCLUDE" || kind === "EXTEND" || kind === "GENERALIZATION") {

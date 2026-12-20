@@ -288,6 +288,20 @@ describe("use case operations — duplicate / delete", () => {
         expect(duplicateUseCase(model, "nope")).toBeNull();
     });
 
+    it("accepts localized suffix / unnamed options (English UI: 「Untitled copy」, 「X copy」)", () => {
+        const model = miniModel();
+        const options = { suffix: " copy", unnamed: "Untitled" };
+        setActorName(model, "ac-b", "");
+        const copyActor = duplicateActor(model, "ac-b", undefined, options)!;
+        expect(copyActor.name).toBe("Untitled copy");
+        expect(duplicateActor(model, "ac-a", undefined, options)!.name).toBe("顾客 copy");
+        const copyUc = duplicateUseCase(model, "uc-2", undefined, options)!;
+        expect(copyUc.name).toBe("支付 copy");
+        expect(copyUc.boundaryId).toBe("sb-1");
+        // default options keep the zh-CN wording
+        expect(duplicateActor(model, "ac-a")!.name).toBe("顾客 副本");
+    });
+
     it("deletes actors / use cases with cascade, layout cleanup and empty-diagram pruning", () => {
         const model = miniModel();
         setUseCaseLayoutOverride(model, "actor", "ac-a", 10, 20);

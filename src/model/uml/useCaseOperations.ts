@@ -379,8 +379,11 @@ function duplicateName(base: string, unnamed: string, suffix = " 副本"): strin
     return sliceCodePoints(`${base.trim() || unnamed}${suffix}`, USE_CASE_NAME_MAX);
 }
 
-/** Copies an actor right after the original ("{name} 副本", ≤ 40 code points). No layout override is copied. */
-export function duplicateActor(model: Model, id: string, newId?: string): ActorNode | null {
+/**
+ * Copies an actor right after the original ("{name} 副本", ≤ 40 code points; `options`
+ * localises the fallback base name and suffix). No layout override is copied.
+ */
+export function duplicateActor(model: Model, id: string, newId?: string, options: { suffix?: string; unnamed?: string } = {}): ActorNode | null {
     const useCase = model.useCase;
     const index = useCase ? useCase.actors.findIndex((actor) => actor.id === id) : -1;
     if (!useCase || index < 0) {
@@ -389,14 +392,14 @@ export function duplicateActor(model: Model, id: string, newId?: string): ActorN
     const original = useCase.actors[index];
     const copy: ActorNode = {
         id: newId ?? createId("ac", collectIds(model)),
-        name: duplicateName(original.name, "未命名")
+        name: duplicateName(original.name, options.unnamed ?? "未命名", options.suffix)
     };
     useCase.actors.splice(index + 1, 0, copy);
     return copy;
 }
 
 /** Copies a use case right after the original (same boundary, no layout override copied). */
-export function duplicateUseCase(model: Model, id: string, newId?: string): UseCaseNode | null {
+export function duplicateUseCase(model: Model, id: string, newId?: string, options: { suffix?: string; unnamed?: string } = {}): UseCaseNode | null {
     const useCase = model.useCase;
     const index = useCase ? useCase.useCases.findIndex((node) => node.id === id) : -1;
     if (!useCase || index < 0) {
@@ -405,7 +408,7 @@ export function duplicateUseCase(model: Model, id: string, newId?: string): UseC
     const original = useCase.useCases[index];
     const copy: UseCaseNode = {
         id: newId ?? createId("uc", collectIds(model)),
-        name: duplicateName(original.name, "未命名"),
+        name: duplicateName(original.name, options.unnamed ?? "未命名", options.suffix),
         boundaryId: original.boundaryId
     };
     useCase.useCases.splice(index + 1, 0, copy);

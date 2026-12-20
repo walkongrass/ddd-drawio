@@ -26,7 +26,8 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        expect(Object.keys(zh).length).toBeGreaterThan(200);
+        // 0.7.0: 536 keys per locale (495 after D2 + 41 new D3 form / help keys).
+        expect(Object.keys(zh).length).toBe(536);
     });
 
     it("have non-empty strings with matching placeholders", () => {
@@ -57,6 +58,12 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("covers dynamic relation / multiplicity keys", () => {
         for (const kind of ["INHERITANCE", "REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]) {
             for (const prefix of ["relLabel.", "relShort.", "relDesc."]) {
+                expect(zh[prefix + kind], prefix + kind).toBeTruthy();
+                expect(en[prefix + kind], "en " + prefix + kind).toBeTruthy();
+            }
+        }
+        for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
+            for (const prefix of ["ucRelLabel.", "ucRelDesc."]) {
                 expect(zh[prefix + kind], prefix + kind).toBeTruthy();
                 expect(en[prefix + kind], "en " + prefix + kind).toBeTruthy();
             }

@@ -1833,6 +1833,11 @@
     border-color: var(--uml-accent-line);
 }
 
+.uml-rel-chip:focus-visible {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+}
+
 /* v1.5 §11.4: target form「备注」section — note rows (click to open / ✕ to delete) + add button. */
 .uml-note-list {
     display: flex;
@@ -2714,11 +2719,23 @@
     background: #fff2cc;
 }
 
-.uml-uc-form-placeholder {
-    padding: 14px 14px 10px;
-    font-size: 12.5px;
-    line-height: 1.7;
-    color: var(--uml-ink-2);
+/* v1.10 §20.6 (0.7.0): use case form pills (participant / use case / system boundary; relation reuses .uml-pill.rel). */
+.uml-pill.uc-actor {
+    background: #eef2f7;
+    color: #1f2328;
+    border: 1px solid #94a3b8;
+}
+
+.uml-pill.uc-usecase {
+    background: #dae8fc;
+    color: #1f2328;
+    border: 1px solid #6c8ebf;
+}
+
+.uml-pill.uc-boundary {
+    background: #fff2cc;
+    color: #7c5a12;
+    border: 1px solid #c9b25c;
 }
 
 .uml-create-ico.uc-actor {
