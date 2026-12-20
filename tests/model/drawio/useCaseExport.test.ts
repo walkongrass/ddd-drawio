@@ -58,6 +58,21 @@ function useCaseOnlyModel(uc: UseCaseDiagram = createUseCaseSample(), name = "�
     return model;
 }
 
+/** v1.12 §21.8 fixture: manual boundary x/y + w/h, a manual member, a manual actor and a manual unassigned use case. */
+function useCaseOverridesModel(): Model {
+    const uc = createUseCaseSample();
+    uc.useCases.push({ id: "uc-notify", name: "发送通知", boundaryId: null });
+    uc.layout = {
+        actors: { "ac-customer": { x: 40, y: 420 } },
+        boundaries: { "sb-shop": { x: 420, y: 60, w: 420, h: 480 } },
+        useCases: {
+            "uc-manage": { x: 660, y: 420 },
+            "uc-notify": { x: 980, y: 200 }
+        }
+    };
+    return useCaseOnlyModel(uc);
+}
+
 describe("use case page styles (spec §20.8.2)", () => {
     it("freezes the exact style strings", () => {
         expect(USE_CASE_DIAGRAM_ID).toBe("use-case-diagram");
@@ -438,6 +453,59 @@ describe("exportIssueTarget — locate the first gate issue across both diagrams
     });
 });
 
+describe("manual boundary / member overrides export (v1.12 §21.8, AC-308)", () => {
+    const model = useCaseOverridesModel();
+    const built = buildUseCaseDiagramXml(model.useCase!, { lang: "zh", modified: NOW.toISOString() });
+    const layout = computeUseCaseLayout(model.useCase!);
+    const cells = cellMap(diagramsOf(built.xml)[0]);
+
+    it("writes the manual boundary swimlane geometry = effective box (override origin + max(natural, manual w/h, hull))", () => {
+        // override (420,60,420,480); natural 376×430 → effective 420×480
+        expect(layout.boundaryBoxes["sb-shop"]).toEqual({ x: 420, y: 60, w: 420, h: 480 });
+        const cell = cells.get("uc-boundary-sb-shop")!;
+        expect(cell.getAttribute("style")).toBe(UC_BOUNDARY_STYLE);
+        expect(geoOf(cell)).toEqual({ x: "420", y: "60", width: "420", height: "480" });
+    });
+
+    it("keeps auto members relative to the manual boundary origin and converts manual members to boundary-relative coordinates", () => {
+        // auto grid anchored at origin + (24, 54): 444, 114 → relative (24, 54)
+        expect(geoOf(cells.get("uc-usecase-uc-browse")!)).toEqual({ x: "24", y: "54", width: "112", height: "46" });
+        expect(cells.get("uc-usecase-uc-browse")!.getAttribute("parent")).toBe("uc-boundary-sb-shop");
+        // manual member uc-manage at world (660,420) → relative (240, 360)
+        expect(geoOf(cells.get("uc-usecase-uc-manage")!)).toEqual({ x: "240", y: "360", width: "112", height: "46" });
+        expect(cells.get("uc-usecase-uc-manage")!.getAttribute("parent")).toBe("uc-boundary-sb-shop");
+        // unassigned manual use case on parent 1 with page coordinates
+        expect(geoOf(cells.get("uc-usecase-uc-notify")!)).toEqual({ x: "980", y: "200", width: "112", height: "46" });
+        expect(cells.get("uc-usecase-uc-notify")!.getAttribute("parent")).toBe("1");
+        // manual actor at world (40,420) → icon x = 40 + (46−30)/2 = 48
+        expect(geoOf(cells.get("uc-actor-ac-customer")!)).toEqual({ x: "48", y: "420", width: "30", height: "42" });
+    });
+
+    it("preview == export: page size and every cell geometry come from the same computeUseCaseLayout result", () => {
+        expect([built.width, built.height]).toEqual([layout.width, layout.height]);
+        expect([layout.width, layout.height]).toEqual([1120, 568]);
+        expect(layout.shift).toEqual({ x: 0, y: 0 });
+        expect(validateProjectXml(built.xml)).toEqual([]);
+        // a manual boundary with negative raw coordinates shifts both preview and export identically
+        const shifted: UseCaseDiagram = {
+            actors: [],
+            boundaries: [{ id: "sb-1", name: "边界" }],
+            useCases: [{ id: "u1", name: "A", boundaryId: null }],
+            relations: [],
+            layout: { boundaries: { "sb-1": { x: -100, y: -50, w: 300, h: 120 } }, useCases: { u1: { x: -60, y: -20 } } }
+        };
+        const sl = computeUseCaseLayout(shifted);
+        const sb = buildUseCaseDiagramXml(shifted, { lang: "zh", modified: NOW.toISOString() });
+        const scells = cellMap(diagramsOf(sb.xml)[0]);
+        expect(sl.shift.x).toBe(128);
+        expect(sl.shift.y).toBe(78);
+        expect(geoOf(scells.get("uc-boundary-sb-1")!)).toEqual({ x: String(sl.boundaryBoxes["sb-1"].x), y: String(sl.boundaryBoxes["sb-1"].y), width: "300", height: "120" });
+        expect(geoOf(scells.get("uc-usecase-u1")!)).toEqual({ x: String(sl.ucBoxes["u1"].x), y: String(sl.ucBoxes["u1"].y), width: "112", height: "46" });
+        expect(sb.width).toBe(sl.width);
+        expect(sb.height).toBe(sl.height);
+    });
+});
+
 describe("golden .drawio files (use case diagram)", () => {
     const updateGolden = typeof process !== "undefined" && process.env.UPDATE_GOLDEN === "1";
     const CASES: Array<{ name: string; file: string; model: () => Model; lang: "zh" | "en"; diagrams: number }> = [
@@ -454,6 +522,13 @@ describe("golden .drawio files (use case diagram)", () => {
             model: () => createSampleProjectModel(),
             lang: "zh",
             diagrams: 2
+        },
+        {
+            name: "use-case-overrides (manual boundary x/y + w/h, manual member, manual actor & unassigned use case; v1.12 §21.8)",
+            file: "tests/golden/use-case-overrides.drawio",
+            model: () => useCaseOverridesModel(),
+            lang: "zh",
+            diagrams: 1
         }
     ];
 

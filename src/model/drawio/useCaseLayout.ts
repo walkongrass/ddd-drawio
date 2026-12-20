@@ -31,7 +31,7 @@
 import { estTextWidth } from "./textMetrics";
 import { fitText, type Box, type Point } from "./classLayout";
 import { actorDisplayName, boundaryDisplayName, useCaseDisplayName, useCaseNodeKind, useCaseRelationLabelText } from "@/model/uml/useCase";
-import type { UseCaseDiagram, UseCaseRelationKind } from "@/model/uml/types";
+import type { UseCaseBoundaryLayoutOverride, UseCaseDiagram, UseCaseRelationKind } from "@/model/uml/types";
 
 export const UC_GEOM = {
     MARGIN: 28,
@@ -100,9 +100,23 @@ export interface UseCaseLayoutInfo {
     edgeGeo: Record<string, UseCaseEdgeGeometry>;
 }
 
+/**
+ * Transient override used while dragging / resizing (world coordinates; never written to the model).
+ * Boundary live overrides may carry `w` / `h` (resize preview); when omitted the stored override's
+ * `w` / `h` (if any) are kept (v1.12 §21.5, B4-A).
+ */
+export interface UseCaseLiveOverride {
+    type: "actor" | "usecase" | "boundary";
+    id: string;
+    x: number;
+    y: number;
+    w?: number;
+    h?: number;
+}
+
 export interface UseCaseLayoutOptions {
     /** Transient override used while dragging (world coordinates; never written to the model). */
-    live?: { type: "actor" | "usecase"; id: string; x: number; y: number } | null;
+    live?: UseCaseLiveOverride | null;
 }
 
 /** Pre-measured box sizes (text measurement happens once per layout / solver run). */
@@ -179,15 +193,21 @@ export function measureUseCaseDefs(useCase: UseCaseDiagram | null | undefined): 
 }
 
 /**
- * Places all shapes in raw (pre-normalization) world coordinates (§20.5.1). `actorOv` /
- * `ucOv` map element ids to manual override positions; the returned records are freshly
- * allocated. Pure & deterministic.
+ * Places all shapes in raw (pre-normalization) world coordinates (§20.5.1; manual boundary
+ * overrides v1.12 §21.5). `actorOv` / `ucOv` map element ids to manual override positions;
+ * `boundaryOv` maps system boundary ids to manual boundary geometry (x / y, optional w / h).
+ * A manual boundary floats at its override origin and leaves the automatic row; automatic
+ * boundaries skip it and keep streaming. Member grid is anchored to the boundary origin
+ * (manual or auto); the effective boundary size is `max(natural size, manual w / h, member hull
+ * + padding)`. Empty boundaries are title-aware: `max(220, title width + 32)` × 84. The returned
+ * records are freshly allocated. Pure & deterministic.
  */
 export function layoutUseCaseRawBoxes(
     useCase: UseCaseDiagram | null | undefined,
     defs: UseCaseRawDefs,
     actorOv: Record<string, { x: number; y: number }>,
-    ucOv: Record<string, { x: number; y: number }>
+    ucOv: Record<string, { x: number; y: number }>,
+    boundaryOv: Record<string, UseCaseBoundaryLayoutOverride> = {}
 ): UseCaseRawBoxes {
     const M = UC_GEOM;
     const u = useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] };
@@ -210,7 +230,7 @@ export function layoutUseCaseRawBoxes(
     }
     const contentStartX = M.MARGIN + (defs.actorDefs.length ? actorColW + M.ACTOR_COL_GAP : 0);
 
-    // ---- Boundaries: one row to the right of the actors; member grid 2 columns ----
+    // ---- Boundaries: one auto row to the right of the actors; manual boundaries float at their override ----
     const boundaryBoxes: Record<string, Box> = {};
     const ucBoxes: Record<string, Box> = {};
     let cursorX: number = contentStartX;
@@ -219,10 +239,23 @@ export function layoutUseCaseRawBoxes(
     for (const boundary of u.boundaries) {
         const members = defs.ucDefs.filter((def) => def.boundaryId === boundary.id);
         const n = members.length;
+        const rawOv = boundaryOv[boundary.id];
+        const ovB: UseCaseBoundaryLayoutOverride | null =
+            rawOv && typeof rawOv === "object" && Number.isFinite(rawOv.x) && Number.isFinite(rawOv.y) ? rawOv : null;
+        const manual = ovB !== null;
+        const originX = manual && ovB ? Math.round(ovB.x) : cursorX;
+        const originY = manual && ovB ? Math.round(ovB.y) : by0;
+        const titleW = defs.boundaryTitleW.get(boundary.id) ?? M.BND_MIN_W;
         if (n === 0) {
-            boundaryBoxes[boundary.id] = { x: cursorX, y: by0, w: M.BND_MIN_W, h: M.BND_MIN_H };
-            maxBottom = Math.max(maxBottom, by0 + M.BND_MIN_H);
-            cursorX += M.BND_MIN_W + M.BND_GAP;
+            // v1.12 §21.5 / F: empty boundaries are title-aware — max(220, title width + 32) × 84;
+            // manual w / h grow the frame: bw = max(220, titleW, ov.w), bh = max(84, ov.h).
+            const bw0 = Math.max(M.BND_MIN_W, titleW, manual && ovB && ovB.w ? Math.round(ovB.w) : 0);
+            const bh0 = Math.max(M.BND_MIN_H, manual && ovB && ovB.h ? Math.round(ovB.h) : 0);
+            boundaryBoxes[boundary.id] = { x: originX, y: originY, w: bw0, h: bh0 };
+            maxBottom = Math.max(maxBottom, originY + bh0);
+            if (!manual) {
+                cursorX += bw0 + M.BND_GAP;
+            }
             continue;
         }
         const cols = n <= 1 ? 1 : 2;
@@ -232,8 +265,8 @@ export function layoutUseCaseRawBoxes(
             const c = idx % cols;
             colW[c] = Math.max(colW[c], member.w);
         });
-        const gridX = cursorX + M.BND_PAD;
-        const gridY = by0 + M.BND_TAB_H + M.BND_PAD_TOP;
+        const gridX = originX + M.BND_PAD;
+        const gridY = originY + M.BND_TAB_H + M.BND_PAD_TOP;
         const colX: number[] = [];
         let acc = gridX;
         for (let c = 0; c < cols; c += 1) {
@@ -264,14 +297,21 @@ export function layoutUseCaseRawBoxes(
             maxX = Math.max(maxX, box.x + box.w);
             maxY = Math.max(maxY, box.y + box.h);
         }
-        const titleW = defs.boundaryTitleW.get(boundary.id) ?? M.BND_MIN_W;
-        const bx = minX - M.BND_PAD;
-        const by = minY - M.BND_TAB_H - M.BND_PAD_TOP;
-        const bw = Math.max(M.BND_MIN_W, maxX - minX + 2 * M.BND_PAD, titleW);
-        const bh = Math.max(M.BND_MIN_H, maxY - minY + M.BND_TAB_H + M.BND_PAD_TOP + M.BND_PAD);
-        boundaryBoxes[boundary.id] = { x: bx, y: by, w: bw, h: bh };
-        maxBottom = Math.max(maxBottom, by + bh);
-        cursorX = bx + bw + M.BND_GAP;
+        const natW = Math.max(M.BND_MIN_W, maxX - minX + 2 * M.BND_PAD, titleW);
+        const natH = Math.max(M.BND_MIN_H, maxY - minY + M.BND_TAB_H + M.BND_PAD_TOP + M.BND_PAD);
+        if (manual && ovB) {
+            // v1.12 §21.5: effective size = max(natural size, manual w / h, member hull + padding)
+            const bw = Math.max(natW, ovB.w ? Math.round(ovB.w) : 0, Math.round(maxX - originX + M.BND_PAD));
+            const bh = Math.max(natH, ovB.h ? Math.round(ovB.h) : 0, Math.round(maxY - originY + M.BND_PAD));
+            boundaryBoxes[boundary.id] = { x: originX, y: originY, w: bw, h: bh };
+            maxBottom = Math.max(maxBottom, originY + bh);
+        } else {
+            const bx = minX - M.BND_PAD;
+            const by = minY - M.BND_TAB_H - M.BND_PAD_TOP;
+            boundaryBoxes[boundary.id] = { x: bx, y: by, w: natW, h: natH };
+            maxBottom = Math.max(maxBottom, by + natH);
+            cursorX = bx + natW + M.BND_GAP;
+        }
     }
 
     // ---- Unassigned use cases: below all boundaries (max 3 per row), or right of the actor column ----
@@ -308,16 +348,31 @@ export function computeUseCaseLayout(useCase: UseCaseDiagram | null | undefined,
     const layout = u.layout;
     const actorOv: Record<string, { x: number; y: number }> = { ...(layout?.actors ?? {}) };
     const ucOv: Record<string, { x: number; y: number }> = { ...(layout?.useCases ?? {}) };
+    const bndOv: Record<string, UseCaseBoundaryLayoutOverride> = { ...(layout?.boundaries ?? {}) };
     const live = options.live;
     if (live) {
         if (live.type === "actor") {
             actorOv[live.id] = { x: live.x, y: live.y };
-        } else {
+        } else if (live.type === "usecase") {
             ucOv[live.id] = { x: live.x, y: live.y };
+        } else {
+            const base = bndOv[live.id];
+            const next: UseCaseBoundaryLayoutOverride = { x: live.x, y: live.y };
+            if (typeof live.w === "number" && Number.isFinite(live.w)) {
+                next.w = live.w;
+            } else if (base && typeof base.w === "number") {
+                next.w = base.w;
+            }
+            if (typeof live.h === "number" && Number.isFinite(live.h)) {
+                next.h = live.h;
+            } else if (base && typeof base.h === "number") {
+                next.h = base.h;
+            }
+            bndOv[live.id] = next;
         }
     }
     const defs = measureUseCaseDefs(u);
-    const raw = layoutUseCaseRawBoxes(u, defs, actorOv, ucOv);
+    const raw = layoutUseCaseRawBoxes(u, defs, actorOv, ucOv, bndOv);
 
     // ---- Page normalization: shift negative / overflowing raw coordinates inside the margin ----
     let minX = Infinity;
@@ -397,4 +452,49 @@ export function computeUseCaseLayout(useCase: UseCaseDiagram | null | undefined,
         out.edgeGeo[relation.id] = { kind: relation.kind, pts: [start, end], label };
     }
     return out;
+}
+
+/**
+ * Natural (auto-fit) size of a system boundary — the resize lower bound (spec v1.12 §21.3.3 /
+ * §21.5 / §21.3.5, Demo v15 `ucBoundaryNaturalSize`). Uses the same formula as the automatic
+ * boundary box: members hull + padding + title band, width >= max(220, title width + 32);
+ * empty boundary = max(220, title width + 32) × 84. Member boxes are read from the computed
+ * layout (page coordinates; the hull is translation invariant).
+ */
+export function ucBoundaryNaturalSize(
+    useCase: UseCaseDiagram | null | undefined,
+    layout: UseCaseLayoutInfo,
+    boundaryId: string
+): { w: number; h: number } {
+    const M = UC_GEOM;
+    const boundary = useCase?.boundaries.find((candidate) => candidate.id === boundaryId);
+    if (!useCase || !boundary) {
+        return { w: M.BND_MIN_W, h: M.BND_MIN_H };
+    }
+    const titleW = ucBoundaryTitleWidth(boundaryDisplayName(boundary));
+    const members = useCase.useCases.filter((node) => node.boundaryId === boundaryId);
+    if (members.length === 0) {
+        return { w: Math.max(M.BND_MIN_W, titleW), h: M.BND_MIN_H };
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const member of members) {
+        const box = layout.ucBoxes[member.id];
+        if (!box) {
+            continue;
+        }
+        minX = Math.min(minX, box.x);
+        minY = Math.min(minY, box.y);
+        maxX = Math.max(maxX, box.x + box.w);
+        maxY = Math.max(maxY, box.y + box.h);
+    }
+    if (!Number.isFinite(minX)) {
+        return { w: Math.max(M.BND_MIN_W, titleW), h: M.BND_MIN_H };
+    }
+    return {
+        w: Math.max(M.BND_MIN_W, maxX - minX + 2 * M.BND_PAD, titleW),
+        h: Math.max(M.BND_MIN_H, maxY - minY + M.BND_TAB_H + M.BND_PAD_TOP + M.BND_PAD)
+    };
 }

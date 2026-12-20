@@ -18,11 +18,13 @@ import {
     findBoundary,
     findUseCase,
     findUseCaseRelation,
+    getUseCaseBoundaryLayoutOverride,
     getUseCaseLayoutOverride,
     hasUseCaseManualLayout,
     setActorName,
     setBoundaryName,
     setUseCaseBoundary,
+    setUseCaseBoundaryLayoutOverride,
     setUseCaseLayoutOverride,
     setUseCaseName,
     setUseCaseRelationKind,
@@ -395,5 +397,78 @@ describe("use case layout overrides", () => {
         const model = sampleModel();
         expect(hasUseCaseManualLayout(model)).toBe(false);
         expect(createUseCaseSample().relations).toHaveLength(10);
+    });
+});
+
+describe("use case boundary layout overrides (v1.12 §21.4 / §21.7)", () => {
+    it("sets, rounds, clamps and reads back boundary overrides (x/y ±50000, w/h [1, 4000]); invalid input returns false", () => {
+        const model = miniModel();
+        expect(getUseCaseBoundaryLayoutOverride(model, "sb-1")).toBeUndefined();
+        expect(setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 12.6, y: -3.4, w: 5000, h: 0.4 })).toBe(true);
+        expect(getUseCaseBoundaryLayoutOverride(model, "sb-1")).toEqual({ x: 13, y: -3, w: 4000, h: 1 });
+        expect(model.useCase!.layout).toEqual({ boundaries: { "sb-1": { x: 13, y: -3, w: 4000, h: 1 } } });
+        expect(hasUseCaseManualLayout(model)).toBe(true);
+
+        // x/y only keeps the record without w/h (drag without resize)
+        expect(setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 99999, y: -99999 })).toBe(true);
+        expect(getUseCaseBoundaryLayoutOverride(model, "sb-1")).toEqual({ x: 50000, y: -50000 });
+
+        // returned record is a copy — mutating it does not touch the model
+        const copy = getUseCaseBoundaryLayoutOverride(model, "sb-1")!;
+        copy.x = 1;
+        expect(getUseCaseBoundaryLayoutOverride(model, "sb-1")).toEqual({ x: 50000, y: -50000 });
+
+        expect(setUseCaseBoundaryLayoutOverride(model, "ghost", { x: 1, y: 2 })).toBe(false);
+        expect(setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: Number.NaN, y: 2 })).toBe(false);
+        expect(setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 1, y: Number.POSITIVE_INFINITY })).toBe(false);
+        expect(getUseCaseBoundaryLayoutOverride(model, "sb-1")).toEqual({ x: 50000, y: -50000 });
+    });
+
+    it("treats only-boundary overrides as manual layout; clearUseCaseLayoutOverride accepts the boundary kind and prunes the layout", () => {
+        const model = miniModel();
+        setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 10, y: 20 });
+        expect(hasUseCaseManualLayout(model)).toBe(true);
+        expect(clearUseCaseLayoutOverride(model, "boundary", "sb-1")).toBe(true);
+        expect("layout" in model.useCase!).toBe(false);
+        expect(clearUseCaseLayoutOverride(model, "boundary", "sb-1")).toBe(false);
+
+        setUseCaseLayoutOverride(model, "actor", "ac-a", 1, 2);
+        setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 10, y: 20, w: 300, h: 200 });
+        expect(clearUseCaseLayoutOverride(model, "actor", "ac-a")).toBe(true);
+        expect(model.useCase!.layout).toEqual({ boundaries: { "sb-1": { x: 10, y: 20, w: 300, h: 200 } } });
+        expect(clearUseCaseLayoutOverride(model, "boundary", "sb-1")).toBe(true);
+        expect("layout" in model.useCase!).toBe(false);
+    });
+
+    it("clearUseCaseLayout wipes boundary overrides too (reset layout)", () => {
+        const model = miniModel();
+        setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 10, y: 20, w: 300, h: 200 });
+        expect(hasUseCaseManualLayout(model)).toBe(true);
+        expect(clearUseCaseLayout(model)).toBe(true);
+        expect("layout" in model.useCase!).toBe(false);
+        expect(hasUseCaseManualLayout(model)).toBe(false);
+    });
+
+    it("deleteBoundary drops the boundary's own override and prunes empty layout, keeping other overrides", () => {
+        const model = miniModel();
+        setUseCaseBoundaryLayoutOverride(model, "sb-1", { x: 10, y: 20, w: 300, h: 200 });
+        expect(deleteBoundary(model, "sb-1")).toEqual({ unassignedUseCases: 2 });
+        expect("layout" in model.useCase!).toBe(false);
+
+        const model2 = miniModel();
+        setUseCaseLayoutOverride(model2, "usecase", "uc-3", 100, 200);
+        setUseCaseBoundaryLayoutOverride(model2, "sb-1", { x: 10, y: 20 });
+        deleteBoundary(model2, "sb-1");
+        expect(model2.useCase!.layout).toEqual({ useCases: { "uc-3": { x: 100, y: 200 } } });
+        expect(hasUseCaseManualLayout(model2)).toBe(true);
+    });
+
+    it("treats an empty boundaries record as no manual layout and cleans it up on delete", () => {
+        const model = miniModel();
+        model.useCase!.layout = { boundaries: {} };
+        expect(hasUseCaseManualLayout(model)).toBe(false);
+        expect(clearUseCaseLayoutOverride(model, "boundary", "sb-1")).toBe(false);
+        deleteBoundary(model, "sb-1");
+        expect("boundaries" in (model.useCase!.layout ?? {})).toBe(false);
     });
 });

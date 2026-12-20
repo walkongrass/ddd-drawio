@@ -5,6 +5,7 @@ import {
     computeUseCaseLayout,
     fitUseCaseName,
     ucActorBox,
+    ucBoundaryNaturalSize,
     ucBoundaryTitleWidth,
     ucClipEllipse,
     ucClipRect,
@@ -342,5 +343,155 @@ describe("computeUseCaseLayout — boundaries, unassigned and manual overrides (
         expect(layout.edgeGeo["r1"].label?.text).toBe("发起");
         expect(layout.edgeGeo["r1"].label?.w).toBe(Math.ceil(tw("发起", 11)) + 12);
         expect(layout.edgeGeo["r2"].label).toBeNull();
+    });
+});
+
+describe("computeUseCaseLayout — manual boundary overrides (v1.12 §21.5, AC-303)", () => {
+    it("floats a manual boundary at its override origin with members anchored to the origin; auto boundaries skip it (cursor unchanged)", () => {
+        const uc: UseCaseDiagram = {
+            actors: [],
+            boundaries: [
+                { id: "sb-1", name: "自动一" },
+                { id: "sb-2", name: "手动边界" },
+                { id: "sb-3", name: "自动二" }
+            ],
+            useCases: [
+                { id: "u1", name: "A", boundaryId: "sb-1" },
+                { id: "u2", name: "B", boundaryId: "sb-3" },
+                { id: "u3", name: "C", boundaryId: null }
+            ],
+            relations: [],
+            layout: { boundaries: { "sb-2": { x: 600, y: 40, w: 500, h: 200 } } }
+        };
+        const layout = computeUseCaseLayout(uc);
+        // sb-1 auto at contentStartX 28: member grid (52,82) → box (28,28,220,124); cursor → 28+220+44 = 292
+        expect(layout.boundaryBoxes["sb-1"]).toEqual({ x: 28, y: 28, w: 220, h: 124 });
+        expect(layout.ucBoxes["u1"]).toEqual({ x: 52, y: 82, w: 112, h: 46 });
+        // sb-2 manual at (600,40), empty, title-aware width max(220, title 4×12+32=80, ov.w 500) = 500; height max(84, 200) = 200
+        expect(layout.boundaryBoxes["sb-2"]).toEqual({ x: 600, y: 40, w: 500, h: 200 });
+        // sb-3 auto continues the auto cursor at 292 (manual boundary does not occupy the auto row)
+        expect(layout.boundaryBoxes["sb-3"]).toEqual({ x: 292, y: 28, w: 220, h: 124 });
+        expect(layout.ucBoxes["u2"]).toEqual({ x: 316, y: 82, w: 112, h: 46 });
+        // unassigned row starts below ALL boundaries (maxBottom = max(152, 40+200=240, 152) = 240) + 40
+        expect(layout.ucBoxes["u3"]).toEqual({ x: 28, y: 280, w: 112, h: 46 });
+        // page: right edge 600+500=1100 → width 1128; bottom = 280+46=326 → height 354
+        expect(layout.width).toBe(1128);
+        expect(layout.height).toBe(354);
+        expect(layout.shift).toEqual({ x: 0, y: 0 });
+    });
+
+    it("effective size = max(natural size, manual w/h, member hull + padding): manual w/h grows the frame, natural size wins when larger", () => {
+        const bigger = createUseCaseSample();
+        bigger.layout = { boundaries: { "sb-shop": { x: 28, y: 28, w: 500, h: 100 } } };
+        const lb = computeUseCaseLayout(bigger);
+        // natural 300×340; bw = max(300, 500, 252+24=276) = 500; bh = max(340, 100, 262+24=286) = 340
+        expect(lb.boundaryBoxes["sb-shop"]).toEqual({ x: 28, y: 28, w: 500, h: 340 });
+        // members are re-anchored to the manual origin + padding (24; tab 34 + 20)
+        expect(lb.ucBoxes["uc-browse"]).toEqual({ x: 52, y: 82, w: 112, h: 46 });
+        expect(lb.ucBoxes["uc-order"]).toEqual({ x: 192, y: 82, w: 112, h: 46 });
+        expect(lb.ucBoxes["uc-manage"]).toEqual({ x: 192, y: 298, w: 112, h: 46 });
+
+        // manual member outside the grid enlarges the hull → boundary grows from the origin (maxX − originX + 24)
+        const outside = createUseCaseSample();
+        outside.layout = {
+            boundaries: { "sb-shop": { x: 28, y: 28 } },
+            useCases: { "uc-order": { x: 600, y: 500 } }
+        };
+        const lo = computeUseCaseLayout(outside);
+        // members: grid at 52/192, y 82..344; uc-order manual at (600,500,112,46) → union 52..712 × 82..546
+        expect(lo.ucBoxes["uc-order"]).toEqual({ x: 600, y: 500, w: 112, h: 46 });
+        // natW = max(220, (712−52)+48 = 708, 104) = 708; natH = max(84, (546−82)+78 = 542) = 542
+        // bw = max(708, 0, 712−28+24 = 708) = 708; bh = max(542, 0, 546−28+24 = 542) = 542
+        expect(lo.boundaryBoxes["sb-shop"]).toEqual({ x: 28, y: 28, w: 708, h: 542 });
+    });
+
+    it("empty boundaries are title-aware (width = max(220, title width + 32)); manual w/h grow the empty frame", () => {
+        const longTitle = "这是一个非常非常非常长的系统边界标题需要加宽";
+        const uc: UseCaseDiagram = {
+            actors: [],
+            boundaries: [
+                { id: "short", name: "短" },
+                { id: "long", name: longTitle },
+                { id: "longManual", name: longTitle }
+            ],
+            useCases: [],
+            relations: [],
+            layout: { boundaries: { longManual: { x: 400, y: 200, w: 500, h: 120 } } }
+        };
+        const layout = computeUseCaseLayout(uc);
+        const titleW = ucBoundaryTitleWidth(longTitle);
+        expect(titleW).toBe(264 + 32);
+        expect(layout.boundaryBoxes["short"]).toEqual({ x: 28, y: 28, w: 220, h: 84 });
+        // auto cursor: short (220) + gap 44 → 292; long takes titleW=296 → next cursor 292+296+44=632? manual skipped
+        expect(layout.boundaryBoxes["long"]).toEqual({ x: 292, y: 28, w: titleW, h: 84 });
+        // manual empty: bw = max(220, titleW 296, ov.w 500) = 500; bh = max(84, ov.h 120) = 120
+        expect(layout.boundaryBoxes["longManual"]).toEqual({ x: 400, y: 200, w: 500, h: 120 });
+    });
+
+    it("shifts the whole diagram when a manual boundary has negative raw coordinates", () => {
+        const uc: UseCaseDiagram = {
+            actors: [],
+            boundaries: [
+                { id: "sb-1", name: "自动" },
+                { id: "sb-2", name: "手动" }
+            ],
+            useCases: [
+                { id: "u1", name: "A", boundaryId: "sb-1" },
+                { id: "u2", name: "B", boundaryId: null }
+            ],
+            relations: [],
+            layout: { boundaries: { "sb-2": { x: -100, y: -50 } } }
+        };
+        const layout = computeUseCaseLayout(uc);
+        // raw: sb-1 (28,28,220,124); sb-2 (-100,-50,220,84); unassigned u2 at y = max(152, 34)+40 = 192 → (28,192)
+        // minX = -100 → dx = 128; minY = -50 → dy = 78
+        expect(layout.shift).toEqual({ x: 128, y: 78 });
+        expect(layout.boundaryBoxes["sb-1"]).toEqual({ x: 156, y: 106, w: 220, h: 124 });
+        expect(layout.boundaryBoxes["sb-2"]).toEqual({ x: 28, y: 28, w: 220, h: 84 });
+        expect(layout.ucBoxes["u1"]).toEqual({ x: 180, y: 160, w: 112, h: 46 });
+        expect(layout.ucBoxes["u2"]).toEqual({ x: 156, y: 270, w: 112, h: 46 });
+    });
+
+    it("supports a live boundary drag/resize override without mutating the model (w/h fall back to the stored override)", () => {
+        const uc = createUseCaseSample();
+        uc.layout = { boundaries: { "sb-shop": { x: 600, y: 100, w: 450, h: 380 } } };
+        const before = JSON.stringify(uc);
+        // drag only (no w/h in live) keeps the stored 450×380
+        const dragged = computeUseCaseLayout(uc, { live: { type: "boundary", id: "sb-shop", x: 40, y: 50 } });
+        expect(dragged.boundaryBoxes["sb-shop"]).toEqual({ x: 40, y: 50, w: 450, h: 380 });
+        expect(dragged.ucBoxes["uc-browse"]).toEqual({ x: 64, y: 104, w: 112, h: 46 });
+        // resize live overrides w/h
+        const resized = computeUseCaseLayout(uc, { live: { type: "boundary", id: "sb-shop", x: 40, y: 50, w: 520, h: 420 } });
+        expect(resized.boundaryBoxes["sb-shop"]).toEqual({ x: 40, y: 50, w: 520, h: 420 });
+        // natural size still wins over a too-small live size
+        const clamped = computeUseCaseLayout(uc, { live: { type: "boundary", id: "sb-shop", x: 40, y: 50, w: 100, h: 100 } });
+        expect(clamped.boundaryBoxes["sb-shop"]).toEqual({ x: 40, y: 50, w: 300, h: 340 });
+        expect(JSON.stringify(uc)).toBe(before);
+    });
+
+    it("ucBoundaryNaturalSize: empty is title-aware max(220, title+32)×84; membered = hull + padding + title band", () => {
+        const sample = createUseCaseSample();
+        const layout = computeUseCaseLayout(sample);
+        expect(ucBoundaryNaturalSize(sample, layout, "sb-shop")).toEqual({ w: 300, h: 340 });
+
+        const longTitle = "这是一个非常非常非常长的系统边界标题需要加宽";
+        const empty: UseCaseDiagram = {
+            actors: [],
+            boundaries: [
+                { id: "short", name: "短" },
+                { id: "long", name: longTitle }
+            ],
+            useCases: [],
+            relations: []
+        };
+        const el = computeUseCaseLayout(empty);
+        expect(ucBoundaryNaturalSize(empty, el, "short")).toEqual({ w: 220, h: 84 });
+        expect(ucBoundaryNaturalSize(empty, el, "long")).toEqual({ w: ucBoundaryTitleWidth(longTitle), h: 84 });
+        expect(ucBoundaryNaturalSize(empty, el, "ghost")).toEqual({ w: UC_GEOM.BND_MIN_W, h: UC_GEOM.BND_MIN_H });
+        // a manual member far outside is part of the natural hull (resize lower bound)
+        const outside = createUseCaseSample();
+        outside.layout = { boundaries: { "sb-shop": { x: 28, y: 28 } }, useCases: { "uc-order": { x: 600, y: 500 } } };
+        const lo = computeUseCaseLayout(outside);
+        expect(ucBoundaryNaturalSize(outside, lo, "sb-shop")).toEqual({ w: 708, h: 542 });
     });
 });

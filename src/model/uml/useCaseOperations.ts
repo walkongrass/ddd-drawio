@@ -17,6 +17,7 @@ import {
     duplicateUseCaseRelationMessage,
     findDuplicateUseCaseRelation,
     hasUseCaseContent,
+    normalizeUseCaseBoundarySize,
     useCaseEndpointError,
     useCaseKindsFor,
     useCaseLinkError,
@@ -27,6 +28,7 @@ import {
     type ActorNode,
     type Model,
     type SystemBoundary,
+    type UseCaseBoundaryLayoutOverride,
     type UseCaseDiagram,
     type UseCaseLayout,
     type UseCaseLayoutPoint,
@@ -35,7 +37,10 @@ import {
     type UseCaseRelationKind
 } from "./types";
 
-export type UseCaseLayoutKind = "actor" | "usecase";
+/** Layout override kinds: actors / use cases (point overrides) and boundaries (point + optional w/h, v1.12 §21.4). */
+export type UseCaseLayoutKind = "actor" | "usecase" | "boundary";
+/** Element kinds that carry a point-only world override. */
+export type UseCasePointLayoutKind = Exclude<UseCaseLayoutKind, "boundary">;
 
 function sliceCodePoints(value: string, max: number): string {
     const chars = Array.from(value ?? "");
@@ -46,8 +51,11 @@ function clampCoord(value: number): number {
     return Math.max(-50000, Math.min(50000, Math.round(value)));
 }
 
-function layoutKey(kind: UseCaseLayoutKind): "actors" | "useCases" {
-    return kind === "actor" ? "actors" : "useCases";
+function layoutKey(kind: UseCaseLayoutKind): "actors" | "useCases" | "boundaries" {
+    if (kind === "actor") {
+        return "actors";
+    }
+    return kind === "usecase" ? "useCases" : "boundaries";
 }
 
 /** Makes sure `model.useCase` exists and returns it (used by add operations only after validation). */
@@ -58,7 +66,7 @@ function ensureUseCase(model: Model): UseCaseDiagram {
     return model.useCase;
 }
 
-/** Drops empty override records and deletes the layout when both maps are empty. */
+/** Drops empty override records and deletes the layout when all three maps are empty. */
 function cleanupUseCaseLayout(useCase: UseCaseDiagram): void {
     const layout = useCase.layout;
     if (!layout) {
@@ -70,7 +78,10 @@ function cleanupUseCaseLayout(useCase: UseCaseDiagram): void {
     if (layout.useCases && Object.keys(layout.useCases).length === 0) {
         delete layout.useCases;
     }
-    if (!layout.actors && !layout.useCases) {
+    if (layout.boundaries && Object.keys(layout.boundaries).length === 0) {
+        delete layout.boundaries;
+    }
+    if (!layout.actors && !layout.useCases && !layout.boundaries) {
         delete useCase.layout;
     }
 }
@@ -486,13 +497,17 @@ export function deleteBoundary(model: Model, id: string): BoundaryDeleteImpact |
         }
     }
     useCase.boundaries.splice(index, 1);
+    if (useCase.layout?.boundaries && id in useCase.layout.boundaries) {
+        delete useCase.layout.boundaries[id];
+    }
+    cleanupUseCaseLayout(useCase);
     pruneEmptyUseCase(model);
     return { unassignedUseCases };
 }
 
-// ---- Layout overrides (§20.5.2) ----
+// ---- Layout overrides (§20.5.2; boundary overrides v1.12 §21.4) ----
 
-export function getUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind, id: string): UseCaseLayoutPoint | undefined {
+export function getUseCaseLayoutOverride(model: Model, kind: UseCasePointLayoutKind, id: string): UseCaseLayoutPoint | undefined {
     const point = model.useCase?.layout?.[layoutKey(kind)]?.[id];
     return point ? { x: point.x, y: point.y } : undefined;
 }
@@ -502,7 +517,7 @@ export function getUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind, 
  * case, rounded and clamped to ±50000. Returns false when the element does not exist or the
  * coordinates are not finite numbers.
  */
-export function setUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind, id: string, x: number, y: number): boolean {
+export function setUseCaseLayoutOverride(model: Model, kind: UseCasePointLayoutKind, id: string, x: number, y: number): boolean {
     const useCase = model.useCase;
     if (!useCase) {
         return false;
@@ -518,11 +533,61 @@ export function setUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind, 
     return true;
 }
 
-/** Clears one actor / use case layout override; removes the layout object when it was the last one. */
+/** Reads back a manual boundary override (copy), or undefined when the boundary has none. */
+export function getUseCaseBoundaryLayoutOverride(model: Model, id: string): UseCaseBoundaryLayoutOverride | undefined {
+    const record = model.useCase?.layout?.boundaries?.[id];
+    if (!record || typeof record.x !== "number" || !Number.isFinite(record.x) || typeof record.y !== "number" || !Number.isFinite(record.y)) {
+        return undefined;
+    }
+    const out: UseCaseBoundaryLayoutOverride = { x: record.x, y: record.y };
+    if (typeof record.w === "number" && Number.isFinite(record.w)) {
+        out.w = record.w;
+    }
+    if (typeof record.h === "number" && Number.isFinite(record.h)) {
+        out.h = record.h;
+    }
+    return out;
+}
+
+/**
+ * Writes a manual boundary override (spec v1.12 §21.4): world coordinates x / y rounded and
+ * clamped to ±50000; optional w / h normalized like `normalizeUseCaseBoundarySize` (finite
+ * positive → round-clamped [1, 4000], otherwise omitted). Replaces the boundary's record.
+ * Returns false when the boundary does not exist or x / y are not finite numbers.
+ */
+export function setUseCaseBoundaryLayoutOverride(
+    model: Model,
+    id: string,
+    patch: { x: number; y: number; w?: number; h?: number }
+): boolean {
+    const useCase = model.useCase;
+    if (!useCase || !useCase.boundaries.some((b) => b.id === id)) {
+        return false;
+    }
+    const { x, y } = patch;
+    if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+        return false;
+    }
+    const entry: UseCaseBoundaryLayoutOverride = { x: clampCoord(x), y: clampCoord(y) };
+    const w = normalizeUseCaseBoundarySize(patch.w);
+    const h = normalizeUseCaseBoundarySize(patch.h);
+    if (w !== undefined) {
+        entry.w = w;
+    }
+    if (h !== undefined) {
+        entry.h = h;
+    }
+    const layout: UseCaseLayout = { ...(useCase.layout ?? {}) };
+    layout.boundaries = { ...(layout.boundaries ?? {}), [id]: entry };
+    useCase.layout = layout;
+    return true;
+}
+
+/** Clears one actor / use case / boundary layout override; removes the layout object when it was the last one. */
 export function clearUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind, id: string): boolean {
     const useCase = model.useCase;
     const key = layoutKey(kind);
-    const record = useCase?.layout?.[key];
+    const record = useCase?.layout?.[key] as Record<string, unknown> | undefined;
     if (!useCase || !record || !(id in record)) {
         return false;
     }
@@ -531,7 +596,7 @@ export function clearUseCaseLayoutOverride(model: Model, kind: UseCaseLayoutKind
     return true;
 }
 
-/** 「重置布局」(use case view): clears every manual actor / use case position override. */
+/** 「重置布局」(use case view): clears every manual actor / use case / boundary override. */
 export function clearUseCaseLayout(model: Model): boolean {
     const useCase = model.useCase;
     if (!useCase?.layout) {
@@ -546,5 +611,9 @@ export function hasUseCaseManualLayout(model: Model): boolean {
     if (!layout) {
         return false;
     }
-    return Object.keys(layout.actors ?? {}).length > 0 || Object.keys(layout.useCases ?? {}).length > 0;
+    return (
+        Object.keys(layout.actors ?? {}).length > 0 ||
+        Object.keys(layout.useCases ?? {}).length > 0 ||
+        Object.keys(layout.boundaries ?? {}).length > 0
+    );
 }

@@ -11,6 +11,7 @@ import {
     isUseCaseRelationKind,
     type ActorNode,
     type SystemBoundary,
+    type UseCaseBoundaryLayoutOverride,
     type UseCaseDiagram,
     type UseCaseLayout,
     type UseCaseLayoutPoint,
@@ -27,6 +28,20 @@ export const USE_CASE_NAME_MAX = 40;
 export const USE_CASE_LABEL_MAX = 40;
 /** Absolute coordinate clamp for manual layout overrides (world coordinates, §20.1.1). */
 export const USE_CASE_COORD_MAX = 50000;
+/** Maximum manual boundary size `w` / `h` (spec v1.12 §21.4). */
+export const USE_CASE_BOUNDARY_SIZE_MAX = 4000;
+
+/**
+ * Normalizes a manual boundary size (`w` / `h`, spec v1.12 §21.4 / AC-302): a finite positive
+ * number is rounded and clamped to [1, 4000] (> 4000 → 4000; 0 < v < 0.5 rounds to 0 then clamps
+ * to 1); ≤ 0 / non-finite / non-number → `undefined` (the key is omitted, x / y are kept).
+ */
+export function normalizeUseCaseBoundarySize(value: unknown): number | undefined {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        return undefined;
+    }
+    return Math.min(USE_CASE_BOUNDARY_SIZE_MAX, Math.max(1, Math.round(value)));
+}
 
 export type UseCaseNodeKind = "actor" | "usecase";
 
@@ -409,13 +424,44 @@ export function normalizeUseCase(raw: unknown): UseCaseDiagram {
         };
         const actors = readRecord(rawLayout.actors, actorIds);
         const useCases = readRecord(rawLayout.useCases, useCaseIds);
+        const readBoundaries = (source: unknown, ids: Set<string>): Record<string, UseCaseBoundaryLayoutOverride> | null => {
+            if (!isObject(source)) {
+                return null;
+            }
+            const record: Record<string, UseCaseBoundaryLayoutOverride> = {};
+            for (const [id, value] of Object.entries(source)) {
+                if (!ids.has(id) || !isObject(value)) {
+                    continue;
+                }
+                const x = value.x;
+                const y = value.y;
+                if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+                    continue;
+                }
+                const entry: UseCaseBoundaryLayoutOverride = { x: clampCoord(x), y: clampCoord(y) };
+                const w = normalizeUseCaseBoundarySize(value.w);
+                const h = normalizeUseCaseBoundarySize(value.h);
+                if (w !== undefined) {
+                    entry.w = w;
+                }
+                if (h !== undefined) {
+                    entry.h = h;
+                }
+                record[id] = entry;
+            }
+            return Object.keys(record).length > 0 ? record : null;
+        };
+        const boundaries = readBoundaries(rawLayout.boundaries, boundaryIds);
         if (actors) {
             layout.actors = actors;
         }
         if (useCases) {
             layout.useCases = useCases;
         }
-        if (layout.actors || layout.useCases) {
+        if (boundaries) {
+            layout.boundaries = boundaries;
+        }
+        if (layout.actors || layout.useCases || layout.boundaries) {
             out.layout = layout;
         }
     }

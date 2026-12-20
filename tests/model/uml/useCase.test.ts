@@ -206,8 +206,65 @@ describe("normalizeUseCase — fields and dropping rules (AC-239)", () => {
         });
         expect(out.layout).toEqual({
             actors: { a1: { x: 13, y: -3 } },
-            useCases: { u1: { x: 50000, y: -50000 } }
+            useCases: { u1: { x: 50000, y: -50000 } },
+            boundaries: { "sb-1": { x: 0, y: 0 } }
         });
+    });
+
+    it("normalizes boundary overrides: x/y clamp, w/h finite positive round-clamped to [1, 4000], invalid w/h omitted (x/y kept) (§21.4, AC-302)", () => {
+        const out = normalizeUseCase({
+            boundaries: [
+                { id: "sb-1", name: "S1" },
+                { id: "sb-2", name: "S2" },
+                { id: "sb-3", name: "S3" },
+                { id: "sb-4", name: "S4" },
+                { id: "sb-5", name: "S5" }
+            ],
+            layout: {
+                boundaries: {
+                    "sb-1": { x: 12.6, y: -3.4, w: 5000, h: 4000.6 },
+                    "sb-2": { x: 40.4, y: 50, w: 0.4, h: 4001 },
+                    "sb-3": { x: 10, y: 20, w: 0, h: -5 },
+                    "sb-4": { x: 10, y: 20, w: "abc", h: Number.NaN },
+                    "sb-5": { x: 99999, y: -99999, w: 300.6, h: 120.2 },
+                    ghost: { x: 1, y: 2, w: 300, h: 300 },
+                    badX: { x: Number.POSITIVE_INFINITY, y: 0 },
+                    badY: { x: 1 },
+                    notObj: 5
+                }
+            } as never
+        });
+        expect(out.layout).toEqual({
+            boundaries: {
+                "sb-1": { x: 13, y: -3, w: 4000, h: 4000 },
+                "sb-2": { x: 40, y: 50, w: 1, h: 4000 },
+                "sb-3": { x: 10, y: 20 },
+                "sb-4": { x: 10, y: 20 },
+                "sb-5": { x: 50000, y: -50000, w: 301, h: 120 }
+            }
+        });
+        expect("ghost" in (out.layout?.boundaries ?? {})).toBe(false);
+    });
+
+    it("keeps layout when only boundary overrides exist, and drops empty boundary record / all-empty layout", () => {
+        const onlyBoundary = normalizeUseCase({
+            boundaries: [{ id: "sb-1", name: "S" }],
+            layout: { boundaries: { "sb-1": { x: 5, y: 6 } } }
+        });
+        expect(onlyBoundary.layout).toEqual({ boundaries: { "sb-1": { x: 5, y: 6 } } });
+        expect(normalizeUseCase(onlyBoundary)).toEqual(onlyBoundary); // idempotent
+
+        const emptyRecord = normalizeUseCase({
+            boundaries: [{ id: "sb-1", name: "S" }],
+            layout: { boundaries: {}, actors: {} }
+        });
+        expect("layout" in emptyRecord).toBe(false);
+
+        const badOnly = normalizeUseCase({
+            boundaries: [{ id: "sb-1", name: "S" }],
+            layout: { boundaries: { "sb-1": { x: "1", y: 2 }, ghost: { x: 1, y: 2 } } }
+        });
+        expect("layout" in badOnly).toBe(false);
     });
 
     it("deletes layout when no valid override remains", () => {

@@ -145,10 +145,24 @@ export interface UseCaseLayoutPoint {
     y: number;
 }
 
-/** Manual geometry overrides (spec v1.10 §20.5.2); present only when at least one override exists. */
+/**
+ * Manual system boundary geometry (spec v1.12 §21.4): world coordinates of the boundary box top-left
+ * (integer, clamped ±50000) plus optional manual size (positive integer, clamped [1, 4000]).
+ * `w` / `h` omitted = automatic size (effective size = max(natural size, manual size)).
+ */
+export interface UseCaseBoundaryLayoutOverride {
+    x: number;
+    y: number;
+    w?: number;
+    h?: number;
+}
+
+/** Manual geometry overrides (spec v1.10 §20.5.2, v1.12 §21.4); present only when at least one override exists. */
 export interface UseCaseLayout {
     actors?: Record<string, UseCaseLayoutPoint>;
     useCases?: Record<string, UseCaseLayoutPoint>;
+    /** Manual boundary overrides keyed by system boundary id (v1.12 §21.4). */
+    boundaries?: Record<string, UseCaseBoundaryLayoutOverride>;
 }
 
 /** The whole use case diagram (model.useCase, spec v1.10 §20.1.1). */

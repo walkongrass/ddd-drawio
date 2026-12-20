@@ -7,6 +7,7 @@ import {
     legalizeLoadedUseCase,
     legalizeUseCase,
     useCaseAvoidNames,
+    useCaseBoundaryRingOffsets,
     useCaseLayoutConflicts,
     useCaseRingOffsets
 } from "@/model/drawio/useCaseAvoidance";
@@ -445,4 +446,256 @@ describe("legalizeUseCase — determinism fuzz", () => {
             }
         }
     }, 30000);
+});
+
+describe("use case avoidance — manual boundaries & whole-boundary yields (v1.12 §21.6, AC-304)", () => {
+    it("orders boundary yield rings by euclidean distance² → dy → dx (same as class §17 placeMoverAvoid), unlike the actor / use case ring order", () => {
+        expect(useCaseBoundaryRingOffsets(1)).toEqual([
+            { dx: 0, dy: -8 },
+            { dx: -8, dy: 0 },
+            { dx: 8, dy: 0 },
+            { dx: 0, dy: 8 },
+            { dx: -8, dy: -8 },
+            { dx: 8, dy: -8 },
+            { dx: -8, dy: 8 },
+            { dx: 8, dy: 8 }
+        ]);
+        const ring2 = useCaseBoundaryRingOffsets(2);
+        expect(ring2).toHaveLength(16);
+        // d² 256 axial cells first, then d² 320 cells in dy → dx order
+        expect(ring2.slice(0, 6)).toEqual([
+            { dx: 0, dy: -16 },
+            { dx: -16, dy: 0 },
+            { dx: 16, dy: 0 },
+            { dx: 0, dy: 16 },
+            { dx: -8, dy: -16 },
+            { dx: 8, dy: -16 }
+        ]);
+        expect(ring2[ring2.length - 1]).toEqual({ dx: 16, dy: 16 });
+        // the two ring orders really differ
+        expect(useCaseRingOffsets(1)[0]).toEqual({ dx: -8, dy: -8 });
+        expect(useCaseBoundaryRingOffsets(1)[0]).toEqual({ dx: 0, dy: -8 });
+    });
+
+    it("dragged boundary yields as a whole package: boundary override + members move by the same delta, other shapes stay put", () => {
+        const diagram = uc({
+            boundaries: [
+                { id: "b1", name: "边界一" },
+                { id: "b2", name: "边界二" }
+            ],
+            useCases: [
+                { id: "u1", name: "甲", boundaryId: "b1" },
+                { id: "u2", name: "乙", boundaryId: "b2" }
+            ],
+            layout: { boundaries: { b1: { x: 200, y: 28 } } }
+        });
+        const snapshot = structuredClone(diagram);
+        const result = legalizeUseCase(diagram, ["boundary:b1"]);
+        expect(diagram).toEqual(snapshot); // input untouched
+        expect(result.count).toBe(1);
+        expect(result.moved).toEqual([{ key: "boundary:b1", name: "边界一" }]);
+        expect(result.movedNames).toEqual(["边界一"]);
+        // nearest conflict-free spot on the euclid ring order: +56 right (256,28); b2 stays auto at (28,28)
+        expect(result.useCase.layout?.boundaries).toEqual({ b1: { x: 256, y: 28 } });
+        const layout = computeUseCaseLayout(result.useCase);
+        expect(layout.shift).toEqual({ x: 0, y: 0 });
+        expect(layout.boundaryBoxes["b1"]).toEqual({ x: 256, y: 28, w: 220, h: 124 });
+        expect(layout.boundaryBoxes["b2"]).toEqual({ x: 28, y: 28, w: 220, h: 124 });
+        // auto member follows the boundary origin; b2's member is untouched
+        expect(layout.ucBoxes["u1"]).toEqual({ x: 280, y: 82, w: 112, h: 46 });
+        expect(layout.ucBoxes["u2"]).toEqual({ x: 52, y: 82, w: 112, h: 46 });
+        expect(useCaseLayoutConflicts(result.useCase)).toEqual([]);
+        // idempotent: re-running with the same active boundary finds it clear
+        const again = legalizeUseCase(result.useCase, ["boundary:b1"]);
+        expect(again.count).toBe(0);
+        expect(again.useCase).toBe(result.useCase);
+    });
+
+    it("boundary yield ring order is euclidean and candidates may go negative (−50000..50000): picks (−32, 28) not (−32, −44)", () => {
+        const diagram = uc({
+            boundaries: [
+                { id: "O", name: "障碍" },
+                { id: "M", name: "被拖" }
+            ],
+            layout: {
+                boundaries: {
+                    O: { x: 200, y: 28, w: 220, h: 124 },
+                    M: { x: 40, y: 28, w: 220, h: 124 }
+                }
+            }
+        });
+        const result = legalizeUseCase(diagram, ["boundary:M"]);
+        expect(result.count).toBe(1);
+        expect(result.moved).toEqual([{ key: "boundary:M", name: "被拖" }]);
+        // euclid ring 9: (0,−72) conflicts → (−72, 0) is the first valid offset → x = −32 (negative allowed), keeps w/h
+        expect(result.useCase.layout?.boundaries).toEqual({
+            O: { x: 200, y: 28, w: 220, h: 124 },
+            M: { x: -32, y: 28, w: 220, h: 124 }
+        });
+        const layout = computeUseCaseLayout(result.useCase);
+        expect(layout.shift).toEqual({ x: 60, y: 0 }); // −32 → page 28
+        expect(layout.boundaryBoxes["M"]).toEqual({ x: 28, y: 28, w: 220, h: 124 });
+        expect(layout.boundaryBoxes["O"]).toEqual({ x: 260, y: 28, w: 220, h: 124 });
+        expect(useCaseLayoutConflicts(result.useCase)).toEqual([]);
+    });
+
+    it("whole-boundary yield translates the boundary's manual member overrides by the same delta; auto members follow the origin", () => {
+        const diagram = uc({
+            boundaries: [
+                { id: "O", name: "障碍" },
+                { id: "B", name: "边界B" }
+            ],
+            useCases: [
+                { id: "m1", name: "甲", boundaryId: "B" },
+                { id: "m2", name: "乙", boundaryId: "B" }
+            ],
+            layout: {
+                boundaries: {
+                    O: { x: 28, y: 28, w: 220, h: 124 },
+                    B: { x: 200, y: 28 }
+                },
+                useCases: { m2: { x: 420, y: 260 } }
+            }
+        });
+        // B natural 356×302 (manual m2 at 420,260 stretches the hull); dropped at 200,28 it overlaps O
+        const result = legalizeUseCase(diagram, ["boundary:B"]);
+        expect(result.count).toBe(1);
+        expect(result.moved).toEqual([{ key: "boundary:B", name: "边界B" }]);
+        expect(result.useCase.layout?.boundaries).toEqual({
+            O: { x: 28, y: 28, w: 220, h: 124 },
+            B: { x: 256, y: 28 }
+        });
+        // manual member translated by delta (+56, 0); O untouched
+        expect(result.useCase.layout?.useCases).toEqual({ m2: { x: 476, y: 260 } });
+        const layout = computeUseCaseLayout(result.useCase);
+        expect(layout.boundaryBoxes["B"]).toEqual({ x: 256, y: 28, w: 356, h: 302 });
+        expect(layout.ucBoxes["m1"]).toEqual({ x: 280, y: 82, w: 112, h: 46 });
+        expect(layout.ucBoxes["m2"]).toEqual({ x: 476, y: 260, w: 112, h: 46 });
+        expect(layout.boundaryBoxes["O"]).toEqual({ x: 28, y: 28, w: 220, h: 124 });
+        expect(useCaseLayoutConflicts(result.useCase)).toEqual([]);
+    });
+
+    it("push mode (boundary resize release): the active boundary keeps its new size; pressed use cases move to the nearest spot and pressed boundaries yield as a whole package", () => {
+        const diagram = uc({
+            boundaries: [
+                { id: "A", name: "主动" },
+                { id: "B", name: "被压" }
+            ],
+            useCases: [{ id: "U", name: "用例", boundaryId: null }],
+            layout: {
+                boundaries: {
+                    A: { x: 200, y: 28, w: 500, h: 200 },
+                    B: { x: 28, y: 28 }
+                },
+                useCases: { U: { x: 220, y: 100 } }
+            }
+        });
+        const result = legalizeUseCase(diagram, null, { pushBoundary: "A", pinnedAuto: new Set(["B"]) });
+        expect(result.count).toBe(2);
+        expect(result.moved).toEqual([
+            { key: "boundary:B", name: "被压" },
+            { key: "usecase:U", name: "用例" }
+        ]);
+        // A keeps its new size and position; B yields left to (−28, 28) (negative allowed); U yields below A
+        // to (84, 236) — actor / use case ring order (dy → dx) reaches dx = −136 before dx = 0 on the dy = +136 row
+        expect(result.useCase.layout?.boundaries).toEqual({
+            A: { x: 200, y: 28, w: 500, h: 200 },
+            B: { x: -28, y: 28 }
+        });
+        expect(result.useCase.layout?.useCases).toEqual({ U: { x: 84, y: 236 } });
+        const layout = computeUseCaseLayout(result.useCase);
+        expect(layout.shift).toEqual({ x: 56, y: 0 });
+        expect(layout.boundaryBoxes["A"]).toEqual({ x: 256, y: 28, w: 500, h: 200 });
+        expect(layout.boundaryBoxes["B"]).toEqual({ x: 28, y: 28, w: 220, h: 84 });
+        expect(layout.ucBoxes["U"]).toEqual({ x: 140, y: 236, w: 112, h: 46 });
+        expect(useCaseLayoutConflicts(result.useCase)).toEqual([]);
+    });
+
+    it("pinnedAuto: a boundary pinned at the drag start keeps auto semantics in the legacy pass (manual boundary vs auto shape → boundary yields; pinned → the auto shape yields)", () => {
+        const scene = () =>
+            uc({
+                actors: [{ id: "a1", name: "甲" }],
+                boundaries: [{ id: "B", name: "边界" }],
+                layout: { boundaries: { B: { x: 28, y: 28 } } }
+            });
+        // without pinnedAuto: manual boundary B (28,28,220×84) presses auto actor a1 → B yields right to (84,28)
+        const manual = legalizeUseCase(scene(), null);
+        expect(manual.moved).toEqual([{ key: "boundary:B", name: "边界" }]);
+        expect(manual.useCase.layout?.boundaries).toEqual({ B: { x: 84, y: 28 } });
+        expect(manual.useCase.layout?.actors).toBeUndefined();
+        const lm = computeUseCaseLayout(manual.useCase);
+        expect(lm.actorBoxes["a1"]).toEqual({ x: 28, y: 28, w: 46, h: 64 });
+        expect(lm.boundaryBoxes["B"]).toEqual({ x: 84, y: 28, w: 220, h: 84 });
+
+        // with B in pinnedAuto: treated as pinned / auto → the auto actor yields below B to (4,124)
+        // (actor / use case ring order dy → dx: on the dy = +96 row the leftmost legal x ≥ 0 wins)
+        const pinned = legalizeUseCase(scene(), null, { pinnedAuto: new Set(["B"]) });
+        expect(pinned.moved).toEqual([{ key: "actor:a1", name: "甲" }]);
+        expect(pinned.useCase.layout?.boundaries).toEqual({ B: { x: 28, y: 28 } });
+        expect(pinned.useCase.layout?.actors).toEqual({ a1: { x: 4, y: 124 } });
+        expect(useCaseLayoutConflicts(pinned.useCase)).toEqual([]);
+    });
+
+    it("legacy conflicts (B rule): manual boundary vs manual actor → the non-boundary yields; auto boundary vs manual actor → the non-boundary yields", () => {
+        // manual boundary presses manual actor at the same spot → actor moves below B, boundary stays
+        const manualBoth = uc({
+            actors: [{ id: "a1", name: "甲" }],
+            boundaries: [{ id: "B", name: "边界" }],
+            layout: { actors: { a1: { x: 28, y: 28 } }, boundaries: { B: { x: 28, y: 28 } } }
+        });
+        const r1 = legalizeUseCase(manualBoth, null);
+        expect(r1.moved).toEqual([{ key: "actor:a1", name: "甲" }]);
+        expect(r1.useCase.layout?.boundaries).toEqual({ B: { x: 28, y: 28 } });
+        expect(r1.useCase.layout?.actors).toEqual({ a1: { x: 4, y: 124 } });
+        expect(useCaseLayoutConflicts(r1.useCase)).toEqual([]);
+
+        // auto (empty) boundary at x=178 vs a manual actor dropped inside it → the actor yields
+        const autoBoundary = uc({
+            actors: [{ id: "a1", name: "甲" }],
+            boundaries: [{ id: "B", name: "边界" }],
+            layout: { actors: { a1: { x: 200, y: 40 } } }
+        });
+        const r2 = legalizeUseCase(autoBoundary, null);
+        expect(r2.moved).toEqual([{ key: "actor:a1", name: "甲" }]);
+        expect(r2.useCase.layout?.boundaries).toBeUndefined();
+        // actor / use case ring order (dy → dx): ring 10 row dy = −40 (y = 0) is the first legal row, leftmost x = 120
+        expect(r2.useCase.layout?.actors).toEqual({ a1: { x: 120, y: 0 } });
+        expect(useCaseLayoutConflicts(r2.useCase)).toEqual([]);
+    });
+
+    it("legacy boundary–boundary conflicts: manual vs auto → the manual boundary yields whole; manual vs manual → the later boundary yields whole (euclid ring order)", () => {
+        // manual B1 at (100,28) presses auto B2 at (28,28,220×84): manual B1 yields up to (100,−68) (ring 12, (0,−96))
+        const manualVsAuto = uc({
+            boundaries: [
+                { id: "B1", name: "边界一" },
+                { id: "B2", name: "边界二" }
+            ],
+            layout: { boundaries: { B1: { x: 100, y: 28 } } }
+        });
+        const r1 = legalizeUseCase(manualVsAuto, null);
+        expect(r1.moved).toEqual([{ key: "boundary:B1", name: "边界一" }]);
+        expect(r1.useCase.layout?.boundaries).toEqual({ B1: { x: 100, y: -68 } });
+        expect(useCaseLayoutConflicts(r1.useCase)).toEqual([]);
+
+        // two manual boundaries overlap: the later in document order (B2) yields whole to (150,−68)
+        const manualVsManual = uc({
+            boundaries: [
+                { id: "B1", name: "边界一" },
+                { id: "B2", name: "边界二" }
+            ],
+            layout: { boundaries: { B1: { x: 100, y: 28 }, B2: { x: 150, y: 28 } } }
+        });
+        const r2 = legalizeUseCase(manualVsManual, null);
+        expect(r2.moved).toEqual([{ key: "boundary:B2", name: "边界二" }]);
+        expect(r2.useCase.layout?.boundaries).toEqual({ B1: { x: 100, y: 28 }, B2: { x: 150, y: -68 } });
+        expect(useCaseLayoutConflicts(r2.useCase)).toEqual([]);
+        // idempotent on reload
+        expect(legalizeUseCase(r2.useCase, null).count).toBe(0);
+    });
+
+    it("leaves auto–auto boundary D1 untouched when no manual boundary is present (regression)", () => {
+        const sample = createUseCaseSample();
+        expect(legalizeUseCase(sample, null).count).toBe(0);
+        expect(legalizeLoadedUseCase(createSampleProjectModel()).changed).toBe(false);
+    });
 });

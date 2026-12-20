@@ -40,9 +40,10 @@ import {
     actorDisplayName,
     boundaryDisplayName,
     hasUseCaseContent,
+    normalizeUseCaseBoundarySize,
     useCaseDisplayName
 } from "@/model/uml/useCase";
-import type { Model, UseCaseDiagram, UseCaseLayout } from "@/model/uml/types";
+import type { Model, UseCaseBoundaryLayoutOverride, UseCaseDiagram, UseCaseLayout } from "@/model/uml/types";
 import type { Box } from "./classLayout";
 
 /** Minimum gap between any two non-containment shapes (px). */
@@ -123,6 +124,26 @@ export function useCaseRingOffsets(k: number): Array<{ dx: number; dy: number }>
             ring.push({ dx: k * UC_AVOID_STEP, dy: dy * UC_AVOID_STEP });
         }
     }
+    return ring;
+}
+
+/**
+ * Ring k offsets for whole-boundary yields (v1.12 §21.6, Demo v15 `ucBoundaryRingOffsets`):
+ * same 8px Chebyshev ring, but cells are sorted by euclidean distance², then dy, then dx —
+ * the class diagram §17 `placeMoverAvoid` order (axial cells before diagonal ones). Actor /
+ * use case yields keep `useCaseRingOffsets` (dy → dx).
+ */
+export function useCaseBoundaryRingOffsets(k: number): Array<{ dx: number; dy: number }> {
+    const ring: Array<{ dx: number; dy: number }> = [];
+    for (let dy = -k; dy <= k; dy += 1) {
+        for (let dx = -k; dx <= k; dx += 1) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== k) {
+                continue;
+            }
+            ring.push({ dx: dx * UC_AVOID_STEP, dy: dy * UC_AVOID_STEP });
+        }
+    }
+    ring.sort((p, q) => (p.dx * p.dx + p.dy * p.dy - (q.dx * q.dx + q.dy * q.dy)) || (p.dy - q.dy) || (p.dx - q.dx));
     return ring;
 }
 
@@ -213,7 +234,10 @@ function cleanupLayout(useCase: UseCaseDiagram): void {
     if (layout.useCases && Object.keys(layout.useCases).length === 0) {
         delete layout.useCases;
     }
-    if (!layout.actors && !layout.useCases) {
+    if (layout.boundaries && Object.keys(layout.boundaries).length === 0) {
+        delete layout.boundaries;
+    }
+    if (!layout.actors && !layout.useCases && !layout.boundaries) {
         delete useCase.layout;
     }
 }
@@ -241,11 +265,44 @@ function getOverride(useCase: UseCaseDiagram, kind: "actor" | "usecase", id: str
     return point ? { x: point.x, y: point.y } : null;
 }
 
-/** Override map of the work diagram (copies; candidate patches are layered on top). */
-function overrideMaps(work: UseCaseDiagram): { actorOv: Record<string, { x: number; y: number }>; ucOv: Record<string, { x: number; y: number }> } {
+/** Whether an actor / use case carries a manual (finite) world override. */
+function hasPointOverride(useCase: UseCaseDiagram, kind: "actor" | "usecase", id: string): boolean {
+    const point = kind === "actor" ? useCase.layout?.actors?.[id] : useCase.layout?.useCases?.[id];
+    return !!point && typeof point.x === "number" && Number.isFinite(point.x) && typeof point.y === "number" && Number.isFinite(point.y);
+}
+
+/** Whether a boundary carries a manual override (finite x / y) — v1.12 §21.4. */
+function isManualBoundary(useCase: UseCaseDiagram, id: string): boolean {
+    const record = useCase.layout?.boundaries?.[id];
+    return !!record && typeof record.x === "number" && Number.isFinite(record.x) && typeof record.y === "number" && Number.isFinite(record.y);
+}
+
+/** Writes a boundary override (same rules as `setUseCaseBoundaryLayoutOverride`, Demo `ucSetBoundaryOverride`). */
+function setBoundaryOverride(useCase: UseCaseDiagram, id: string, x: number, y: number, w?: number, h?: number): void {
+    const entry: UseCaseBoundaryLayoutOverride = { x: clampCoord(x), y: clampCoord(y) };
+    const nw = normalizeUseCaseBoundarySize(w);
+    const nh = normalizeUseCaseBoundarySize(h);
+    if (nw !== undefined) {
+        entry.w = nw;
+    }
+    if (nh !== undefined) {
+        entry.h = nh;
+    }
+    const layout: UseCaseLayout = { ...(useCase.layout ?? {}) };
+    layout.boundaries = { ...(layout.boundaries ?? {}), [id]: entry };
+    useCase.layout = layout;
+}
+
+/** Override maps of the work diagram (copies; candidate patches are layered on top). */
+function overrideMaps(work: UseCaseDiagram): {
+    actorOv: Record<string, { x: number; y: number }>;
+    ucOv: Record<string, { x: number; y: number }>;
+    bndOv: Record<string, UseCaseBoundaryLayoutOverride>;
+} {
     return {
         actorOv: { ...(work.layout?.actors ?? {}) },
-        ucOv: { ...(work.layout?.useCases ?? {}) }
+        ucOv: { ...(work.layout?.useCases ?? {}) },
+        bndOv: { ...(work.layout?.boundaries ?? {}) }
     };
 }
 
@@ -288,10 +345,11 @@ function candidateValid(
     defs: UseCaseRawDefs,
     actorOv: Record<string, { x: number; y: number }>,
     ucOv: Record<string, { x: number; y: number }>,
+    bndOv: Record<string, UseCaseBoundaryLayoutOverride>,
     ownKey: string,
     boundaryKey: string | null
 ): boolean {
-    const boxes = layoutUseCaseRawBoxes(work, defs, actorOv, ucOv);
+    const boxes = layoutUseCaseRawBoxes(work, defs, actorOv, ucOv, bndOv);
     for (let i = 0; i < metas.length; i += 1) {
         const a = metas[i];
         const aRelevant = a.key === ownKey || a.key === boundaryKey;
@@ -340,13 +398,16 @@ function relocateShape(work: UseCaseDiagram, shape: UcShape, opts: { noFallback?
     const M = UC_GEOM;
 
     // Fast candidate check: moving an actor never changes any other shape's position; moving a
-    // use case only changes its own box and its boundary frame — later boundaries' automatic
-    // positions only depend on earlier boundary widths, so the fast path is exact whenever the
-    // moving use case belongs to the last boundary (or none). Non-last-boundary members fall back
-    // to the full raw-layout validation.
+    // use case only changes its own box and its boundary frame. A manual boundary (v1.12 §21.5)
+    // floats at its override origin and never advances the automatic row cursor, so moving its
+    // member only changes that boundary's effective size — the fast path's auto-frame formula
+    // does not apply; manual-boundary members always take the full raw-layout validation.
+    // Otherwise later boundaries' automatic positions only depend on earlier boundary widths, so
+    // the fast path is exact whenever the moving use case belongs to the last boundary (or none).
     const boundaryIndex = boundaryKey !== null ? work.boundaries.findIndex((candidate) => candidate.id === shape.ownerId) : -1;
     const dynamicBoundary = boundaryIndex >= 0 ? work.boundaries[boundaryIndex] : undefined;
-    const fastOk = boundaryIndex < 0 || boundaryIndex === work.boundaries.length - 1;
+    const dynamicManual = dynamicBoundary ? isManualBoundary(work, dynamicBoundary.id) : false;
+    const fastOk = boundaryIndex < 0 || (!dynamicManual && boundaryIndex === work.boundaries.length - 1);
     let validCandidate: (cx: number, cy: number) => boolean;
     if (fastOk) {
         const rawShapes = shapeFromLayoutInfo(work, layout0).map((candidate) => ({
@@ -425,7 +486,7 @@ function relocateShape(work: UseCaseDiagram, shape: UcShape, opts: { noFallback?
         validCandidate = (cx: number, cy: number): boolean => {
             const actorOv = kind === "actor" ? { ...base.actorOv, [shape.id]: { x: cx, y: cy } } : base.actorOv;
             const ucOv = kind === "usecase" ? { ...base.ucOv, [shape.id]: { x: cx, y: cy } } : base.ucOv;
-            return candidateValid(work, metas, defs, actorOv, ucOv, ownKey, boundaryKey);
+            return candidateValid(work, metas, defs, actorOv, ucOv, base.bndOv, ownKey, boundaryKey);
         };
     }
 
@@ -571,7 +632,7 @@ function shiftBoundaryRigid(work: UseCaseDiagram, members: UseCaseDiagram["useCa
         for (const seed of seeds) {
             ucOv[seed.id] = { x: seed.x + offset.dx, y: seed.y + offset.dy };
         }
-        const boxes = layoutUseCaseRawBoxes(work, defs, base.actorOv, ucOv);
+        const boxes = layoutUseCaseRawBoxes(work, defs, base.actorOv, ucOv, base.bndOv);
         const shapes = shapesFromRawBoxes(work, boxes);
         for (const [a, b] of conflictPairs(shapes)) {
             if (watch.has(a.key) || watch.has(b.key)) {
@@ -665,6 +726,104 @@ function yieldBoundaryConflict(
     return true;
 }
 
+// ---- Manual boundary whole-package yields (v1.12 §21.6, Demo v15 B4-A) ----
+
+/** Members of a boundary in document order. */
+function boundaryMembers(work: UseCaseDiagram, bid: string): UseCaseDiagram["useCases"] {
+    return work.useCases.filter((node) => node.boundaryId === bid);
+}
+
+/**
+ * Translates the manual member overrides of boundary `bid` by (dx, dy). Whole-boundary yields
+ * move the boundary origin together with its members: automatic members follow the origin
+ * through the layout engine, manual members are world coordinates and move by the same delta.
+ */
+function translateBoundaryMembers(work: UseCaseDiagram, bid: string, dx: number, dy: number): void {
+    if (!dx && !dy) {
+        return;
+    }
+    const overrides = work.layout?.useCases;
+    if (!overrides) {
+        return;
+    }
+    for (const member of boundaryMembers(work, bid)) {
+        const record = overrides[member.id];
+        if (record && typeof record.x === "number" && Number.isFinite(record.x) && typeof record.y === "number" && Number.isFinite(record.y)) {
+            setOverride(work, "usecase", member.id, record.x + dx, record.y + dy);
+        }
+    }
+}
+
+/**
+ * Whole-boundary yield (v1.12 §21.6, Demo v15 `ucRelocateBoundary`): moves a manual boundary to
+ * the nearest conflict-free spot on the 8px Chebyshev grid in the boundary ring order (euclidean
+ * distance² → dy → dx, §17 `placeMoverAvoid`), keeping its manual w / h and translating its
+ * manual member overrides by the same delta. Candidate coordinates may be negative
+ * (−50000..50000; unlike the actor / use case yields which stay ≥ 0). When no cell within the
+ * ring cap works, the fallback puts the boundary right of every shape + 16px (adjusted for the
+ * page shift, never left of startX + 1) at the same y. With `noFallback` the previous override
+ * is restored and false is returned. Returns false when the boundary has no manual override.
+ */
+function relocateBoundary(work: UseCaseDiagram, bid: string, opts: { noFallback?: boolean } = {}): boolean {
+    const ov = work.layout?.boundaries?.[bid];
+    if (!ov || typeof ov.x !== "number" || !Number.isFinite(ov.x) || typeof ov.y !== "number" || !Number.isFinite(ov.y)) {
+        return false;
+    }
+    const startX = Math.round(ov.x);
+    const startY = Math.round(ov.y);
+    const keepW = typeof ov.w === "number" && Number.isFinite(ov.w) ? ov.w : undefined;
+    const keepH = typeof ov.h === "number" && Number.isFinite(ov.h) ? ov.h : undefined;
+    const ownKey = `boundary:${bid}`;
+    let appliedDx = 0;
+    let appliedDy = 0;
+    const moveTo = (x: number, y: number): void => {
+        setBoundaryOverride(work, bid, x, y, keepW, keepH);
+        const dx = x - startX - appliedDx;
+        const dy = y - startY - appliedDy;
+        translateBoundaryMembers(work, bid, dx, dy);
+        appliedDx += dx;
+        appliedDy += dy;
+    };
+    const valid = (): boolean => {
+        const layout = computeUseCaseLayout(work);
+        const shapes = shapeFromLayoutInfo(work, layout);
+        for (const [a, b] of conflictPairs(shapes)) {
+            if (a.key === ownKey || b.key === ownKey) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (let r = 1; r <= UC_AVOID_RINGS; r += 1) {
+        for (const offset of useCaseBoundaryRingOffsets(r)) {
+            const x = startX + offset.dx;
+            const y = startY + offset.dy;
+            if (x < -UC_AVOID_CLAMP || y < -UC_AVOID_CLAMP || x > UC_AVOID_CLAMP || y > UC_AVOID_CLAMP) {
+                continue;
+            }
+            moveTo(x, y);
+            if (valid()) {
+                return true;
+            }
+        }
+    }
+    if (opts.noFallback) {
+        moveTo(startX, startY);
+        return false;
+    }
+    // Fallback: right of every shape + 16px (page coordinates → raw world via the shift).
+    const layout = computeUseCaseLayout(work);
+    let maxRight = 0;
+    for (const boxes of [layout.actorBoxes, layout.ucBoxes, layout.boundaryBoxes]) {
+        for (const box of Object.values(boxes)) {
+            maxRight = Math.max(maxRight, box.x + box.w);
+        }
+    }
+    const shift = layout.shift || { x: 0, y: 0 };
+    moveTo(Math.min(UC_AVOID_CLAMP, Math.max(startX + 1, Math.round(maxRight + 16 - shift.x))), startY);
+    return true;
+}
+
 function dedupeNames(names: string[]): string[] {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -677,22 +836,51 @@ function dedupeNames(names: string[]): string[] {
     return out;
 }
 
+export interface UseCaseLegalizeOptions {
+    /**
+     * Push mode (boundary resize release, v1.12 §21.6 / AC-301): this boundary keeps its new size
+     * and position; every shape pressed by it yields (actors / unassigned use cases to the nearest
+     * free spot; other boundaries — manual or auto boundaries pinned at the resize start — yield
+     * whole-package, no D1 under push).
+     */
+    pushBoundary?: string | null;
+    /**
+     * Ids of boundaries that were automatic at the drag / resize start and were pinned to manual
+     * overrides at the release commit (Demo v15 `pinnedAuto`). The legacy pass keeps treating them
+     * with auto semantics; when omitted they count as ordinary manual boundaries.
+     */
+    pinnedAuto?: ReadonlySet<string> | null;
+}
+
 /**
- * Legalises the use case diagram's layout (§20.5.3). `activeKeys` are the `actor:<id>` /
- * `usecase:<id>` keys of the object the commit acted on (drag release, create, re-parent,
- * rename, duplicate); pass null / [] when loading / opening a project.
+ * Legalises the use case diagram's layout (§20.5.3, v1.12 §21.6). `activeKeys` are the
+ * `actor:<id>` / `usecase:<id>` / `boundary:<id>` keys of the object the commit acted on (drag
+ * release, create, re-parent, rename, duplicate); pass null / [] when loading / opening a project
+ * (or for push mode, which names the active boundary via `opts.pushBoundary`).
+ *
+ * Rules beyond actors / use cases:
+ * - active `boundary:<id>`: the dragged boundary yields whole-package (boundary override + manual
+ *   members shifted by the same delta), other shapes stay put;
+ * - push mode: only conflicts involving the active boundary are resolved (pressed shapes yield);
+ * - legacy conflicts: boundary–boundary (both automatic → D1 via members; manual vs auto → the
+ *   manual boundary yields whole; manual vs manual → the later boundary yields whole);
+ *   boundary–non-boundary (manual boundary vs automatic actor / unassigned use case → the manual
+ *   boundary yields whole; otherwise the non-boundary yields).
  *
  * Pure: the input diagram is never mutated; a clone is returned only when something moved
  * (`count === 0` returns the input reference).
  */
 export function legalizeUseCase(
     useCase: UseCaseDiagram | null | undefined,
-    activeKeys: readonly string[] | null = null
+    activeKeys: readonly string[] | null = null,
+    opts: UseCaseLegalizeOptions = {}
 ): UseCaseLegalizeResult {
     if (!useCase || !hasUseCaseContent(useCase)) {
         return { useCase: useCase as UseCaseDiagram, count: 0, moved: [], movedNames: [] };
     }
     const keys = (activeKeys ?? []).filter(Boolean);
+    const pushBoundary = opts.pushBoundary ?? null;
+    const pinnedAuto = opts.pinnedAuto ?? null;
     let work: UseCaseDiagram | null = null;
     const ensureWork = (): UseCaseDiagram => {
         if (!work) {
@@ -712,6 +900,30 @@ export function legalizeUseCase(
         for (const key of keys) {
             const colon = key.indexOf(":");
             const kind = colon >= 0 ? key.slice(0, colon) : key;
+            if (kind === "boundary") {
+                // v1.12 §21.6 (B4-A): the dragged boundary yields whole-package; other shapes stay put.
+                const bid = key.slice(colon + 1);
+                let guardB = 0;
+                while (guardB < 12 && guard < UC_AVOID_MAX_MOVES) {
+                    guardB += 1;
+                    guard += 1;
+                    const layout = computeUseCaseLayout(w);
+                    const shapes = shapeFromLayoutInfo(w, layout);
+                    const own = shapes.find((candidate) => candidate.key === key);
+                    if (!own) {
+                        break;
+                    }
+                    const involved = conflictPairs(shapes).some(([a, b]) => a.key === key || b.key === key);
+                    if (!involved) {
+                        break;
+                    }
+                    if (!relocateBoundary(w, bid)) {
+                        break;
+                    }
+                    noteMoved(own);
+                }
+                continue;
+            }
             if (kind !== "actor" && kind !== "usecase") {
                 continue;
             }
@@ -740,7 +952,41 @@ export function legalizeUseCase(
         }
     }
 
-    // 2) Leftover conflicts (load-time / hand-edited data): later document-order unit yields.
+    // 1b) Push mode (boundary resize release, v1.12 §21.6): the active boundary keeps its new size;
+    //     pressed actors / unassigned use cases yield to the nearest spot; pressed boundaries
+    //     (manual or pinned-at-start auto boundaries) yield whole-package — no D1 under push.
+    if (pushBoundary) {
+        const w = ensureWork();
+        const ownKey = `boundary:${pushBoundary}`;
+        let guardP = 0;
+        while (guardP < UC_AVOID_MAX_MOVES) {
+            guardP += 1;
+            const layout = computeUseCaseLayout(w);
+            const shapes = shapeFromLayoutInfo(w, layout);
+            const pair = conflictPairs(shapes).find(([a, b]) => a.key === ownKey || b.key === ownKey);
+            if (!pair) {
+                break;
+            }
+            const other = pair[0].key === ownKey ? pair[1] : pair[0];
+            if (other.type === "actor" || other.type === "usecase") {
+                if (!relocateShape(w, other)) {
+                    break;
+                }
+                noteMoved(other);
+                continue;
+            }
+            if (other.type === "boundary") {
+                if (!relocateBoundary(w, other.id)) {
+                    break;
+                }
+                noteMoved(other);
+                continue;
+            }
+            break;
+        }
+    }
+
+    // 2) Leftover conflicts (load-time / hand-edited data / non-active shapes).
     let guard3 = 0;
     while (guard3 < UC_AVOID_MAX_MOVES) {
         guard3 += 1;
@@ -751,27 +997,70 @@ export function legalizeUseCase(
         if (conflicts.length === 0) {
             break;
         }
-        // (a) Boundary–boundary conflicts first: the later boundary yields via its members.
+        // (a) Boundary–boundary conflicts first (v1.12 §21.6):
+        //     both automatic → D1 (the later boundary yields via its members, §20.5.3);
+        //     manual vs auto → the manual boundary yields whole;
+        //     manual vs manual → the later boundary in document order yields whole.
         const bb = conflicts.find(([x, y]) => x.type === "boundary" && y.type === "boundary");
-        if (bb && yieldBoundaryConflict(w, bb[0], bb[1], shapes, layout, noteMoved)) {
-            continue;
+        if (bb) {
+            const ma = isManualBoundary(w, bb[0].id) && !(pinnedAuto && pinnedAuto.has(bb[0].id));
+            const mb = isManualBoundary(w, bb[1].id) && !(pinnedAuto && pinnedAuto.has(bb[1].id));
+            if (!ma && !mb) {
+                if (yieldBoundaryConflict(w, bb[0], bb[1], shapes, layout, noteMoved)) {
+                    continue;
+                }
+            } else {
+                let mover: UcShape;
+                if (ma !== mb) {
+                    mover = ma ? bb[0] : bb[1];
+                } else {
+                    const ia = w.boundaries.findIndex((candidate) => candidate.id === bb[0].id);
+                    const ib = w.boundaries.findIndex((candidate) => candidate.id === bb[1].id);
+                    mover = ia <= ib ? bb[1] : bb[0];
+                }
+                if (relocateBoundary(w, mover.id)) {
+                    noteMoved(mover);
+                    continue;
+                }
+            }
         }
-        // (b) Otherwise: non-boundary yields before boundary; between two non-boundaries the later yields.
+        // (b) Other conflicts (v1.12 §21.6): boundary vs non-boundary — a manual boundary pressing an
+        //     automatic actor / unassigned use case yields whole; otherwise (automatic boundary vs
+        //     non-boundary, manual boundary vs manual non-boundary) the non-boundary yields. Between
+        //     two non-boundaries the later in document order yields.
         let pick: UcShape | null = null;
+        let pickBoundary = false;
         for (const [a, b] of conflicts) {
             if (a.type === "boundary" && b.type === "boundary") {
                 continue; // empty–empty boundary pair (unreachable): skip, keep resolving other conflicts
             }
-            if (a.type === "boundary") {
-                pick = b;
-            } else if (b.type === "boundary") {
-                pick = a;
+            if (a.type === "boundary" || b.type === "boundary") {
+                const bd = a.type === "boundary" ? a : b;
+                const oth = a.type === "boundary" ? b : a;
+                const mBd = isManualBoundary(w, bd.id) && !(pinnedAuto && pinnedAuto.has(bd.id));
+                const mOth = hasPointOverride(w, oth.type as "actor" | "usecase", oth.id);
+                if (mBd && !mOth) {
+                    pick = bd;
+                    pickBoundary = true;
+                } else {
+                    pick = oth;
+                }
             } else {
                 pick = shapes.indexOf(b) >= shapes.indexOf(a) ? b : a;
             }
             break;
         }
-        if (!pick || (pick.type !== "actor" && pick.type !== "usecase")) {
+        if (!pick) {
+            break;
+        }
+        if (pickBoundary) {
+            if (!relocateBoundary(w, pick.id)) {
+                break;
+            }
+            noteMoved(pick);
+            continue;
+        }
+        if (pick.type !== "actor" && pick.type !== "usecase") {
             break;
         }
         if (!relocateShape(w, pick)) {
