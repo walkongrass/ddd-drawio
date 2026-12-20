@@ -25,7 +25,7 @@
     const v04Keys = ["helpV04_1", "helpV04_2", "helpV04_3", "helpV04_4"];
     const v05Keys = ["helpV05_1", "helpV05_2", "helpV05_3", "helpV05_4"];
     const v06Keys = ["helpV06_1", "helpV06_2", "helpV06_3"];
-    const v07Keys = ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6"];
+    const v07Keys = ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpV07_7"];
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>

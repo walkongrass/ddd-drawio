@@ -3,6 +3,7 @@
     import { isEnglish, noun, t, tf } from "@/i18n";
     import { legalizeModel } from "@/model/drawio/avoidance";
     import { CLASS_GEOM, computeClassLayout } from "@/model/drawio/classLayout";
+    import type { PackageDragPins } from "@/model/drawio/packageDrag";
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import { removeRoutePoint } from "@/model/drawio/routeEdit";
     import { checkExportGate } from "@/model/drawio/classExport";
@@ -3301,9 +3302,22 @@
         return true;
     }
 
-    /** Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four) + yielded overrides. */
-    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit): void {
+    /**
+     * Package move/resize release: persist the geometry override (move passes {x,y}; resize passes all four),
+     * the v1.11 §2.5 pins that keep every other automatic shape at its drag-start position (task #102) and
+     * the yielded avoidance overrides — all in ONE store update. Pins go first so a shape that was pressed
+     * and moved by avoidance (push resize) ends up with the solver's override.
+     */
+    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins): void {
         store.update((m) => {
+            if (pins) {
+                for (const [pid, ov] of Object.entries(pins.packages)) {
+                    setPackageLayoutOverride(m, pid, ov);
+                }
+                for (const [cid, ov] of Object.entries(pins.classifiers)) {
+                    setClassifierLayoutOverride(m, cid, ov);
+                }
+            }
             setPackageLayoutOverride(m, id, patch);
             applyAvoidOverrides(m, avoid);
         });

@@ -38,7 +38,7 @@ Hide the side panes: click ◧ Left / ◨ Right in the canvas toolbar to collaps
 
 ![Hide the side panes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-pane-hide.png)
 
-Overlap avoidance: drag a class / interface box or a package onto another shape and release — the dragged shape moves to the nearest free spot (gap ≥ 8px), the manual position is written back and a toast reports the avoidance; resizing, content growth and opening an old project avoid overlaps the same way, and Reset layout clears them.
+Overlap avoidance: drag a class / interface box or a package onto another shape and release — the dragged shape moves to the nearest free spot (gap ≥ 8px), the manual position is written back and a toast reports the avoidance; resizing, content growth and opening an old project avoid overlaps the same way, and Reset layout clears them. Dragging a package (root or nested, move or resize) keeps every other package / class / interface exactly where it was — no reflow (the other automatic shapes are pinned as manual positions at their drag-start spots; an overlap at the drop spot is still resolved by moving the dragged package, and when a nested drag grows its parent into another shape the dragged nested package yields; later additions or edits that conflict with pinned positions yield the manual side per the avoidance rules; Reset layout restores the automatic layout).
 
 ![Overlap avoidance](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-avoid.png)
 

@@ -148,7 +148,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         );
     });
 
-    it("package drag onto another package: the whole dragged package yields to {773,28} with its subtree and the toast gets the suffix", async () => {
+    it("package drag onto another package: the whole dragged package yields above the pinned 支付 to (629,-132) with its subtree and the toast gets the suffix", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store, plugin } = await mountPanel({ model, debounceMs: 5 });
@@ -156,8 +156,9 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         const revBefore = store.getState().file.rev;
         const updateSpy = vi.spyOn(store, "update");
 
-        // pkg-product starts at (386,28); drag delta (243, 0) → drop at (629, 28), on top of the reflowed
-        // 支付 package (auto roots re-pack to 订单 28..360, 支付 386..758) → 商品 yields to (773, 28).
+        // pkg-product starts at (386,28); drag delta (243, 0) → drop at (629, 28), on top of the pinned
+        // 支付 package at (629, 28) → v1.11 §2.5: 订单 / 支付 stay pinned, 商品 yields whole to the
+        // nearest free spot above 支付: (629, -132) in world coords (normalization shift y = 160).
         const frame = container.querySelector('.uml-pkg-frame[data-pkg="pkg-product"]') as Element;
         await fireEvent.pointerDown(frame, { button: 0, clientX: 100, clientY: 100 });
         await fireEvent.pointerMove(window, { clientX: 343, clientY: 100 });
@@ -165,18 +166,27 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         await fireEvent.pointerUp(window, { clientX: 343, clientY: 100 });
 
         const state = store.getState().file.model;
-        expect(state.layout).toEqual({ packages: { "pkg-product": { x: 773, y: 28 } } });
+        expect(state.layout).toEqual({
+            packages: {
+                "pkg-order": { x: 28, y: 28 },
+                "pkg-pay": { x: 629, y: 28 },
+                "pkg-product": { x: 629, y: -132 }
+            }
+        });
         expect(layoutConflicts(state)).toEqual([]);
         expect(updateSpy).toHaveBeenCalledTimes(1);
         await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { rev: number }).rev).toBe(revBefore + 1));
         expect(byTestId(container, "toast").textContent).toBe(
             "已移动「商品」包（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「商品」包 移到最近空位）"
         );
-        // The package moved as a whole: its child keeps the in-package offset (16, 34).
+        // The package moved as a whole: its child keeps the in-package offset (16, 34); the pinned
+        // 支付 keeps its world position (page y = 28 + shift 160 = 188).
         const after = computeClassLayout(state, "zh");
-        expect(after.pkgBoxes["pkg-product"]).toMatchObject({ x: 773, y: 28, w: 217, h: 152 });
-        expect(after.boxes["n-product"]).toMatchObject({ x: 773 + 16, y: 28 + 34, w: 185, h: 102 });
-        expect(nodePos(container, "n-product")).toEqual({ x: 789, y: 62 });
+        expect(after.shift).toEqual({ x: 0, y: 160 });
+        expect(after.pkgBoxes["pkg-product"]).toMatchObject({ x: 629, y: 28, w: 217, h: 152 });
+        expect(after.boxes["n-product"]).toMatchObject({ x: 629 + 16, y: 28 + 34, w: 185, h: 102 });
+        expect(after.pkgBoxes["pkg-pay"]).toMatchObject({ x: 629, y: 188, w: 372, h: 336 });
+        expect(nodePos(container, "n-product")).toEqual({ x: 645, y: 62 });
     });
 
     it("a conflict-free drag adds no suffix and writes only the active override", async () => {
@@ -245,7 +255,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         expect(byTestId(container, "form-title").textContent).toBe("订单行 OrderItem");
     });
 
-    it("package resize (push): 商品 keeps 257×182, 支付 yields to (386,220); the toast gets the suffix and rev is +1", async () => {
+    it("package resize (push): 商品 keeps 257×182, pinned 支付 yields to (653,28); the toast gets the suffix and rev is +1", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store, plugin } = await mountPanel({ model, debounceMs: 5 });
@@ -260,8 +270,14 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         await fireEvent.pointerUp(window, { clientX: 643, clientY: 210 });
 
         const state = store.getState().file.model;
+        // v1.11 §2.5 (#102): 订单 (28,28) and 支付 (629,28) are pinned at their drag-start spots; the
+        // resized 商品 (386..643) presses the pinned 支付 → push mode yields 支付 whole to (653, 28).
         expect(state.layout).toEqual({
-            packages: { "pkg-product": { x: 386, y: 28, w: 257, h: 182 }, "pkg-pay": { x: 386, y: 220 } }
+            packages: {
+                "pkg-order": { x: 28, y: 28 },
+                "pkg-pay": { x: 653, y: 28 },
+                "pkg-product": { x: 386, y: 28, w: 257, h: 182 }
+            }
         });
         expect(layoutConflicts(state)).toEqual([]);
         expect(updateSpy).toHaveBeenCalledTimes(1);
@@ -270,7 +286,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
             "已调整「商品」包大小（257 × 182，导出同步；已自动避让重叠：「支付」包 移到最近空位）"
         );
         expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 257, h: 182 });
-        expect(pkgNums(container, "pkg-pay")).toEqual({ x: 386, y: 220, w: 372, h: 336 });
+        expect(pkgNums(container, "pkg-pay")).toEqual({ x: 653, y: 28, w: 372, h: 336 });
         expect(container.querySelector(".uml-pkg-frame.is-selected")?.getAttribute("data-pkg")).toBe("pkg-product");
     });
 

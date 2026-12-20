@@ -19,7 +19,8 @@
     import { estTextWidth } from "@/model/drawio/textMetrics";
     import { umlLabels } from "@/model/drawio/umlLabels";
     import { innermostPackageAt } from "@/model/drawio/placement";
-    import { legalizeModel, type LegalizeResult } from "@/model/drawio/avoidance";
+    import { legalizeModel, type LegalizeOptions, type LegalizeResult } from "@/model/drawio/avoidance";
+    import { freezePackageDrag, type PackageDragPins } from "@/model/drawio/packageDrag";
     import { moveRoutePoint, nearestRouteSegment, translateRouteSegment } from "@/model/drawio/routeEdit";
     import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
@@ -56,7 +57,7 @@
         onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
         /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}; v1.8 §17.6: extra overrides yielded by push avoidance. */
         onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
-        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit) => void;
+        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins) => void;
         /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
         onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
         /** v1.7 §14.2 / §14.3: route drag or waypoint handle drag release → raw world waypoints (rounded / clamped on commit). */
@@ -115,7 +116,10 @@
         startOv: PendingGeometry;
         parentId: string | null;
         pending: PendingGeometry | null;
+        /** v1.11 §2.5 (task #102): drag-start freeze frame (root + nested) … */
         frozen: FrozenLayoutFrame | null;
+        /** … and the manual overrides that pin every other automatic shape at its drag-start position on release. */
+        pins: PackageDragPins | null;
     }
     interface PkgResizeDragState {
         kind: "pkg-resize";
@@ -130,6 +134,7 @@
         minH: number;
         pending: PendingGeometry | null;
         frozen: FrozenLayoutFrame | null;
+        pins: PackageDragPins | null;
     }
     /** v0.2.0 §10.10: class / interface frame resize via the 8 handles. */
     interface NodeResizeDragState {
@@ -218,9 +223,12 @@
         const lang = currentExportLang();
         if (drag && drag.active) {
             if ((drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.pending) {
+                // v1.11 §2.5 (task #102): the frozen frame also pins the ancestors' automatic own nodes
+                // (frozen.nodeOverrides) so a widening parent does not re-centre its column mid-drag.
                 return computeClassLayout(model, lang, {
                     overrides: { [drag.pkgId]: drag.pending },
-                    frozen: drag.frozen ?? undefined
+                    frozen: drag.frozen ?? undefined,
+                    nodeOverrides: drag.frozen?.nodeOverrides
                 });
             }
             if (drag.kind === "node-move" && drag.pending) {
@@ -551,34 +559,13 @@
         };
     }
 
-    /** Drag-start frozen frame for a root package: other roots, unassigned boxes, shift and page size stay fixed. */
-    function makeFrozenFrame(pkgId: string): FrozenLayoutFrame | null {
-        const pkg = findPackage(model, pkgId);
-        if (!pkg || pkg.parentId !== null) {
-            return null;
-        }
-        const sh = layout.shift;
-        const roots: Record<string, FrozenRootSnapshot> = {};
-        for (const p of model.packages) {
-            if (p.parentId !== null) {
-                continue;
-            }
-            const b = layout.pkgBoxes[p.id];
-            if (b) {
-                roots[p.id] = { x: Math.round(b.x - sh.x), y: Math.round(b.y - sh.y), w: b.w, h: b.h };
-            }
-        }
-        const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {};
-        for (const c of model.classifiers) {
-            if (c.packageId !== null) {
-                continue;
-            }
-            const b = layout.boxes[c.id];
-            if (b) {
-                boxes[c.id] = { x: b.x - sh.x, y: b.y - sh.y, w: b.w, h: b.h };
-            }
-        }
-        return { roots, boxes, shift: { x: sh.x, y: sh.y }, minWidth: layout.width, minHeight: layout.height };
+    /**
+     * v1.11 §2.5 (task #102): drag-start freeze frame + release pins for a package move / resize —
+     * root and nested (see `freezePackageDrag` in the model layer for the snapshot rules).
+     */
+    function makePackageFreeze(pkgId: string): { frozen: FrozenLayoutFrame | null; pins: PackageDragPins | null } {
+        const freeze = freezePackageDrag(model, layout, pkgId);
+        return { frozen: freeze?.frozen ?? null, pins: freeze?.pins ?? null };
     }
 
     /**
@@ -588,7 +575,7 @@
     function makeNodeFrozenFrame(sourceId: string): FrozenLayoutFrame {
         const sh = layout.shift;
         const roots: Record<string, FrozenRootSnapshot> = {};
-        const packages: Record<string, FrozenRootSnapshot> = {};
+        const packages: NonNullable<FrozenLayoutFrame["packages"]> = {};
         for (const p of model.packages) {
             const b = layout.pkgBoxes[p.id];
             if (!b) {
@@ -838,21 +825,56 @@
         return { classifiers, packages, moved: result.moved };
     }
 
-    function commitPackageLayout(pkgId: string, patch: PackageLayoutOverride, frozenShift: { x: number; y: number } | null, toastText: string, push = false): void {
+    /** v1.11 §2.5 (task #102): pins ride along with the dragged package's override (pins never contain pkgId). */
+    function withPackagePins(base: Model, pins: PackageDragPins | null): Model {
+        if (!pins || (Object.keys(pins.packages).length === 0 && Object.keys(pins.classifiers).length === 0)) {
+            return base;
+        }
+        return {
+            ...base,
+            layout: {
+                ...(base.layout ?? {}),
+                packages: { ...(base.layout?.packages ?? {}), ...pins.packages },
+                classifiers: { ...(base.layout?.classifiers ?? {}), ...pins.classifiers }
+            }
+        };
+    }
+
+    function commitPackageLayout(
+        pkgId: string,
+        patch: PackageLayoutOverride,
+        frozenShift: { x: number; y: number } | null,
+        toastText: string,
+        push = false,
+        pins: PackageDragPins | null = null,
+        movePkgStart?: { x: number; y: number }
+    ): void {
         // v1.8 §17.5 / §17.6: legalise the commit before leaving the drag view — package moves use the
         // default mode (active = the dragged package), resizes pass `push: true` (pressed shapes yield).
+        // v1.11 §2.5 / §17.4 #2 / §17.7 (task #102): the candidate already carries the pins that keep
+        // every other automatic shape at its drag-start position; a package MOVE additionally passes
+        // `movePkg` so a grown ancestor frame makes the dragged package yield (probe-validated) and
+        // the drag-start relative position serves as the fallback spot.
         const lang = currentExportLang();
         const candidate = modelWithPackagePatch(pkgId, patch);
-        const result = legalizeModel(candidate.model, lang, [`pkg:${pkgId}`], { push });
+        const candidateModel = withPackagePins(candidate.model, pins);
+        const legalizeOpts: LegalizeOptions = { push };
+        if (!push) {
+            legalizeOpts.movePkg = pkgId;
+            if (movePkgStart) {
+                legalizeOpts.movePkgStart = movePkgStart;
+            }
+        }
+        const result = legalizeModel(candidateModel, lang, [`pkg:${pkgId}`], legalizeOpts);
         const finalActive: PackageLayoutOverride = result.packages[pkgId] ?? candidate.active;
         const avoid = avoidCommitOf(result, pkgId, "pkg");
-        const finalModel = withAvoidOverrides(candidate.model, result);
+        const finalModel = withAvoidOverrides(candidateModel, result);
         const nextShift = frozenShift ? computeClassLayout(finalModel, lang).shift : null;
         // After a root drag the normalized layout may shift the whole diagram; compensate the scroll once.
         const extraLeft = frozenShift && nextShift ? (nextShift.x - frozenShift.x) * zoom : 0;
         const extraTop = frozenShift && nextShift ? (nextShift.y - frozenShift.y) * zoom : 0;
         const view = leaveDragView(extraLeft, extraTop);
-        onCommitPackageLayout(pkgId, finalActive, avoid);
+        onCommitPackageLayout(pkgId, finalActive, avoid, pins ?? undefined);
         // Clamp to the new (possibly wider) page once the committed layout has rendered.
         if (view && (extraLeft !== 0 || extraTop !== 0)) {
             const targetLeft = view.left + extraLeft;
@@ -1122,7 +1144,7 @@
                     minW: natural.w,
                     minH: natural.h,
                     pending: null,
-                    frozen: makeFrozenFrame(pkgHandles.id)
+                    ...makePackageFreeze(pkgHandles.id)
                 };
                 window.addEventListener("pointermove", onDragMove);
                 window.addEventListener("pointerup", onDragUp);
@@ -1243,7 +1265,7 @@
                     startOv: geo.startOv,
                     parentId: geo.parentId,
                     pending: null,
-                    frozen: makeFrozenFrame(pid)
+                    ...makePackageFreeze(pid)
                 };
                 window.addEventListener("pointermove", onDragMove);
                 window.addEventListener("pointerup", onDragUp);
@@ -1404,14 +1426,23 @@
             const p = state.pending;
             const frozenShift = state.frozen?.shift ?? null;
             if (state.kind === "pkg-move") {
-                commitPackageLayout(state.pkgId, { x: p.x, y: p.y }, frozenShift, tf("toastPackageMoved", { pkg: pkgDisplayName(state.pkgId) }));
+                commitPackageLayout(
+                    state.pkgId,
+                    { x: p.x, y: p.y },
+                    frozenShift,
+                    tf("toastPackageMoved", { pkg: pkgDisplayName(state.pkgId) }),
+                    false,
+                    state.pins,
+                    { x: state.startOv.x, y: state.startOv.y }
+                );
             } else {
                 commitPackageLayout(
                     state.pkgId,
                     { x: p.x, y: p.y, w: p.w, h: p.h },
                     frozenShift,
                     tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) }),
-                    true
+                    true,
+                    state.pins
                 );
             }
             return;

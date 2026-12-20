@@ -89,18 +89,33 @@ export interface NoteLinkGeometry {
     ey: number;
 }
 
-/** Snapshot of one root package in world coordinates (drag-start frozen frame). */
+/**
+ * Snapshot of one pinned package in the frozen frame. Coordinates live in the package's override
+ * space: world coordinates for root packages, parent-relative for nested packages. `w` / `h` are
+ * optional — a package move snapshot pins the size of uninvolved packages, while the dragged
+ * package's ancestors omit them so their natural frame follows the dragged child (v1.11 §2.5).
+ */
 export interface FrozenRootSnapshot {
     x: number;
     y: number;
-    w: number;
-    h: number;
+    w?: number;
+    h?: number;
 }
 
-/** Drag-start frozen frame for a root package move / resize (spec v1.2 §2.5 / AC-49). */
+/** Drag-start frozen frame for a package move / resize (spec v1.2 §2.5 / AC-49; v1.11 §2.5 nested packages). */
 export interface FrozenLayoutFrame {
-    /** Every root package at drag start, in world coordinates (before the page shift). */
+    /**
+     * Pinned packages at drag start: root packages in world coordinates (before the page shift),
+     * nested packages (the dragged package's ancestor chain and their automatic siblings) in
+     * parent-relative coordinates. Dragged-package ancestors omit `w` / `h` unless committed.
+     */
     roots: Record<string, FrozenRootSnapshot>;
+    /**
+     * v1.11 §2.5 (task #102): package drag (root or nested) — drag-start positions of the automatic
+     * own classifiers of the dragged package's ancestor chain (package-relative), pinned during the
+     * preview so a widening ancestor does not re-centre its own-node column.
+     */
+    nodeOverrides?: Record<string, NodeLayoutOverride>;
     /** Unassigned classifiers at drag start, in world coordinates. */
     boxes?: Record<string, Box>;
     /** World→page shift kept frozen during the drag (no real-time normalization). */
@@ -113,7 +128,7 @@ export interface FrozenLayoutFrame {
      * When both `packages` and `nodes` are present the whole scene is frozen: only ids in
      * `nodeOverrides` move, edges / labels / annotations still recompute from the final boxes.
      */
-    packages?: Record<string, FrozenRootSnapshot>;
+    packages?: Record<string, Required<FrozenRootSnapshot>>;
     /** v1.3 node drag: every classifier box at drag start in world coordinates (ids in nodeOverrides are skipped). */
     nodes?: Record<string, Box>;
 }

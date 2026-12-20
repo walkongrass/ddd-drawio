@@ -789,16 +789,21 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(labels.every((text) => !/[㐀-鿿]/.test(text))).toBe(true);
     });
 
-    it("zh / en help dialog: v0.7.0 heading, six entries (incl. compatibility note) and the helpFoot line, after v0.6.0", async () => {
+    it("zh / en help dialog: v0.7.0 heading, seven entries (incl. compatibility note and package-drag rules) and the helpFoot line, after v0.6.0", async () => {
         const zhMount = await mountPanel({ model: createSampleProjectModel(), lang: "zh_CN" });
         await fireEvent.click(zhMount.container.querySelector("#uml-btn-help") as HTMLElement);
         const zhText = byTestId(zhMount.container, "help-dialog").textContent ?? "";
         expect(zhText).toContain("v0.7.0 用例图、顶栏视图切换与模型结构树分类");
-        for (const key of ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpFoot6"]) {
+        for (const key of ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpV07_7", "helpFoot6"]) {
             expect(zhText, key).toContain(zhMessages[key]);
         }
         expect(zhText).toContain("用例图仅 0.7.0 及以上识别；旧版打开并保存含用例图的工程会丢弃用例图数据（类图保留），请升级后再编辑。");
-        expect(zhText).toContain("0.7.0 新增口径：规格 v1.10 正式版 §20（用例图），行为参照 Demo v14。");
+        // #102 (v1.11): v0.7.0 also documents the package-drag rules and the spec is v1.11.
+        expect(zhText).toContain("拖包不重排其它元素：拖动根包或嵌套包（移动 / 改大小）松手后，其它包、类 / 接口保持拖动前的位置不动、不重排");
+        expect(zhText).toContain("0.7.0 新增口径：规格 v1.11 正式版 §2.5 / §17.4 / §20（用例图与包拖动保持其它元素原位），行为参照 Demo v14。");
+        // #102: the v6 manual-node note is limited to node drags; v1.2 package notes add the keep-in-place sentence.
+        expect(zhText).toContain("拖节点松手后你看到的是：被拖节点稳稳停在落点");
+        expect(zhText).toContain("松手后其它包 / 类 / 接口保持原位不动（见 v0.7.0 说明）");
         expect(zhText.indexOf("v0.7.0 用例图")).toBeGreaterThan(zhText.indexOf("v0.6.0 双击连线切换关系类型"));
         expect(zhText.indexOf(zhMessages.helpFoot6)).toBeGreaterThan(zhText.indexOf(zhMessages.helpFoot5));
         expect(zhText).toContain("v0.6.0 双击连线切换关系类型与模型结构树收缩 / 展开");
@@ -809,9 +814,12 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(enText).toContain("v0.7.0 use case diagram, view tabs & model tree categories");
         expect(enText).toContain(enMessages.helpFoot6);
         expect(enText).toMatch(/Use Case/i);
-        expect(enText).toContain("v1.10");
+        expect(enText).toContain("v1.11");
         expect(enText).toContain("Demo v14");
-        for (const key of ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6"]) {
+        expect(enText).toContain(enMessages.helpV07_7);
+        expect(enText).toContain("What you see after dragging a node and releasing");
+        expect(enText).toContain("after release every other package / class / interface keeps its position (see the v0.7.0 notes)");
+        for (const key of ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpV07_7"]) {
             expect(enText, key).toContain(enMessages[key]);
         }
     });
@@ -822,10 +830,10 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 // ---------------------------------------------------------------------------
 
 describe("D3 i18n keys (zh_CN / en_US)", () => {
-    it("zh / en key sets stay aligned (536 keys) and the relation label / description keys exist for all 4 kinds", () => {
+    it("zh / en key sets stay aligned (537 keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(536);
-        expect(Object.keys(enMessages).length).toBe(536);
+        expect(Object.keys(zhMessages).length).toBe(537);
+        expect(Object.keys(enMessages).length).toBe(537);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
@@ -856,6 +864,7 @@ describe("D3 i18n keys (zh_CN / en_US)", () => {
             "toastUcDuplicatedAvoid",
             "toastUcCreatedUseCaseHere",
             "helpH5V07",
+            "helpV07_7",
             "helpFoot6"
         ]) {
             expect(typeof zhMessages[key], `zh ${key}`).toBe("string");

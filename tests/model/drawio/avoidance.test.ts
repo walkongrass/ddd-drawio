@@ -965,3 +965,167 @@ describe("sample-model scenarios & data integrity (AC-176, AC-179, AC-188, AC-19
         expect(Object.keys(next.layout ?? {}).sort()).toEqual(["classifiers"]);
     });
 });
+
+// ---------------------------------------------------------------------------
+// v1.11 §17.4 #2 amendment (task #102): an active package carries its whole subtree when it yields.
+// Pinned neighbours are ordinary manual overrides, so a manual node / manual child package inside
+// the dragged package is a manual unit of its own — it must still yield WITH the active package
+// instead of making a pinned external package yield by document order.
+// ---------------------------------------------------------------------------
+
+describe("active package subtree yields as a whole under pinned neighbours (v1.11 §17.4 #2, #102)", () => {
+    it("a pinned manual node inside the dragged package yields with the package, not the pinned neighbour", () => {
+        // Pins: 订单 (28,28), 支付 (629,28); 商品 dropped on 支付 at (629,28); n-product is a manual node in 商品.
+        const model = createSampleModel();
+        model.layout = {
+            packages: { "pkg-order": { x: 28, y: 28 }, "pkg-pay": { x: 629, y: 28 }, "pkg-product": { x: 629, y: 28 } },
+            classifiers: { "n-product": { x: 16, y: 34 } }
+        };
+        expect(layoutConflicts(model).some(([a, b]) => a === "node:n-product" && (b === "node:n-channel" || b === "pkg:pkg-pay"))).toBe(true);
+        const result = legalizeModel(model, "zh", ["pkg:pkg-product"]);
+        expect(result.stop).toBe("clear");
+        expect(result.count).toBe(1);
+        expect(result.moved).toEqual(["pkg:pkg-product"]);
+        expect(result.packages).toEqual({ "pkg-product": { x: 629, y: -132 } });
+        expect(result.classifiers).toEqual({});
+        const next = applyResult(model, result);
+        expect(layoutConflicts(next)).toEqual([]);
+        // 支付 stays pinned; 商品's manual node keeps its relative override and travels with 商品.
+        expect(next.layout?.packages?.["pkg-pay"]).toEqual({ x: 629, y: 28 });
+        expect(next.layout?.packages?.["pkg-product"]).toEqual({ x: 629, y: -132 });
+        expect(next.layout?.classifiers?.["n-product"]).toEqual({ x: 16, y: 34 });
+        const lay = computeClassLayout(next);
+        // World y = −132 + normalization shift 160 → page y 28; the manual node keeps its 16 / 34 offset.
+        expect(lay.shift).toEqual({ x: 0, y: 160 });
+        expect(lay.pkgBoxes["pkg-product"]).toMatchObject({ x: 629, y: 28, w: 217, h: 152 });
+        expect(lay.boxes["n-product"]).toMatchObject({ x: 629 + 16, y: 28 + 34 });
+    });
+
+    it("a pinned manual child package inside the dragged package yields with the package (A / a1 / B)", () => {
+        const model: Model = {
+            name: "pkgsub",
+            packages: [pkg("A", "A"), pkg("a1", "A1", "A"), pkg("B", "B")],
+            classifiers: [],
+            relations: []
+        };
+        const lay0 = computeClassLayout(model);
+        const A = lay0.pkgBoxes.A;
+        const a1 = lay0.pkgBoxes.a1;
+        const B = lay0.pkgBoxes.B;
+        // Pins: B at its snapshot world position; A dragged onto B; a1 is a manual child package of A.
+        model.layout = {
+            packages: {
+                A: { x: B.x - lay0.shift.x, y: B.y - lay0.shift.y },
+                a1: { x: a1.x - A.x, y: a1.y - A.y },
+                B: { x: B.x - lay0.shift.x, y: B.y - lay0.shift.y }
+            }
+        };
+        const result = legalizeModel(model, "zh", ["pkg:A"]);
+        expect(result.stop).toBe("clear");
+        expect(result.count).toBe(1);
+        expect(result.moved).toEqual(["pkg:A"]);
+        expect(result.packages).toEqual({ A: { x: 258, y: 92 } });
+        expect(result.classifiers).toEqual({});
+        const next = applyResult(model, result);
+        expect(layoutConflicts(next)).toEqual([]);
+        // B stays pinned; the manual child keeps its relative override and follows the package.
+        expect(next.layout?.packages?.B).toEqual({ x: 258, y: 28 });
+        expect(next.layout?.packages?.a1).toEqual({ x: 16, y: 34 });
+        const lay = computeClassLayout(next);
+        expect(lay.pkgBoxes.A).toMatchObject({ x: 258, y: 92 });
+        expect(lay.pkgBoxes.a1.x - lay.pkgBoxes.A.x).toBe(16);
+        expect(lay.pkgBoxes.a1.y - lay.pkgBoxes.A.y).toBe(34);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// v1.11 §17.4 #2 / §17.7 (task #102): nested package move with a growing ancestor.
+// The dragged nested package yields to the nearest spot where its ancestor frames keep ≥ 8px to every
+// shape outside their subtrees; pinned neighbours never move. Enabled by `movePkg` (pkg-move only).
+// ---------------------------------------------------------------------------
+
+describe("nested package move: grown ancestors never push pinned neighbours (v1.11 §17.4 #2 / §17.7, #102)", () => {
+    /** R (204×100 @28,28) with nested P (rel 16,34); C (172×50 @258,28). P dragged to override `relX`. */
+    function nestedGrowthModel(relX: number): Model {
+        const base: Model = {
+            name: "nested-growth",
+            packages: [pkg("R", "R"), pkg("P", "P", "R"), pkg("C", "C")],
+            classifiers: [],
+            relations: []
+        };
+        const lay0 = computeClassLayout(base);
+        const R = lay0.pkgBoxes.R;
+        const P = lay0.pkgBoxes.P;
+        const C = lay0.pkgBoxes.C;
+        expect(R).toMatchObject({ x: 28, y: 28, w: 204, h: 100 });
+        expect(P).toMatchObject({ x: 44, y: 62, w: 172, h: 50 });
+        expect(C).toMatchObject({ x: 258, y: 28, w: 172, h: 50 });
+        // Pins: R and C at their snapshot world positions; P is the dragged package (active override).
+        return {
+            ...base,
+            layout: {
+                packages: {
+                    R: { x: R.x - lay0.shift.x, y: R.y - lay0.shift.y },
+                    C: { x: C.x - lay0.shift.x, y: C.y - lay0.shift.y },
+                    P: { x: relX, y: P.y - R.y }
+                }
+            }
+        };
+    }
+
+    it("the dragged nested package yields to (32,34): R grows to 220 wide, C stays pinned", () => {
+        const model = nestedGrowthModel(416);
+        // Only R (grown to enclose P at rel 416 → 604 wide) and C conflict; P's own box (444..616) is clear of C.
+        expect(layoutConflicts(model)).toEqual([["pkg:R", "pkg:C"]]);
+        const result = legalizeModel(model, "zh", ["pkg:P"], { movePkg: "P", movePkgStart: { x: 16, y: 34 } });
+        expect(result.stop).toBe("clear");
+        expect(result.moved).toEqual(["pkg:P"]);
+        expect(result.packages).toEqual({ P: { x: 32, y: 34 } });
+        expect(result.classifiers).toEqual({});
+        const next = applyResult(model, result);
+        expect(next.layout?.packages?.R).toEqual({ x: 28, y: 28 });
+        expect(next.layout?.packages?.C).toEqual({ x: 258, y: 28 });
+        expect(next.layout?.packages?.P).toEqual({ x: 32, y: 34 });
+        expect(layoutConflicts(next)).toEqual([]);
+        const lay = computeClassLayout(next);
+        expect(lay.pkgBoxes.R).toMatchObject({ x: 28, y: 28, w: 220, h: 100 });
+        expect(lay.pkgBoxes.P).toMatchObject({ x: 60, y: 62, w: 172, h: 50 });
+        expect(lay.pkgBoxes.C).toMatchObject({ x: 258, y: 28, w: 172, h: 50 });
+    });
+
+    it("without the movePkg option the old behaviour stays (scope guard: push / other commits unchanged)", () => {
+        const model = nestedGrowthModel(416);
+        const result = legalizeModel(model, "zh", ["pkg:P"]);
+        expect(result.moved).toEqual(["pkg:C"]);
+    });
+
+    it("falls back to the drag-start relative position when no ring candidate clears the ancestor", () => {
+        // P dropped far beyond the 320-ring reach of the legal region: every candidate keeps R over C.
+        const model = nestedGrowthModel(4000);
+        const result = legalizeModel(model, "zh", ["pkg:P"], { movePkg: "P", movePkgStart: { x: 16, y: 34 } });
+        expect(result.stop).toBe("clear");
+        expect(result.moved).toEqual(["pkg:P"]);
+        expect(result.packages).toEqual({ P: { x: 16, y: 34 } });
+        const next = applyResult(model, result);
+        expect(next.layout?.packages?.R).toEqual({ x: 28, y: 28 });
+        expect(next.layout?.packages?.C).toEqual({ x: 258, y: 28 });
+        expect(layoutConflicts(next)).toEqual([]);
+        const lay = computeClassLayout(next);
+        expect(lay.pkgBoxes.R).toMatchObject({ x: 28, y: 28, w: 204, h: 100 });
+        expect(lay.pkgBoxes.C).toMatchObject({ x: 258, y: 28, w: 172, h: 50 });
+    });
+
+    it("stops with no-progress instead of looping when neither a ring spot nor the start position is legal", () => {
+        // Pathological pinned data: C is pinned on top of R's own frame, so no P position can clear it.
+        const model: Model = {
+            name: "pathological",
+            packages: [pkg("R", "R"), pkg("P", "P", "R"), pkg("C", "C")],
+            classifiers: [],
+            relations: [],
+            layout: { packages: { R: { x: 28, y: 28 }, C: { x: 30, y: 30 }, P: { x: 416, y: 34 } } }
+        };
+        const result = legalizeModel(model, "zh", ["pkg:P"], { movePkg: "P", movePkgStart: { x: 16, y: 34 } });
+        expect(result.stop).toBe("no-progress");
+        expect(result.count).toBeLessThanOrEqual(2);
+    });
+});

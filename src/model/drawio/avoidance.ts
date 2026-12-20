@@ -49,13 +49,27 @@ interface AvoidShape {
 }
 
 /** Why a legalisation run stopped. */
-export type LegalizeStop = "clear" | "limit" | "same-unit" | "no-mover";
+export type LegalizeStop = "clear" | "limit" | "same-unit" | "no-mover" | "no-progress";
 
 export interface LegalizeOptions {
     /** Push mode (resize commit): the active shapes + their ancestor packages (+ the active package's subtree) stay put; the pressed shapes yield. */
     push?: boolean;
     /** Override the 80-step cap (tests / callers that want a tighter bound). */
     maxMoves?: number;
+    /**
+     * v1.11 §17.4 #2 / §17.7 (task #102): the dragged package of a class-diagram package MOVE commit.
+     * Only set by `ClassPreview.commitPackageLayout` when `push` is false (never for resizes, content
+     * edits, node drags or project loads). When set:
+     *  - the ancestor packages of this package map onto its active unit, so a conflict caused by a
+     *    grown ancestor frame makes the dragged package yield (not the pinned neighbour);
+     *  - candidate spots for a nested mover are probe-checked (a throw-away `computeClassLayout`
+     *    call) so every ancestor frame keeps ≥ AVOID_GAP to the shapes outside its subtree;
+     *  - when the ring search finds no spot, the mover falls back to `movePkgStart`; a mover that
+     *    would be written to its current override again stops the run with `no-progress`.
+     */
+    movePkg?: string;
+    /** Drag-start override position of `movePkg` (parent-relative for nested packages, world for root) — the fallback spot. */
+    movePkgStart?: { x: number; y: number };
 }
 
 export interface LegalizeResult {
@@ -259,6 +273,50 @@ function clampCoord(value: number): number {
     return Math.max(LAYOUT_COORD_MIN, Math.min(LAYOUT_COORD_MAX, Math.round(value)));
 }
 
+/** v1.11 §17.7 (task #102): nested package-move candidate validation via a throw-away layout probe. */
+interface MoverProbe {
+    /** Ancestor package ids of the dragged package (parent → … → root). */
+    ancestors: string[];
+    /** Drag-start override position (parent-relative) — the fallback spot when no ring candidate clears the ancestors. */
+    start: { x: number; y: number } | null;
+    lang: ExportLang;
+}
+
+/**
+ * v1.11 §17.4 #2 / §17.7 (task #102): whether placing `moverId` at `candidate` keeps every ancestor
+ * package frame ≥ AVOID_GAP from every shape outside that ancestor's subtree. Runs a throw-away
+ * `computeClassLayout` on a copy of `work` (never mutates `work`); the normal containment-exempt
+ * conflict predicate decides which probe shapes sit outside the ancestor (own descendants and
+ * ancestors are exempt automatically). Only used for the dragged package of a package MOVE commit.
+ */
+function ancestorFramesClear(work: Model, ctx: AvoidContext, moverId: string, candidate: PackageLayoutOverride, ancestors: string[], lang: ExportLang): boolean {
+    const probe: Model = {
+        ...work,
+        layout: {
+            ...(work.layout ?? {}),
+            packages: { ...(work.layout?.packages ?? {}), [moverId]: candidate }
+        }
+    };
+    const lay = computeClassLayout(probe, lang);
+    const shapes = shapesFromLayout(probe, lay);
+    for (const ancId of ancestors) {
+        const box = lay.pkgBoxes[ancId];
+        if (!box) {
+            continue;
+        }
+        const anc: AvoidShape = { key: `pkg:${ancId}`, kind: "pkg", id: ancId, x: box.x, y: box.y, w: box.w, h: box.h, rank: 0 };
+        for (const other of shapes) {
+            if (other.key === anc.key) {
+                continue;
+            }
+            if (shapesConflict(ctx, anc, other)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /**
  * Nearest free spot for one yielding shape and write it back as a manual override (§17.7).
  * Origin = the shape's current page position translated into override space (relative to its
@@ -267,8 +325,11 @@ function clampCoord(value: number): number {
  * its own descendants (the subtree travels with it). Candidates step on the 8px grid ring by ring;
  * a candidate fits when it respects the package inner padding (16 / 34) and keeps ≥ 8px gap to every
  * obstacle. When all 320 rings fail: right of every obstacle + 16px, same y (clamped to min y).
+ * v1.11 §17.7 (task #102): with a `probe` (nested package MOVE), a candidate must additionally
+ * pass `ancestorFramesClear`; if no ring candidate does, the drag-start position is tried before
+ * the right-of-obstacles fallback.
  */
-function placeMoverAvoid(work: Model, ctx: AvoidContext, shape: AvoidShape, layout: ClassLayout): void {
+function placeMoverAvoid(work: Model, ctx: AvoidContext, shape: AvoidShape, layout: ClassLayout, probe: MoverProbe | null): void {
     const isNode = shape.kind === "node";
     const classifier = isNode ? ctx.classifierById.get(shape.id) : undefined;
     const pkgNode = isNode ? undefined : ctx.pkgById.get(shape.id);
@@ -311,7 +372,62 @@ function placeMoverAvoid(work: Model, ctx: AvoidContext, shape: AvoidShape, layo
     const padTop = CLASS_GEOM.PKG_TAB_H + CLASS_GEOM.PKG_PAD_TOP;
     const minRelX = parentBox ? CLASS_GEOM.PKG_PAD : LAYOUT_COORD_MIN;
     const minRelY = parentBox ? padTop : LAYOUT_COORD_MIN;
-    const fits = (cx: number, cy: number): boolean => {
+    const prevPkg = !isNode ? work.layout?.packages?.[shape.id] : undefined;
+    const candidateOverride = (cx: number, cy: number): PackageLayoutOverride => {
+        const next: PackageLayoutOverride = { x: clampCoord(cx), y: clampCoord(cy) };
+        if (typeof prevPkg?.w === "number") {
+            next.w = prevPkg.w;
+        }
+        if (typeof prevPkg?.h === "number") {
+            next.h = prevPkg.h;
+        }
+        return next;
+    };
+    const ancestorProbe = !isNode && probe !== null && probe.ancestors.length > 0;
+    // v1.11 §17.7 (task #102): cheap lower-bound pre-filter before the layout probe. A nested mover at
+    // candidate (cx, cy) makes its ancestor at chain depth d (1 = parent) cover at least
+    // [ancestor.x/y (pinned) … cx + w + PKG_PAD·d] × [ … cy + h + PKG_PAD·d]. When that lower-bound
+    // frame already conflicts with a shape outside the ancestor's subtree, the probe would reject too.
+    let ancestorBounds: Array<{ relX: number; relY: number; depth: number; blockers: Array<{ x: number; y: number; w: number; h: number }> }> | null = null;
+    if (ancestorProbe) {
+        const allShapes = shapesFromLayout(work, layout);
+        ancestorBounds = probe!.ancestors.map((ancId, index) => {
+            const ab = layout.pkgBoxes[ancId];
+            const blockers: Array<{ x: number; y: number; w: number; h: number }> = [];
+            for (const other of allShapes) {
+                if (exclude.has(other.key)) {
+                    continue; // mover, its ancestors and its own descendants
+                }
+                if (other.key === `pkg:${ancId}` || shapeIsInPkg(ctx, ancId, other)) {
+                    continue; // the ancestor itself / shapes inside its subtree
+                }
+                blockers.push({ x: other.x - originX, y: other.y - originY, w: other.w, h: other.h });
+            }
+            return {
+                relX: ab ? Math.round(ab.x - originX) : 0,
+                relY: ab ? Math.round(ab.y - originY) : 0,
+                depth: index + 1,
+                blockers
+            };
+        });
+    }
+    const ancestorBoundClear = (cx: number, cy: number): boolean => {
+        if (!ancestorBounds) {
+            return true;
+        }
+        for (const bound of ancestorBounds) {
+            const right = cx + w + CLASS_GEOM.PKG_PAD * bound.depth;
+            const bottom = cy + h + CLASS_GEOM.PKG_PAD * bound.depth;
+            const box = { x: bound.relX, y: bound.relY, w: right - bound.relX, h: bottom - bound.relY };
+            for (const blocker of bound.blockers) {
+                if (rectsConflict(box, blocker)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    const acceptable = (cx: number, cy: number): boolean => {
         if (cx < minRelX || cy < minRelY) {
             return false;
         }
@@ -321,21 +437,35 @@ function placeMoverAvoid(work: Model, ctx: AvoidContext, shape: AvoidShape, layo
                 return false;
             }
         }
+        if (ancestorProbe) {
+            if (!ancestorBoundClear(cx, cy)) {
+                return false;
+            }
+            return ancestorFramesClear(work, ctx, shape.id, candidateOverride(cx, cy), probe!.ancestors, probe!.lang);
+        }
         return true;
     };
 
     let res: { x: number; y: number } | null = null;
-    if (fits(curX, curY)) {
+    if (acceptable(curX, curY)) {
         res = { x: curX, y: curY };
     }
     for (let k = 1; k <= AVOID_RINGS && !res; k += 1) {
         for (const [dx, dy] of ringOffsets(k)) {
             const cx = curX + dx * AVOID_STEP;
             const cy = curY + dy * AVOID_STEP;
-            if (fits(cx, cy)) {
+            if (acceptable(cx, cy)) {
                 res = { x: cx, y: cy };
                 break;
             }
+        }
+    }
+    if (!res && ancestorProbe && probe!.start) {
+        // v1.11 §17.7 fallback (task #102): the drag-start position reproduces the legal snapshot
+        // layout; it is accepted only when it still passes both checks.
+        const { x: sx, y: sy } = probe!.start;
+        if (acceptable(sx, sy)) {
+            res = { x: sx, y: sy };
         }
     }
     if (!res) {
@@ -394,6 +524,57 @@ export function legalizeModel(
     const ctx = buildContext(model);
     const activeList = active ? Array.from(active) : [];
     const activeUnits = new Set(activeList.map((key) => unitKeyFor(ctx, model, kindOfKey(key), idOfKey(key))));
+    // v1.11 §17.4 #2 amendment (task #102): when the active object is a package, its whole subtree
+    // travels with it. Pinned neighbours are ordinary manual overrides, so a manual node / manual
+    // child package inside the dragged package would otherwise be a manual unit of its own and could
+    // lose the "active yields" comparison to a pinned neighbour. Map every unit that lies inside an
+    // active package subtree onto that active package's unit before choosing the yielding side
+    // (default mode only — push mode keeps its own keep-set below).
+    const activePkgSubtrees: Array<{ head: string; members: Set<string> }> = [];
+    for (const unitKey of activeUnits) {
+        if (kindOfKey(unitKey) !== "pkg") {
+            continue;
+        }
+        const members = packageDescendants(model, idOfKey(unitKey));
+        members.add(idOfKey(unitKey));
+        activePkgSubtrees.push({ head: unitKey, members });
+    }
+    // v1.11 §17.4 #2 (task #102): package MOVE commit only (`opts.movePkg`). The dragged package's
+    // ancestor packages map onto its active unit too — a conflict caused by a grown ancestor frame
+    // then makes the dragged package yield instead of the pinned neighbour.
+    const movePkgId = opts.movePkg ?? null;
+    const moveHead = movePkgId !== null && activeUnits.has(`pkg:${movePkgId}`) ? `pkg:${movePkgId}` : null;
+    const activeAncestorHeads = new Map<string, string>();
+    let moveProbe: MoverProbe | null = null;
+    if (movePkgId !== null && ctx.pkgById.has(movePkgId)) {
+        const ancestors: string[] = [];
+        let pid = ctx.parentOf.get(movePkgId) ?? null;
+        let guard = 0;
+        while (pid !== null && guard++ < 100) {
+            ancestors.push(pid);
+            if (moveHead !== null) {
+                activeAncestorHeads.set(`pkg:${pid}`, moveHead);
+            }
+            pid = ctx.parentOf.get(pid) ?? null;
+        }
+        moveProbe = { ancestors, start: opts.movePkgStart ?? null, lang };
+    }
+    /** The active package unit whose subtree contains `unitKey` (or, for a package move, whose chain it is an ancestor of); the unit itself when none does. */
+    const activeOwner = (unitKey: string): string => {
+        if (activePkgSubtrees.length === 0) {
+            return unitKey;
+        }
+        let pid: string | null = kindOfKey(unitKey) === "pkg" ? idOfKey(unitKey) : (ctx.classifierById.get(idOfKey(unitKey))?.packageId ?? null);
+        let guard = 0;
+        while (pid !== null && guard++ < 100) {
+            const hit = activePkgSubtrees.find((sub) => sub.members.has(pid as string));
+            if (hit) {
+                return hit.head;
+            }
+            pid = ctx.parentOf.get(pid) ?? null;
+        }
+        return activeAncestorHeads.get(unitKey) ?? unitKey;
+    };
     const work: Model = model.layout ? { ...model, layout: { ...model.layout } } : { ...model };
     // Push mode (resize commit): the active shapes, their ancestor packages and — when the active
     // shape is a package — its whole subtree stay put; pressed shapes yield.
@@ -472,16 +653,22 @@ export function legalizeModel(
             }
             const mkA = unitIsManual(work, ua);
             const mkB = unitIsManual(work, ub);
+            // Both sides owned by the same active package (e.g. a manual node vs an automatic sibling
+            // inside the dragged package) → keep the original units and the existing rules.
+            const ma = activeOwner(ua);
+            const mb = activeOwner(ub);
+            const uaCmp = ma === mb ? ua : ma;
+            const ubCmp = ma === mb ? ub : mb;
             let moverUnit: string;
             if (mkA !== mkB) {
                 moverUnit = mkA ? ua : ub;
-            } else if (activeUnits.has(ua) !== activeUnits.has(ub)) {
-                moverUnit = activeUnits.has(ua) ? ua : ub;
+            } else if (activeUnits.has(uaCmp) !== activeUnits.has(ubCmp)) {
+                moverUnit = activeUnits.has(uaCmp) ? uaCmp : ubCmp;
             } else {
-                moverUnit = unitRank(ua, shapes) > unitRank(ub, shapes) ? ua : ub;
+                moverUnit = unitRank(uaCmp, shapes) > unitRank(ubCmp, shapes) ? uaCmp : ubCmp;
             }
             // r2 yielding-unit validation: the chosen unit must not "yield without yielding".
-            let side = moverUnit === ua ? 0 : 1;
+            let side = moverUnit === uaCmp ? 0 : 1;
             const unitShape = (unitKey: string): AvoidShape | null => shapes.find((s) => s.key === unitKey) ?? null;
             let ms = unitShape(moverUnit);
             // (a) a package unit that contains the other conflicting shape would translate both
@@ -510,7 +697,18 @@ export function legalizeModel(
             }
         }
 
-        placeMoverAvoid(work, ctx, moverShape, layout);
+        const probeForMover = moveProbe !== null && moverShape.kind === "pkg" && moverShape.id === movePkgId ? moveProbe : null;
+        const beforeMove = probeForMover !== null ? work.layout?.packages?.[moverShape.id] : undefined;
+        placeMoverAvoid(work, ctx, moverShape, layout, probeForMover);
+        if (probeForMover !== null && beforeMove) {
+            const afterMove = work.layout?.packages?.[moverShape.id];
+            // v1.11 §17.7 (task #102): anti-loop guard — the dragged package was placed back on its
+            // current override (pathological data where neither a ring spot nor the start is legal).
+            if (afterMove && afterMove.x === beforeMove.x && afterMove.y === beforeMove.y) {
+                stop = "no-progress";
+                break;
+            }
+        }
         moved.push(moverShape.key);
         if (moverShape.kind === "node") {
             movedNodes.add(moverShape.id);
