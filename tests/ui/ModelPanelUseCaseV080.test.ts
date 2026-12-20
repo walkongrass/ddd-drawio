@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeUseCaseLayout, type UseCaseLayoutInfo } from "@/model/drawio/useCaseLayout";
+import { useCaseLayoutConflicts } from "@/model/drawio/useCaseAvoidance";
 import { createSampleProjectModel, createUseCaseSample } from "@/model/uml/sample";
 import { createEmptyModel, type Model, type UseCaseDiagram } from "@/model/uml/types";
 import UseCaseCanvas from "@/ui/UseCaseCanvas.svelte";
@@ -527,7 +528,7 @@ describe("B4-A boundary drag — live preview, frozen others, Esc / cancel / zoo
         expect(store.getState().file.model).toEqual(before);
     });
 
-    it("pointercancel, zoom change and a plain release in D2 all restore the preview (no commit wired in D2)", async () => {
+    it("pointercancel and zoom change restore the preview without writing the store; a plain release commits the boundary (D3)", async () => {
         const { container, store } = await mountUc();
         const before = structuredClone(store.getState().file.model);
         const b = () => container.querySelector('.uml-uc-diagram [data-uc-boundary="sb-shop"]') as Element;
@@ -541,18 +542,24 @@ describe("B4-A boundary drag — live preview, frozen others, Esc / cancel / zoo
         await dragBy(25, 15);
         await fireEvent.pointerCancel(window);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 193, y: 28, w: 300, h: 340 }));
+        expect(store.getState().file.model).toEqual(before);
         // zoom change interrupts the drag
         await dragBy(25, 15);
         await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 193, y: 28, w: 300, h: 340 }));
         expect(container.querySelector(".uml-uc-diagram")?.classList.contains("is-dragging")).toBe(false);
+        expect(store.getState().file.model).toEqual(before);
         await fireEvent.click(container.querySelector("#uml-zoom-in") as HTMLElement);
         await waitFor(() => expect(byTestId(container, "zoom-pct").textContent).toBe("100%"));
-        // plain release: D2 does not write the store (commit layer is #110 D3)
+        // plain release: D3 wires the commit layer → the boundary override is written and the boundary stays at the drop spot
         await dragBy(25, 15);
         await fireEvent.pointerUp(window, { clientX: 325, clientY: 57 });
-        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 193, y: 28, w: 300, h: 340 }));
-        expect(store.getState().file.model).toEqual(before);
+        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 218, y: 43, w: 300, h: 340 }));
+        const after = store.getState().file.model.useCase!;
+        expect(after.layout?.boundaries?.["sb-shop"]).toEqual({ x: 218, y: 43 });
+        expect(after.layout?.actors?.["ac-customer"]).toEqual({ x: 28, y: 28 });
+        expect(useCaseLayoutConflicts(after)).toEqual([]);
+        expect(byTestId(container, "toast").textContent).toBe("已移动「电商订单系统」边界（位置已保存、导出同步；「重置布局」可恢复自动布局）");
     });
 
     it("manual member overrides follow a dragged boundary live by the same delta; auto members follow the origin", async () => {
@@ -569,9 +576,17 @@ describe("B4-A boundary drag — live preview, frozen others, Esc / cancel / zoo
         expect(ucBoxOf(container, "uc-browse")).toEqual({ x: 474, y: 134, w: 112, h: 46 });
         expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 690, y: 440, w: 112, h: 46 });
         expect(store.getState().file.model).toEqual(before);
+        // D3 commit: on release the boundary and its manual member stay at the moved position; the
+        // boundary override and the translated manual member are saved together.
         await fireEvent.pointerUp(window, { clientX: 480, clientY: 95 });
-        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
-        expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 660, y: 420, w: 112, h: 46 });
+        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 450, y: 80, w: 420, h: 480 }));
+        expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 690, y: 440, w: 112, h: 46 });
+        expect(ucBoxOf(container, "uc-browse")).toEqual({ x: 474, y: 134, w: 112, h: 46 });
+        const after = store.getState().file.model.useCase!;
+        expect(after.layout?.boundaries?.["sb-shop"]).toEqual({ x: 450, y: 80, w: 420, h: 480 });
+        expect(after.layout?.useCases?.["uc-manage"]).toEqual({ x: 690, y: 440 });
+        expect(after.layout?.actors?.["ac-customer"]).toEqual({ x: 28, y: 28 });
+        expect(useCaseLayoutConflicts(after)).toEqual([]);
     });
 });
 
@@ -610,7 +625,7 @@ describe("B4-A boundary resize — 8 handles, directions, natural-size lower bou
         expect(Math.abs(Number(dot75.getAttribute("width")) * 0.75 - 8)).toBeLessThanOrEqual(0.5);
     });
 
-    it("e / s / se change only the size (origin and members stay); lower bound = natural size (title-aware for empty boundaries); release restores in D2", async () => {
+    it("e / s / se change only the size (origin and members stay); lower bound = natural size (title-aware for empty boundaries); Esc restores the preview without writing the store", async () => {
         const { container, store } = await mountUc(overridesModel());
         const before = structuredClone(store.getState().file.model);
         await selectBoundary(container);
@@ -624,26 +639,29 @@ describe("B4-A boundary resize — 8 handles, directions, natural-size lower bou
         expect(ucBoxOf(container, "uc-browse")).toEqual({ x: 444, y: 114, w: 112, h: 46 });
         expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 660, y: 420, w: 112, h: 46 });
         expect(store.getState().file.model).toEqual(before);
-        // e −600 → shrinking stops at the natural width 376 (origin 420 stays)
+        // e −600 → shrinking stops at the natural width 376 (origin 420 stays); Esc cancels without a commit
         await fireEvent.pointerMove(window, { clientX: 840 - 600, clientY: 300 });
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 376, h: 480 }));
-        await fireEvent.pointerUp(window, { clientX: 840 - 600, clientY: 300 });
+        await fireEvent.keyDown(window, { key: "Escape" });
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
+        expect(store.getState().file.model).toEqual(before);
 
-        // s +40 → h 480 → 520, members unchanged; s −600 → stops at the natural height 430
+        // s +40 → h 480 → 520, members unchanged; s −600 → stops at the natural height 430; Esc cancels
         await resizeBy(container, "s", { x: 630, y: 540 }, 0, 40);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 520 }));
         expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 660, y: 420, w: 112, h: 46 });
         await fireEvent.pointerMove(window, { clientX: 630, clientY: 540 - 600 });
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 430 }));
-        await fireEvent.pointerUp(window, { clientX: 630, clientY: 540 - 600 });
+        await fireEvent.keyDown(window, { key: "Escape" });
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
+        expect(store.getState().file.model).toEqual(before);
 
-        // se (+30,+20) → 450×500, origin unchanged
+        // se (+30,+20) → 450×500, origin unchanged; Esc cancels (the commit on release is asserted in the D3 commit tests)
         await resizeBy(container, "se", { x: 840, y: 540 }, 30, 20);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 450, h: 500 }));
         expect(ucBoxOf(container, "uc-browse")).toEqual({ x: 444, y: 114, w: 112, h: 46 });
-        await fireEvent.pointerUp(window, { clientX: 870, clientY: 560 });
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
         expect(store.getState().file.model).toEqual(before);
     });
 
@@ -683,12 +701,13 @@ describe("B4-A boundary resize — 8 handles, directions, natural-size lower bou
         await fireEvent.pointerCancel(window);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
 
-        // nw (−20,−10) → x 400, y 50, w 440, h 490; members shift (−20,−10)
+        // nw (−20,−10) → x 400, y 50, w 440, h 490; members shift (−20,−10); Esc cancels without a commit
         await resizeBy(container, "nw", { x: 420, y: 60 }, -20, -10);
         await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 400, y: 50, w: 440, h: 490 }));
         expect(ucBoxOf(container, "uc-browse")).toEqual({ x: 424, y: 104, w: 112, h: 46 });
         expect(ucBoxOf(container, "uc-manage")).toEqual({ x: 640, y: 410, w: 112, h: 46 });
-        await fireEvent.pointerUp(window, { clientX: 400, clientY: 50 });
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(bndRect(container, "sb-shop")).toEqual({ x: 420, y: 60, w: 420, h: 480 }));
         expect(store.getState().file.model).toEqual(before);
     });
 });

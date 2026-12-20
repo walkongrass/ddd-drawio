@@ -1,6 +1,6 @@
 # UML-DDD
 
-Version 0.7.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
+Version 0.8.0 · Requires SiYuan 3.8.3 or later (desktop / browser desktop)
 
 A lightweight UML modeler for SiYuan — a class diagram and a use case diagram in the same project — with multiple projects and export to a multi-page Draw.io (`.drawio`) file that you can keep editing in draw.io / diagrams.net.
 
@@ -14,53 +14,57 @@ A lightweight UML modeler for SiYuan — a class diagram and a use case diagram 
 
 Modeling panel: the top-bar Project [name ▾] field renames the current project directly and ▾ opens the project list, next to it the Class Diagram | Use Case Diagram view tabs; model structure tree on the left — two fixed category rows (Class Diagram / Use Case Diagram; packages under the class category are indented one level deeper), live preview in the middle, property form on the right; the canvas toolbar carries the ◧ Left / ◨ Right pane toggles; note labels sit on the canvas linked to their targets by purple dashed lines.
 
-![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-class-diagram.png)
+![Modeling panel](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-class-diagram.png)
 
-Use case diagram: switch to the Use Case Diagram tab to model a second diagram in the same project — the left tree lists system boundaries (with their use cases), the Actors group and the Unassigned group; the canvas draws actors, use cases inside a system boundary that sizes itself from its members, and four relation kinds (Association, Include «include», Extend «extend», Generalization). The right panel shows the use case model info or the actor / use case / system boundary / relation form (here the use case form of "下单" with its relation chips and ＋ New relation). Double-click blank space to create, double-click a name or press F2 to rename in place, drag the hover ＋ handle to link, drag actors / use cases to move or re-parent across boundaries, double-click a use-case-to-use-case relation line to switch its kind, Delete / Backspace to remove with a confirmation, and overlaps are auto-avoided to the nearest free spot (Reset layout clears the active diagram's manual positions only).
+Use case diagram: switch to the Use Case Diagram tab to model a second diagram in the same project — the left tree lists system boundaries (with their use cases), the Actors group and the Unassigned group; the canvas draws actors, system boundaries (sized automatically from their members by default; draggable / resizable with 8 handles since 0.8.0) and use cases, and four relation kinds (Association, Include «include», Extend «extend», Generalization). The right panel shows the use case model info or the actor / use case / system boundary / relation form (here the use case form of "下单" with its relation chips and ＋ New relation). Double-click blank space to create, double-click a name or press F2 to rename in place, drag the hover ＋ handle to link, drag actors / use cases to move or re-parent across boundaries, double-click a use-case-to-use-case relation line to switch its kind, Delete / Backspace to remove with a confirmation, and overlaps are auto-avoided to the nearest free spot (Reset layout clears the active diagram's manual positions only).
 
-![Use case diagram](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-usecase.png)
+![Use case diagram](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-usecase.png)
+
+0.8.0 use case ＋ handles and boundary handling: the ＋ handle of an actor / use case is hidden by default — it appears after the pointer rests on the element box or handle hot zone for ~90ms, stays for a 400ms grace after leaving and fades out over 120ms (a fast pass never flashes it; visible circle 8.5px, transparent hot zone 12px, screen-constant across zoom; touch selection shows it; the drag source stays visible while linking). While linking, the ghost line runs from the element centre to the pointer with a small end dot, and the hovered target gets a blue glow when legal or a red glow when illegal / duplicate / the source itself (the default relation kinds keep the four endpoint mappings). System boundaries can be dragged: press the title band or blank space inside the frame to move the boundary with all its use cases as a whole while every other shape stays put (pinned in the same save); an overlap at the drop spot makes the dragged boundary yield whole-package to the nearest free spot. Selecting a boundary shows 8 direction handles to resize it (minimum = the automatic frame size, upper bound 4000; e / s / se only change the size and leave members in place, w / n / corner handles move the origin with the members), and pressed shapes yield automatically; the frame grows as content grows. Dragging a use case across another boundary highlights the target boundary frame in blue; Reset layout also clears boundary positions / sizes, and deleting a boundary keeps its use cases.
 
 > **Compatibility**: the use case diagram is recognised by 0.7.0 and later only — an older version that opens and saves a project containing a use case diagram drops the use case diagram data (the class diagram is kept), so upgrade before editing. Exporting writes a single `.drawio` file with up to two pages (class diagram + use case diagram); a class-only project still exports the same single page as 0.6.0.
+>
+> **Compatibility (manual boundary position / size)**: manual boundary positions / sizes are recognised by 0.8.0 and later only — 0.7.0 opens a project that has them fine (boundaries fall back to automatic sizing, everything else is kept), but editing and saving in 0.7.0 drops the boundary manual position / size (everything else is kept); upgrade before editing.
 
 Switch a relation's kind by double-clicking the line: double-click any relation line on the canvas to open the Switch relation type picker — it lists only the kinds the two endpoint nodes allow (each with a line-type glyph), highlights and focuses the current kind with ✓, and greys out kinds that already exist with the same direction; pick another kind to switch and see a toast, with the right-panel form synced; only the kind changes — label, multiplicities, manual route, notes and association class are all kept.
 
-![Switch relation kind by double-clicking a relation](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-kind-picker.png)
+![Switch relation kind by double-clicking a relation](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-kind-picker.png)
 
 Model tree collapse / expand: package rows with children and the Unassigned group row show a ▾ / ▸ fold arrow at the start (clicking the arrow never changes the selection); double-click the row or focus it and press ← / → to collapse / expand; leaf rows keep an equal-width placeholder; collapsing only hides descendant rows and is never persisted, and selecting / creating / moving an object inside a collapsed package automatically expands its ancestors (manually collapsing a package that holds the current selection keeps it collapsed).
 
-![Model tree collapse / expand](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-tree-collapse.png)
+![Model tree collapse / expand](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-tree-collapse.png)
 
 Keyboard delete: select a class / interface / package / relation and press Delete or Backspace to open the same confirmation dialog as the right-panel delete button (with cascade counts); notes are deleted directly without confirmation and the selection returns to their target.
 
-![Keyboard delete](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-keyboard-delete.png)
+![Keyboard delete](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-keyboard-delete.png)
 
 Hide the side panes: click ◧ Left / ◨ Right in the canvas toolbar to collapse the left model tree / right property form and widen the canvas; a hidden pane's button is highlighted and reads ◧ Show left / ◨ Show right — press it again to restore; the state is not persisted, and the buttons are hidden in fullscreen with the previous pane state restored on exit.
 
-![Hide the side panes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-pane-hide.png)
+![Hide the side panes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-pane-hide.png)
 
 Overlap avoidance: drag a class / interface box or a package onto another shape and release — the dragged shape moves to the nearest free spot (gap ≥ 8px), the manual position is written back and a toast reports the avoidance; resizing, content growth and opening an old project avoid overlaps the same way, and Reset layout clears them. Dragging a package (root or nested, move or resize) keeps every other package / class / interface exactly where it was — no reflow (the other automatic shapes are pinned as manual positions at their drag-start spots; an overlap at the drop spot is still resolved by moving the dragged package, and when a nested drag grows its parent into another shape the dragged nested package yields; later additions or edits that conflict with pinned positions yield the manual side per the avoidance rules; Reset layout restores the automatic layout).
 
-![Overlap avoidance](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-avoid.png)
+![Overlap avoidance](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-avoid.png)
 
 Canvas fullscreen: click ⤢ Fullscreen at the right end of the toolbar (or press Alt+Shift+F) — the top bar / tree / form collapse into a narrow toolbar row plus the full-bleed canvas; exit via Exit fullscreen, Esc or Alt+Shift+F; the toolbar also has an optional ⛶ System fullscreen button.
 
-![Canvas fullscreen](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-fullscreen.png)
+![Canvas fullscreen](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-fullscreen.png)
 
 ＋ handle: it appears after the pointer rests on a node box or the handle hot zone for ~90ms and stays for a 400ms grace after leaving; the clickable hot zone is 24px across and screen-constant across zoom levels, and with a node selected it wins over the resize handles.
 
-![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-link-handle.png)
+![＋ handle](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-link-handle.png)
 
 Relation route dragging: press and drag a relation line to reroute it; a dragged relation shows waypoint handles when selected (drag to fine-tune or double-click to delete), and the relation form on the right shows the manual-route row with a Reset route button.
 
-![Relation route dragging](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-route-drag.png)
+![Relation route dragging](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-route-drag.png)
 
 Notes: select a note label on the canvas (blue outline) to open it in the right panel — its target, the note text (saves as you type) and Delete note; click ＋ Add note at the bottom of a target's form to create one, double-click a label (or press F2) to edit it, drag a label to move it.
 
-![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-notes.png)
+![Notes](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-notes.png)
 
 Multiple projects: click ▾ to open the project list (✓ current + highlighted, inline ✎ rename / ⧉ copy / ✕ delete, ＋ New project at the bottom); new and copied projects switch immediately with the name field focused.
 
-![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/panel-project-switcher.png)
+![Project list](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/panel-project-switcher.png)
 
 ## Development
 
@@ -72,7 +76,7 @@ pnpm build    # produces dist/ and package.zip
 Tests come in two parts:
 
 ```bash
-pnpm test     # unit tests (incl. 12 golden export baselines)
+pnpm test     # unit tests (incl. 13 golden export baselines)
 pnpm check    # type check + svelte-check
 ```
 
@@ -80,7 +84,7 @@ pnpm check    # type check + svelte-check
 
 If this plugin helps you, you can scan the QR code to support the author.
 
-![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.7.0/images/wechat-reward.png)
+![WeChat reward QR](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.0/images/wechat-reward.png)
 
 ## License
 

@@ -26,6 +26,7 @@
     const v05Keys = ["helpV05_1", "helpV05_2", "helpV05_3", "helpV05_4"];
     const v06Keys = ["helpV06_1", "helpV06_2", "helpV06_3"];
     const v07Keys = ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpV07_7"];
+    const v08Keys = ["helpV08_1", "helpV08_2", "helpV08_3", "helpV08_4", "helpV08_5", "helpV08_6"];
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
@@ -89,6 +90,10 @@
             <h5 class="uml-help-sec">{t("helpH5V07")}</h5>
             <ul class="uml-help-list">
                 {#each v07Keys as key (key)}<li>{t(key)}</li>{/each}
+            </ul>
+            <h5 class="uml-help-sec">{t("helpH5V08")}</h5>
+            <ul class="uml-help-list">
+                {#each v08Keys as key (key)}<li>{t(key)}</li>{/each}
             </ul>
             <p class="uml-help-foot">{t("helpFoot1")}</p>
             <p class="uml-help-foot">{t("helpFoot2")}</p>

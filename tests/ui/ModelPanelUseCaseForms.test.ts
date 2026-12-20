@@ -337,7 +337,7 @@ describe("use case system boundary form (AC-270)", () => {
         await waitFor(() => expect(formTitle(container)).toBe("电商订单系统"));
         expect(formPill(container)).toBe("系统边界");
         expect(formEl(container).querySelector(".uml-fkind")?.textContent).toContain("boundary");
-        expect(formEl(container).textContent).toContain("包含 8 个用例；边界框随内含用例自动定界（不单独拖动 / 改大小）");
+        expect(formEl(container).textContent).toContain("包含 8 个用例；可拖动标题带或框内空白移动，选中后拖 8 个方向手柄改大小（下限 = 自动定界尺寸）");
         expect(formEl(container).textContent).toContain("在此边界中新建");
         const addBtn = formEl(container).querySelector('[data-act="uc-add-usecase-here"]') as HTMLButtonElement;
         expect(addBtn.textContent).toBe("＋ 用例");
@@ -789,7 +789,7 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(labels.every((text) => !/[㐀-鿿]/.test(text))).toBe(true);
     });
 
-    it("zh / en help dialog: v0.7.0 heading, seven entries (incl. compatibility note and package-drag rules) and the helpFoot line, after v0.6.0", async () => {
+    it("zh / en help dialog: v0.7.0 heading, seven entries (incl. compatibility note and package-drag rules) and the v0.8.0 section + helpFoot line, after v0.6.0", async () => {
         const zhMount = await mountPanel({ model: createSampleProjectModel(), lang: "zh_CN" });
         await fireEvent.click(zhMount.container.querySelector("#uml-btn-help") as HTMLElement);
         const zhText = byTestId(zhMount.container, "help-dialog").textContent ?? "";
@@ -798,10 +798,10 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
             expect(zhText, key).toContain(zhMessages[key]);
         }
         expect(zhText).toContain("用例图仅 0.7.0 及以上识别；旧版打开并保存含用例图的工程会丢弃用例图数据（类图保留），请升级后再编辑。");
-        // #102 (v1.11): v0.7.0 also documents the package-drag rules; helpFoot6 cites v1.11 §20 (use case
-        // diagram) + the §2.5 / §17.4 / §17.7 package-drag clauses (Demo v14 covers the use case diagram only).
+        // #102 (v1.11): v0.7.0 also documents the package-drag rules.
         expect(zhText).toContain("拖包不重排其它元素：拖动根包或嵌套包（移动 / 改大小）松手后，其它包、类 / 接口保持拖动前的位置不动、不重排");
-        expect(zhText).toContain("0.7.0 新增口径：规格 v1.11 正式版 §20（用例图）+ §2.5 / §17.4 / §17.7（拖包后其它包 / 类 / 接口保持原位），行为参照 Demo v14（用例图）。");
+        // 0.8.0: helpFoot6 now carries the v1.12 §21 / Demo v15 line.
+        expect(zhText).toContain("0.8.0 新增口径：规格 v1.12 正式版 §21（用例图「＋」处理与「边界处理」），行为参照 Demo v15。");
         // #102: the v6 manual-node note is limited to node drags; v1.2 package notes add the keep-in-place sentence.
         expect(zhText).toContain("拖节点松手后你看到的是：被拖节点稳稳停在落点");
         expect(zhText).toContain("松手后其它包 / 类 / 接口保持原位不动（见 v0.7.0 说明）");
@@ -815,8 +815,8 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(enText).toContain("v0.7.0 use case diagram, view tabs & model tree categories");
         expect(enText).toContain(enMessages.helpFoot6);
         expect(enText).toMatch(/Use Case/i);
-        expect(enText).toContain("v1.11");
-        expect(enText).toContain("Demo v14");
+        expect(enText).toContain("v1.12");
+        expect(enText).toContain("Demo v15");
         expect(enText).toContain(enMessages.helpV07_7);
         expect(enText).toContain("What you see after dragging a node and releasing");
         expect(enText).toContain("after release every other package / class / interface keeps its position (see the v0.7.0 notes)");
@@ -831,10 +831,10 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 // ---------------------------------------------------------------------------
 
 describe("D3 i18n keys (zh_CN / en_US)", () => {
-    it("zh / en key sets stay aligned (537 keys) and the relation label / description keys exist for all 4 kinds", () => {
+    it("zh / en key sets stay aligned (546 keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(537);
-        expect(Object.keys(enMessages).length).toBe(537);
+        expect(Object.keys(zhMessages).length).toBe(546);
+        expect(Object.keys(enMessages).length).toBe(546);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
@@ -864,8 +864,17 @@ describe("D3 i18n keys (zh_CN / en_US)", () => {
             "ucToastModifyFailed",
             "toastUcDuplicatedAvoid",
             "toastUcCreatedUseCaseHere",
+            "toastUcBoundaryMoved",
+            "toastUcBoundaryResized",
             "helpH5V07",
             "helpV07_7",
+            "helpH5V08",
+            "helpV08_1",
+            "helpV08_2",
+            "helpV08_3",
+            "helpV08_4",
+            "helpV08_5",
+            "helpV08_6",
             "helpFoot6"
         ]) {
             expect(typeof zhMessages[key], `zh ${key}`).toBe("string");

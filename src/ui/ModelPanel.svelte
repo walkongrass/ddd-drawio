@@ -65,9 +65,12 @@
         findBoundary,
         findUseCase,
         findUseCaseRelation,
+        getUseCaseBoundaryLayoutOverride,
+        getUseCaseLayoutOverride,
         setActorName,
         setBoundaryName,
         setUseCaseBoundary,
+        setUseCaseBoundaryLayoutOverride,
         setUseCaseLayoutOverride,
         setUseCaseName,
         setUseCaseRelationKind,
@@ -107,7 +110,7 @@
     import PackageForm from "@/ui/PackageForm.svelte";
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
-    import UseCaseCanvas, { type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
+    import UseCaseCanvas, { type UcBoundaryCommit, type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
     import UseCaseForms from "@/ui/UseCaseForms.svelte";
     import {
         actorTreeName,
@@ -324,7 +327,9 @@
     const ucEmpty = $derived(!hasUseCaseContent(model.useCase));
     const isEmptyBoth = $derived(isEmptyModel && ucEmpty);
     const hasUcManualLayout = $derived(
-        Object.keys(model.useCase?.layout?.actors ?? {}).length > 0 || Object.keys(model.useCase?.layout?.useCases ?? {}).length > 0
+        Object.keys(model.useCase?.layout?.actors ?? {}).length > 0 ||
+            Object.keys(model.useCase?.layout?.useCases ?? {}).length > 0 ||
+            Object.keys(model.useCase?.layout?.boundaries ?? {}).length > 0
     );
     /** 「重置布局」: enabled only when the ACTIVE diagram has manual overrides (§20.5.4 / AC-266). */
     const hasManualLayout = $derived(activeDiagram === "usecase" ? hasUcManualLayout : classHasManualLayout);
@@ -2157,6 +2162,122 @@
             return;
         }
         showToast(appendAvoidSuffix(tf("toastNodeMoved", { name }), suffix), 3400);
+    }
+
+    /**
+     * Boundary drag / resize release (v1.12 §21.3.4 / §21.3.5, AC-298 / AC-301; task #110 D3).
+     * Everything is written in ONE store update (rev +1):
+     * - pins: every other still-automatic shape — other automatic boundaries, automatic actors,
+     *   automatic unassigned use cases — is frozen at its drag-start snapshot position as an
+     *   ordinary manual override (from `commit.startLayout`; already manual shapes stay untouched);
+     * - the boundary override itself (`{x, y}` on move, keeping its existing w/h; `{x, y, w, h}` on resize);
+     * - the boundary's manual member overrides translated by the same origin delta;
+     * - the overlap solver: move → the dragged boundary yields whole-package (`boundary:<id>` active);
+     *   resize → push mode (`pushBoundary`) so the active boundary keeps its new size and pressed
+     *   shapes yield (actors / unassigned use cases to the nearest spot, other boundaries whole-package).
+     * After the commit the whole diagram may shift (dragged past the left / top edge): the canvas
+     * scroll is compensated once. Cancelled / sub-threshold drags never reach this function.
+     */
+    function onUcBoundaryCommit(commit: UcBoundaryCommit): void {
+        const { kind, id, x, y, w, h, startLayout } = commit;
+        if (!model.useCase?.boundaries.some((item) => item.id === id)) {
+            return;
+        }
+        const startBox = startLayout.boundaryBoxes[id];
+        const startRaw = startBox
+            ? { x: Math.round(startBox.x - startLayout.shift.x), y: Math.round(startBox.y - startLayout.shift.y) }
+            : { x, y };
+        const delta = { x: x - startRaw.x, y: y - startRaw.y };
+        const pinnedAuto = new Set<string>();
+        const moved: { keys: string[] } = { keys: [] };
+        const scrollStart = { left: scrollEl?.scrollLeft ?? 0, top: scrollEl?.scrollTop ?? 0 };
+        store.update((m) => {
+            const uc = m.useCase;
+            if (!uc) {
+                return;
+            }
+            // Pins (§21.3.4): other automatic shapes freeze at their drag-start positions.
+            for (const boundary of uc.boundaries) {
+                if (boundary.id === id || getUseCaseBoundaryLayoutOverride(m, boundary.id)) {
+                    continue;
+                }
+                const box = startLayout.boundaryBoxes[boundary.id];
+                if (!box) {
+                    continue;
+                }
+                setUseCaseBoundaryLayoutOverride(m, boundary.id, {
+                    x: Math.round(box.x - startLayout.shift.x),
+                    y: Math.round(box.y - startLayout.shift.y)
+                });
+                pinnedAuto.add(boundary.id);
+            }
+            for (const actor of uc.actors) {
+                if (getUseCaseLayoutOverride(m, "actor", actor.id)) {
+                    continue;
+                }
+                const box = startLayout.actorBoxes[actor.id];
+                if (!box) {
+                    continue;
+                }
+                setUseCaseLayoutOverride(m, "actor", actor.id, Math.round(box.x - startLayout.shift.x), Math.round(box.y - startLayout.shift.y));
+            }
+            for (const node of uc.useCases) {
+                if (node.boundaryId || getUseCaseLayoutOverride(m, "usecase", node.id)) {
+                    continue;
+                }
+                const box = startLayout.ucBoxes[node.id];
+                if (!box) {
+                    continue;
+                }
+                setUseCaseLayoutOverride(m, "usecase", node.id, Math.round(box.x - startLayout.shift.x), Math.round(box.y - startLayout.shift.y));
+            }
+            // Manual members of the boundary move with its origin by the same delta.
+            for (const node of uc.useCases) {
+                if (node.boundaryId !== id) {
+                    continue;
+                }
+                const ov = getUseCaseLayoutOverride(m, "usecase", node.id);
+                if (ov) {
+                    setUseCaseLayoutOverride(m, "usecase", node.id, ov.x + delta.x, ov.y + delta.y);
+                }
+            }
+            // The boundary override: move keeps the existing w / h (carried by the canvas); resize writes the new size.
+            setUseCaseBoundaryLayoutOverride(m, id, { x, y, w, h });
+            // Solver in the same store update: move → active boundary yields whole; resize → push mode.
+            const result =
+                kind === "resize"
+                    ? legalizeUseCase(m.useCase, null, { pushBoundary: id, pinnedAuto })
+                    : legalizeUseCase(m.useCase, [`boundary:${id}`], { pinnedAuto });
+            if (result.count > 0) {
+                m.useCase = result.useCase;
+            }
+            moved.keys = result.moved.map((entry) => entry.key);
+        });
+        const after = store.getState().file.model;
+        const suffix = moved.keys.length > 0 ? avoidSuffixText(after, moved.keys) : "";
+        if (kind === "move" && scrollEl) {
+            // Dragging past the left / top edge normalises the whole diagram on release: compensate the scroll once.
+            const nextShift = computeUseCaseLayout(after.useCase).shift;
+            const exL = (nextShift.x - startLayout.shift.x) * zoom;
+            const exT = (nextShift.y - startLayout.shift.y) * zoom;
+            if (exL !== 0 || exT !== 0) {
+                const targetLeft = scrollStart.left + exL;
+                const targetTop = scrollStart.top + exT;
+                void tick().then(() => {
+                    if (scrollEl) {
+                        scrollEl.scrollLeft = targetLeft;
+                        scrollEl.scrollTop = targetTop;
+                    }
+                });
+            }
+        }
+        const boundary = findBoundary(after, id);
+        const name = boundary ? boundaryTreeName(boundary) : "";
+        if (kind === "move") {
+            showToast(appendAvoidSuffix(tf("toastUcBoundaryMoved", { name }), suffix), 3400);
+        } else {
+            showToast(appendAvoidSuffix(tf("toastUcBoundaryResized", { name, w: w ?? 0, h: h ?? 0 }), suffix), 3200);
+        }
     }
 
     /** ＋ handle link release: create the relation through the shared §20.1.2 rules and report per kind. */
@@ -4015,6 +4136,7 @@
                                 onToast={(message, ms) => showToast(message, ms)}
                                 onRenameCommit={onUcRenameCommit}
                                 onDraggingChange={(value) => (ucDragging = value)}
+                                onBoundaryCommit={onUcBoundaryCommit}
                             />
                             {/if}
                         </div>

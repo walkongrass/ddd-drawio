@@ -950,7 +950,7 @@ describe("use case delete & reset layout (AC-265 / AC-266)", () => {
         await fireEvent.click(container.querySelector("#uml-reset-layout") as HTMLButtonElement);
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         expect(byTestId(container, "confirm-dialog").textContent).toContain(
-            "将清除用例图中所有手动调整的参与者 / 用例位置，恢复自动布局"
+            "将清除用例图中所有手动调整的参与者 / 用例位置、边界位置 / 大小，恢复自动布局"
         );
         await fireEvent.click(byTestId(container, "confirm-ok"));
         await waitFor(() => expect(store.getState().file.model.useCase!.layout).toBeUndefined());

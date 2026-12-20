@@ -18,7 +18,8 @@ export default defineConfig({
                 { src: "preview.png", dest: "./" },
                 { src: "README*.md", dest: "./" },
                 { src: "LICENSE", dest: "./" },
-                { src: "i18n", dest: "./" }
+                { src: "i18n", dest: "./" },
+                { src: "images/wechat-reward.png", dest: "./" }
             ]
         })
     ],
