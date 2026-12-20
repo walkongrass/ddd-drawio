@@ -798,9 +798,10 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
             expect(zhText, key).toContain(zhMessages[key]);
         }
         expect(zhText).toContain("用例图仅 0.7.0 及以上识别；旧版打开并保存含用例图的工程会丢弃用例图数据（类图保留），请升级后再编辑。");
-        // #102 (v1.11): v0.7.0 also documents the package-drag rules and the spec is v1.11.
+        // #102 (v1.11): v0.7.0 also documents the package-drag rules; helpFoot6 cites v1.11 §20 (use case
+        // diagram) + the §2.5 / §17.4 / §17.7 package-drag clauses (Demo v14 covers the use case diagram only).
         expect(zhText).toContain("拖包不重排其它元素：拖动根包或嵌套包（移动 / 改大小）松手后，其它包、类 / 接口保持拖动前的位置不动、不重排");
-        expect(zhText).toContain("0.7.0 新增口径：规格 v1.11 正式版 §2.5 / §17.4 / §20（用例图与包拖动保持其它元素原位），行为参照 Demo v14。");
+        expect(zhText).toContain("0.7.0 新增口径：规格 v1.11 正式版 §20（用例图）+ §2.5 / §17.4 / §17.7（拖包后其它包 / 类 / 接口保持原位），行为参照 Demo v14（用例图）。");
         // #102: the v6 manual-node note is limited to node drags; v1.2 package notes add the keep-in-place sentence.
         expect(zhText).toContain("拖节点松手后你看到的是：被拖节点稳稳停在落点");
         expect(zhText).toContain("松手后其它包 / 类 / 接口保持原位不动（见 v0.7.0 说明）");
