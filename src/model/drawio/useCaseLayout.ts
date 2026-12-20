@@ -117,6 +117,15 @@ export interface UseCaseLiveOverride {
 export interface UseCaseLayoutOptions {
     /** Transient override used while dragging (world coordinates; never written to the model). */
     live?: UseCaseLiveOverride | null;
+    /**
+     * Additional transient overrides layered under `live` (v1.12 §21.3.4 / §21.3.5): while a
+     * boundary is dragged / resized, its manual member overrides move with the origin by the
+     * same delta. Never written to the model.
+     */
+    liveOverrides?: {
+        actors?: Record<string, { x: number; y: number }>;
+        useCases?: Record<string, { x: number; y: number }>;
+    } | null;
 }
 
 /** Pre-measured box sizes (text measurement happens once per layout / solver run). */
@@ -346,8 +355,8 @@ export function computeUseCaseLayout(useCase: UseCaseDiagram | null | undefined,
     const M = UC_GEOM;
     const u = useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] };
     const layout = u.layout;
-    const actorOv: Record<string, { x: number; y: number }> = { ...(layout?.actors ?? {}) };
-    const ucOv: Record<string, { x: number; y: number }> = { ...(layout?.useCases ?? {}) };
+    const actorOv: Record<string, { x: number; y: number }> = { ...(layout?.actors ?? {}), ...(options.liveOverrides?.actors ?? {}) };
+    const ucOv: Record<string, { x: number; y: number }> = { ...(layout?.useCases ?? {}), ...(options.liveOverrides?.useCases ?? {}) };
     const bndOv: Record<string, UseCaseBoundaryLayoutOverride> = { ...(layout?.boundaries ?? {}) };
     const live = options.live;
     if (live) {

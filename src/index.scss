@@ -2710,6 +2710,73 @@
     cursor: grabbing;
 }
 
+/* v1.12 §21.2 (0.8.0 A1/A2): use case ＋ handles hide by default (never intercept clicks); visibility is
+   driven by JS pointer geometry — hover intent 90ms shows only that element's handle (.lnk-visible),
+   leaving keeps it for 400ms, fade in / out 120ms; the drag source stays visible (.uc-lnk-source);
+   no-hover devices show it for the selected element only. */
+.uml-uc-diagram .uml-uc-lnk-dot {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s;
+}
+
+.uml-uc-diagram .uml-uc-lnk-dot .uml-uc-lnk-hit {
+    pointer-events: none;
+}
+
+.uml-uc-diagram .uml-uc-lnk-dot.lnk-visible,
+.uml-uc-diagram .uml-uc-lnk-dot.uc-lnk-source {
+    opacity: 1;
+}
+
+.uml-uc-diagram .uml-uc-lnk-dot.lnk-visible .uml-uc-lnk-hit.is-on {
+    pointer-events: all;
+    cursor: crosshair;
+}
+
+@media (hover: none) {
+    .uml-uc-diagram .uml-uc-lnk-dot.is-sel {
+        opacity: 1;
+    }
+
+    .uml-uc-diagram .uml-uc-lnk-dot.is-sel .uml-uc-lnk-hit {
+        pointer-events: all;
+        cursor: crosshair;
+    }
+}
+
+/* v1.12 §21.2.3 (A3): target highlights while dragging a link — legal lnk-ok (blue), illegal / duplicate / self lnk-bad (red). */
+.uml-uc-diagram .uml-uc-actor.lnk-ok,
+.uml-uc-diagram .uml-uc-usecase.lnk-ok {
+    filter: drop-shadow(0 0 4px rgba(37, 99, 235, 0.95));
+}
+
+.uml-uc-diagram .uml-uc-actor.lnk-bad,
+.uml-uc-diagram .uml-uc-usecase.lnk-bad {
+    filter: drop-shadow(0 0 4px rgba(220, 38, 38, 0.9));
+}
+
+/* v1.12 §21.3.2 (B2): target boundary highlight while dragging a use case over another boundary. */
+.uml-uc-diagram .uml-uc-boundary.drop-ok .uml-uc-bnd-box {
+    stroke: #2563eb;
+    stroke-width: 2.4;
+    stroke-dasharray: 6 4;
+    fill: rgba(37, 99, 235, 0.09);
+}
+
+.uml-uc-diagram .uml-uc-boundary.drop-ok .uml-uc-bnd-head {
+    filter: drop-shadow(0 0 2px rgba(37, 99, 235, 0.75));
+}
+
+/* v1.12 §21.3.5 (B4-A): selected boundary resize handles (dot fill / hover, same look as the package handles). */
+.uml-uc-diagram .uml-uc-bnd-handle-dot {
+    pointer-events: none;
+}
+
+.uml-uc-diagram .uml-uc-bnd-handle:hover .uml-uc-bnd-handle-dot {
+    fill: #dbeafe;
+}
+
 .uml-uc-rename-wrap.type-actor,
 .uml-uc-rename-wrap.type-usecase {
     background: #ffffff;

@@ -1,13 +1,16 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onMount, tick, untrack } from "svelte";
     import { isEnglish, t, tf } from "@/i18n";
     import {
         UC_COLORS,
         UC_GEOM,
         computeUseCaseLayout,
         fitUseCaseName,
+        ucBoundaryNaturalSize,
         type UseCaseEdgeGeometry,
-        type UseCaseLabelBox
+        type UseCaseLabelBox,
+        type UseCaseLayoutInfo,
+        type UseCaseLiveOverride
     } from "@/model/drawio/useCaseLayout";
     import {
         useCaseDisplayName,
@@ -16,13 +19,21 @@
         useCaseNodeKind,
         type UseCaseNodeKind
     } from "@/model/uml/useCase";
-    import type { ActorNode, SystemBoundary, UseCaseDiagram, UseCaseNode, UseCaseRelation } from "@/model/uml/types";
+    import type {
+        ActorNode,
+        SystemBoundary,
+        UseCaseBoundaryLayoutOverride,
+        UseCaseDiagram,
+        UseCaseNode,
+        UseCaseRelation
+    } from "@/model/uml/types";
     import { actorTreeName, boundaryTreeName, useCaseTreeName } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
     import { clientToViewPoint } from "@/ui/zoom";
 
     export type UcSelection = { type: "actor" | "usecase" | "boundary" | "relation"; id: string };
     export type UcRenameType = "actor" | "usecase" | "boundary";
+    export type UcBoundaryHandleDir = "e" | "s" | "se" | "w" | "n" | "sw" | "ne" | "nw";
 
     export interface UcMoveCommit {
         type: "actor" | "usecase";
@@ -40,6 +51,23 @@
         toId: string;
     }
 
+    /**
+     * Boundary drag / resize release (v1.12 §21.3.4 / §21.3.5; task #109 D2 emits, #110 D3 commits).
+     * `x` / `y` are the new world-coordinate override origin (rounded, clamped ±50000); `w` / `h`
+     * are the manual size on resize and the preserved existing size on move (undefined = none).
+     * `startLayout` is the drag-start layout snapshot (page boxes + shift) — the commit layer
+     * derives the pins of the other automatic shapes (and the manual member delta) from it.
+     */
+    export interface UcBoundaryCommit {
+        kind: "move" | "resize";
+        id: string;
+        x: number;
+        y: number;
+        w?: number;
+        h?: number;
+        startLayout: UseCaseLayoutInfo;
+    }
+
     let {
         useCase,
         selection,
@@ -52,7 +80,8 @@
         onOpenKindPicker,
         onToast,
         onRenameCommit,
-        onDraggingChange
+        onDraggingChange,
+        onBoundaryCommit
     }: {
         useCase: UseCaseDiagram;
         selection: UcSelection | null;
@@ -66,10 +95,16 @@
         onToast: (message: string, ms?: number) => void;
         onRenameCommit: (type: UcRenameType, id: string, name: string) => void;
         onDraggingChange?: (dragging: boolean) => void;
+        onBoundaryCommit?: (commit: UcBoundaryCommit) => void;
     } = $props();
 
     const english = isEnglish();
     const RENAME_MAX = 40;
+    /** v1.12 §21.2 (A1/A2): hover intent 90ms, hide grace 400ms, fade 120ms (CSS); visible r 8.5px / hit r 12px screen-constant. */
+    const LNK = { SHOW_MS: 90, HIDE_MS: 400, VIS_R: 8.5, HIT_R: 12 } as const;
+    /** Upper bound of a manual boundary size (v1.12 §21.3.5 / §21.4). */
+    const BOUNDARY_SIZE_MAX = 4000;
+    const COORD_LIMIT = 50000;
 
     type MoveChip = { label: string; cls: "same" | "in" | "out" };
 
@@ -85,6 +120,8 @@
         startBoundaryId: string | null;
         frozenBoundaryBoxes: Record<string, { x: number; y: number; w: number; h: number }>;
         dropTarget: string | null;
+        /** v1.12 §21.3.2 (B2): target boundary under the pointer when it differs from the start boundary. */
+        hlBoundary: string | null;
         chip: MoveChip | null;
     }
 
@@ -98,14 +135,60 @@
         cur: { x: number; y: number } | null;
         target: { kind: UseCaseNodeKind; id: string } | null;
         valid: boolean | null;
+        /** v1.12 §21.2.3 (A3): hovered target + legality → lnk-ok / lnk-bad highlight. */
+        hover: { kind: UseCaseNodeKind; id: string; ok: boolean } | null;
     }
 
-    type DragState = MoveDrag | LinkDrag;
+    interface BoundaryMoveDrag {
+        kind: "uc-bnd-move";
+        id: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        startRaw: { x: number; y: number };
+        startW: number;
+        startH: number;
+        startOv: UseCaseBoundaryLayoutOverride | null;
+        memberOv: Record<string, { x: number; y: number }>;
+        startLayout: UseCaseLayoutInfo;
+        pending: { x: number; y: number } | null;
+    }
+
+    interface BoundaryResizeDrag {
+        kind: "uc-bnd-resize";
+        id: string;
+        dir: UcBoundaryHandleDir;
+        x0: number;
+        y0: number;
+        active: boolean;
+        startRaw: { x: number; y: number };
+        startW: number;
+        startH: number;
+        /** Natural (auto-fit) size at drag start = resize lower bound (v1.12 §21.3.3 / §21.3.5). */
+        nat: { w: number; h: number };
+        startOv: UseCaseBoundaryLayoutOverride | null;
+        memberOv: Record<string, { x: number; y: number }>;
+        startLayout: UseCaseLayoutInfo;
+        pending: { x: number; y: number; w: number; h: number } | null;
+    }
+
+    type DragState = MoveDrag | LinkDrag | BoundaryMoveDrag | BoundaryResizeDrag;
 
     let svgEl = $state<SVGSVGElement | undefined>();
     let drag = $state<DragState | null>(null);
     /** Transient world-coordinate override shown while dragging (never written to the model here). */
-    let dragPos = $state<{ type: "actor" | "usecase"; id: string; x: number; y: number } | null>(null);
+    let dragPos = $state<UseCaseLiveOverride | null>(null);
+    /** Transient manual member overrides of a dragged / resized boundary (members move with the origin). */
+    let liveUcOv = $state<Record<string, { x: number; y: number }> | null>(null);
+
+    // v1.12 §21.2.1 (A1): ＋ handle hover-intent state machine (90ms show / 400ms hide grace / 120ms fade).
+    let lnkVisibleId = $state<string | null>(null);
+    let lnkPinnedId = $state<string | null>(null);
+    let lnkTargetId: string | null = null;
+    let lnkPendingShowId: string | null = null;
+    let lnkShowTimer: ReturnType<typeof setTimeout> | null = null;
+    let lnkHideTimer: ReturnType<typeof setTimeout> | null = null;
+    let lnkLastPt: { x: number; y: number } | null = null;
 
     interface RenameUi {
         type: UcRenameType;
@@ -121,12 +204,18 @@
     let lastUcDown = { t: 0, x: 0, y: 0, key: "" };
     let lastUcBlank = { t: 0, x: 0, y: 0, key: "" };
 
-    const layout = $derived(computeUseCaseLayout(useCase, { live: dragPos }));
+    const layout = $derived(
+        computeUseCaseLayout(useCase, { live: dragPos, liveOverrides: liveUcOv ? { useCases: liveUcOv } : null })
+    );
     const shift = $derived(layout.shift);
 
     function f1(value: number): number {
         const rounded = Math.round(value * 10) / 10;
         return Object.is(rounded, -0) ? 0 : rounded;
+    }
+
+    function zoomScale(): number {
+        return zoom > 0 ? zoom : 1;
     }
 
     function actorName(actor: ActorNode): string {
@@ -155,7 +244,7 @@
         return selection !== null && selection.type === type && selection.id === id;
     }
 
-    // ---- SVG geometry helpers (ported from Demo v14) ----
+    // ---- SVG geometry helpers (ported from Demo v14 / v21) ----
 
     function topRoundedPath(x: number, y: number, w: number, h: number, r: number): string {
         return `M ${f1(x)} ${f1(y + h)} L ${f1(x)} ${f1(y + r)} Q ${f1(x)} ${f1(y)} ${f1(x + r)} ${f1(y)} L ${f1(x + w - r)} ${f1(y)} Q ${f1(x + w)} ${f1(y)} ${f1(x + w)} ${f1(y + r)} L ${f1(x + w)} ${f1(y + h)} Z`;
@@ -265,6 +354,193 @@
         return null;
     }
 
+    // ---- v1.12 §21.2 (A1/A2): ＋ handle visibility by JS pointer geometry ----
+
+    function lnkClearShowTimer(): void {
+        if (lnkShowTimer !== null) {
+            clearTimeout(lnkShowTimer);
+            lnkShowTimer = null;
+        }
+        lnkPendingShowId = null;
+    }
+
+    function lnkClearHideTimer(): void {
+        if (lnkHideTimer !== null) {
+            clearTimeout(lnkHideTimer);
+            lnkHideTimer = null;
+        }
+    }
+
+    /**
+     * Judgment set of a ＋ handle (A1): element box ∪ ＋ hit circle (screen radius 12px).
+     * The nearest hit circle wins; inside boxes use cases win over actors (Demo order).
+     */
+    function lnkNodeAtClient(clientX: number, clientY: number): string | null {
+        if (!svgEl) {
+            return null;
+        }
+        const rect = svgRect();
+        if (!rect) {
+            return null;
+        }
+        const view = clientToView(clientX, clientY);
+        const hitR = (LNK.HIT_R + 0.5) / zoomScale();
+        let best: string | null = null;
+        let bestD = Infinity;
+        for (const actor of useCase.actors) {
+            const box = layout.actorBoxes[actor.id];
+            if (!box) {
+                continue;
+            }
+            const d = Math.hypot(view.x - (box.x + box.w), view.y - (box.y + 21));
+            if (d <= hitR && d < bestD) {
+                best = `actor:${actor.id}`;
+                bestD = d;
+            }
+        }
+        for (const node of useCase.useCases) {
+            const box = layout.ucBoxes[node.id];
+            if (!box) {
+                continue;
+            }
+            const d = Math.hypot(view.x - (box.x + box.w), view.y - (box.y + box.h / 2));
+            if (d <= hitR && d < bestD) {
+                best = `usecase:${node.id}`;
+                bestD = d;
+            }
+        }
+        if (best !== null) {
+            return best;
+        }
+        for (let i = useCase.useCases.length - 1; i >= 0; i -= 1) {
+            const node = useCase.useCases[i];
+            const box = layout.ucBoxes[node.id];
+            if (box && view.x >= box.x && view.x <= box.x + box.w && view.y >= box.y && view.y <= box.y + box.h) {
+                return `usecase:${node.id}`;
+            }
+        }
+        for (let i = useCase.actors.length - 1; i >= 0; i -= 1) {
+            const actor = useCase.actors[i];
+            const box = layout.actorBoxes[actor.id];
+            if (box && view.x >= box.x && view.x <= box.x + box.w && view.y >= box.y && view.y <= box.y + box.h) {
+                return `actor:${actor.id}`;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Hover-intent state machine (§21.2.1, same as ClassPreview §13): 90ms inside the judgment set
+     * shows only that element's handle; leaving keeps it for 400ms; a return within the grace
+     * cancels the hide without restarting the show timer; a fast pass (< 90ms) does not flash.
+     */
+    function lnkEvaluate(pt: { x: number; y: number } | null): void {
+        lnkLastPt = pt;
+        if (drag && drag.kind === "uc-link") {
+            return; // the drag source is pinned while linking
+        }
+        if (lnkPinnedId !== null) {
+            return;
+        }
+        const id = pt ? lnkNodeAtClient(pt.x, pt.y) : null;
+        if (id !== null) {
+            lnkTargetId = id;
+            lnkClearHideTimer();
+            if (lnkVisibleId === id) {
+                lnkClearShowTimer();
+                return;
+            }
+            if (lnkVisibleId !== null && lnkVisibleId !== id) {
+                lnkVisibleId = null; // A → B: A hides at once, B follows after the intent delay
+            }
+            if (lnkShowTimer !== null && lnkPendingShowId === id) {
+                return;
+            }
+            lnkClearShowTimer();
+            lnkPendingShowId = id;
+            lnkShowTimer = setTimeout(() => {
+                lnkShowTimer = null;
+                lnkPendingShowId = null;
+                if (lnkTargetId === id && lnkPinnedId === null && !(drag && drag.kind === "uc-link")) {
+                    lnkVisibleId = id;
+                }
+            }, LNK.SHOW_MS);
+            return;
+        }
+        lnkTargetId = null;
+        lnkClearShowTimer();
+        if (lnkVisibleId !== null && lnkHideTimer === null) {
+            lnkHideTimer = setTimeout(() => {
+                lnkHideTimer = null;
+                if (lnkTargetId === null && lnkPinnedId === null && !(drag && drag.kind === "uc-link")) {
+                    lnkVisibleId = null;
+                }
+            }, LNK.HIDE_MS);
+        }
+    }
+
+    /** Pins the source element's handle while a link drag is in flight (.lnk-visible + .uc-lnk-source). */
+    function lnkPin(key: string): void {
+        lnkClearShowTimer();
+        lnkClearHideTimer();
+        lnkPinnedId = key;
+        lnkTargetId = key;
+        lnkVisibleId = key;
+    }
+
+    /** Releases the drag pin and hides at once, then re-evaluates at the release point (Demo `ucSetLinkSource(null)`). */
+    function lnkRelease(pt: { x: number; y: number } | null): void {
+        lnkPinnedId = null;
+        lnkVisibleId = null;
+        lnkTargetId = null;
+        lnkClearShowTimer();
+        lnkClearHideTimer();
+        lnkEvaluate(pt);
+    }
+
+    function onLnkPointerMove(event: PointerEvent): void {
+        if (event.pointerType === "touch") {
+            return; // touch keeps the selected-element fallback (@media (hover: none))
+        }
+        lnkEvaluate({ x: event.clientX, y: event.clientY });
+    }
+
+    function onLnkLeave(): void {
+        lnkEvaluate(null);
+    }
+
+    function onCanvasScroll(): void {
+        if (lnkLastPt) {
+            lnkEvaluate(lnkLastPt);
+        }
+    }
+
+    function lnkKeyOf(srcKind: UseCaseNodeKind, sourceId: string): string {
+        return `${srcKind}:${sourceId}`;
+    }
+
+    function lnkVisibleFor(key: string): boolean {
+        return lnkVisibleId === key || lnkPinnedId === key;
+    }
+
+    /** A3 target highlight: the hovered actor / use case gets lnk-ok (legal) or lnk-bad (illegal / duplicate / self). */
+    function nodeLinkHighlight(kind: UseCaseNodeKind, id: string): "lnk-ok" | "lnk-bad" | null {
+        const d = drag;
+        if (!d || d.kind !== "uc-link" || !d.active || !d.hover) {
+            return null;
+        }
+        if (d.hover.kind !== kind || d.hover.id !== id) {
+            return null;
+        }
+        return d.hover.ok ? "lnk-ok" : "lnk-bad";
+    }
+
+    /** B2: dragging a use case over another boundary highlights that boundary frame (.drop-ok). */
+    function boundaryDropOk(id: string): boolean {
+        const d = drag;
+        return !!d && d.kind === "uc-move" && d.active && d.hlBoundary === id;
+    }
+
     // ---- Drag lifecycle ----
 
     function addDragListeners(): void {
@@ -283,15 +559,24 @@
         onDraggingChange?.(dragging);
     }
 
-    /** Esc / view switch / unmount: abandon the in-flight drag without writing anything. */
+    /** Esc / view switch / zoom change / unmount: abandon the in-flight drag without writing anything. */
     export function cancelDrag(): void {
         if (!drag) {
+            if (dragPos || liveUcOv) {
+                dragPos = null;
+                liveUcOv = null;
+            }
             return;
         }
+        const wasLink = drag.kind === "uc-link";
         removeDragListeners();
         drag = null;
         dragPos = null;
+        liveUcOv = null;
         setDragging(false);
+        if (wasLink) {
+            lnkRelease(lnkLastPt);
+        }
     }
 
     function startMoveDrag(event: PointerEvent, type: "actor" | "usecase", id: string): void {
@@ -312,6 +597,7 @@
             startBoundaryId: type === "usecase" && node ? node.boundaryId || null : null,
             frozenBoundaryBoxes: { ...layout.boundaryBoxes },
             dropTarget: null,
+            hlBoundary: null,
             chip: null
         };
         addDragListeners();
@@ -319,9 +605,157 @@
     }
 
     function startLinkDrag(event: PointerEvent, srcKind: UseCaseNodeKind, sourceId: string): void {
-        drag = { kind: "uc-link", srcKind, sourceId, x0: event.clientX, y0: event.clientY, active: false, cur: null, target: null, valid: null };
+        drag = { kind: "uc-link", srcKind, sourceId, x0: event.clientX, y0: event.clientY, active: false, cur: null, target: null, valid: null, hover: null };
         addDragListeners();
         event.preventDefault();
+    }
+
+    /** Manual member overrides (world coordinates) of a boundary at drag start. */
+    function boundaryMemberOverrides(boundaryId: string): Record<string, { x: number; y: number }> {
+        const out: Record<string, { x: number; y: number }> = {};
+        const ovs = useCase.layout?.useCases;
+        if (!ovs) {
+            return out;
+        }
+        for (const node of useCase.useCases) {
+            if (node.boundaryId !== boundaryId) {
+                continue;
+            }
+            const record = ovs[node.id];
+            if (record && typeof record.x === "number" && Number.isFinite(record.x) && typeof record.y === "number" && Number.isFinite(record.y)) {
+                out[node.id] = { x: record.x, y: record.y };
+            }
+        }
+        return out;
+    }
+
+    function translatedMembers(
+        memberOv: Record<string, { x: number; y: number }>,
+        dx: number,
+        dy: number
+    ): Record<string, { x: number; y: number }> | null {
+        const ids = Object.keys(memberOv);
+        if (ids.length === 0) {
+            return null;
+        }
+        const out: Record<string, { x: number; y: number }> = {};
+        for (const id of ids) {
+            out[id] = { x: memberOv[id].x + dx, y: memberOv[id].y + dy };
+        }
+        return out;
+    }
+
+    function boundaryOverrideOf(id: string): UseCaseBoundaryLayoutOverride | null {
+        const ov = useCase.layout?.boundaries?.[id];
+        if (!ov || typeof ov.x !== "number" || !Number.isFinite(ov.x) || typeof ov.y !== "number" || !Number.isFinite(ov.y)) {
+            return null;
+        }
+        const out: UseCaseBoundaryLayoutOverride = { x: ov.x, y: ov.y };
+        if (typeof ov.w === "number" && Number.isFinite(ov.w)) {
+            out.w = ov.w;
+        }
+        if (typeof ov.h === "number" && Number.isFinite(ov.h)) {
+            out.h = ov.h;
+        }
+        return out;
+    }
+
+    /** v1.12 §21.3.4 (B4-A): press the boundary title band or blank area and move ≥ 5px to drag it. */
+    function startBoundaryDrag(event: PointerEvent, id: string): void {
+        const box = layout.boundaryBoxes[id];
+        if (!box) {
+            return;
+        }
+        drag = {
+            kind: "uc-bnd-move",
+            id,
+            x0: event.clientX,
+            y0: event.clientY,
+            active: false,
+            startRaw: { x: Math.round(box.x - shift.x), y: Math.round(box.y - shift.y) },
+            startW: box.w,
+            startH: box.h,
+            startOv: boundaryOverrideOf(id),
+            memberOv: boundaryMemberOverrides(id),
+            startLayout: layout,
+            pending: null
+        };
+        addDragListeners();
+        event.preventDefault();
+    }
+
+    /** v1.12 §21.3.5 (B4-A): drag one of the 8 handles of the selected boundary (≥ 3px). */
+    function startBoundaryResize(event: PointerEvent, id: string, dir: UcBoundaryHandleDir): void {
+        const box = layout.boundaryBoxes[id];
+        if (!box) {
+            return;
+        }
+        drag = {
+            kind: "uc-bnd-resize",
+            id,
+            dir,
+            x0: event.clientX,
+            y0: event.clientY,
+            active: false,
+            startRaw: { x: Math.round(box.x - shift.x), y: Math.round(box.y - shift.y) },
+            startW: box.w,
+            startH: box.h,
+            nat: ucBoundaryNaturalSize(useCase, layout, id),
+            startOv: boundaryOverrideOf(id),
+            memberOv: boundaryMemberOverrides(id),
+            startLayout: layout,
+            pending: null
+        };
+        addDragListeners();
+        event.preventDefault();
+    }
+
+    /**
+     * Boundary resize candidate (v1.12 §21.3.5, Demo `ucBoundaryResizePending`): e / s only change the
+     * size (members stay); w / n and the corner handles move the origin and resize the opposite
+     * edge (members follow the origin by the same delta); shrinking stops at the natural size;
+     * upper bound 4000.
+     */
+    function boundaryResizePending(
+        d: BoundaryResizeDrag,
+        dx: number,
+        dy: number
+    ): { x: number; y: number; w: number; h: number } {
+        const minW = d.nat.w;
+        const minH = d.nat.h;
+        let x = d.startRaw.x;
+        let y = d.startRaw.y;
+        let w = d.startW;
+        let h = d.startH;
+        if (d.dir.includes("e")) {
+            w = Math.max(minW, Math.min(BOUNDARY_SIZE_MAX, Math.round(d.startW + dx)));
+        }
+        if (d.dir.includes("s")) {
+            h = Math.max(minH, Math.min(BOUNDARY_SIZE_MAX, Math.round(d.startH + dy)));
+        }
+        if (d.dir.includes("w")) {
+            const right = d.startRaw.x + d.startW;
+            let nx = Math.max(-COORD_LIMIT, Math.round(d.startRaw.x + dx));
+            let nw = right - nx;
+            if (nw < minW) {
+                nw = minW;
+                nx = right - minW;
+            }
+            x = nx;
+            w = Math.min(BOUNDARY_SIZE_MAX, nw);
+        }
+        if (d.dir.includes("n")) {
+            const bottom = d.startRaw.y + d.startH;
+            let ny = Math.max(-COORD_LIMIT, Math.round(d.startRaw.y + dy));
+            let nh = bottom - ny;
+            if (nh < minH) {
+                nh = minH;
+                ny = bottom - minH;
+            }
+            y = ny;
+            h = Math.min(BOUNDARY_SIZE_MAX, nh);
+        }
+        return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
     }
 
     function onWindowPointerMove(event: PointerEvent): void {
@@ -336,17 +770,57 @@
                 }
                 d.active = true;
                 setDragging(true);
+                lnkPin(lnkKeyOf(d.srcKind, d.sourceId));
             }
             d.cur = clientToView(event.clientX, event.clientY);
             const target = nodeTargetAtClient(event.clientX, event.clientY);
             if (!target) {
                 d.target = null;
                 d.valid = null;
+                d.hover = null;
                 return;
             }
             const candidate = useCaseLinkCandidate(useCase, d.srcKind, d.sourceId, target.kind, target.id);
             d.target = candidate.ok ? target : null;
             d.valid = candidate.ok;
+            d.hover = { kind: target.kind, id: target.id, ok: candidate.ok };
+            return;
+        }
+        if (d.kind === "uc-bnd-move") {
+            if (!d.active) {
+                if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 5) {
+                    return;
+                }
+                d.active = true;
+                setDragging(true);
+            }
+            const z = zoomScale();
+            const raw = {
+                x: Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, Math.round(d.startRaw.x + (event.clientX - d.x0) / z))),
+                y: Math.max(-COORD_LIMIT, Math.min(COORD_LIMIT, Math.round(d.startRaw.y + (event.clientY - d.y0) / z)))
+            };
+            d.pending = raw;
+            dragPos = { type: "boundary", id: d.id, x: raw.x, y: raw.y, ...(d.startOv?.w !== undefined ? { w: d.startOv.w } : {}), ...(d.startOv?.h !== undefined ? { h: d.startOv.h } : {}) };
+            const ddx = raw.x - d.startRaw.x;
+            const ddy = raw.y - d.startRaw.y;
+            liveUcOv = translatedMembers(d.memberOv, ddx, ddy);
+            return;
+        }
+        if (d.kind === "uc-bnd-resize") {
+            if (!d.active) {
+                if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 3) {
+                    return;
+                }
+                d.active = true;
+                setDragging(true);
+            }
+            const z = zoomScale();
+            const p = boundaryResizePending(d, (event.clientX - d.x0) / z, (event.clientY - d.y0) / z);
+            d.pending = p;
+            dragPos = { type: "boundary", id: d.id, x: p.x, y: p.y, w: p.w, h: p.h };
+            const odx = p.x - d.startRaw.x;
+            const ody = p.y - d.startRaw.y;
+            liveUcOv = translatedMembers(d.memberOv, odx, ody);
             return;
         }
         if (!d.active) {
@@ -359,8 +833,8 @@
         const dx = (event.clientX - d.x0) / (zoom > 0 ? zoom : 1);
         const dy = (event.clientY - d.y0) / (zoom > 0 ? zoom : 1);
         const raw = {
-            x: Math.max(0, Math.min(50000, Math.round(d.startRaw.x + dx))),
-            y: Math.max(0, Math.min(50000, Math.round(d.startRaw.y + dy)))
+            x: Math.max(0, Math.min(COORD_LIMIT, Math.round(d.startRaw.x + dx))),
+            y: Math.max(0, Math.min(COORD_LIMIT, Math.round(d.startRaw.y + dy)))
         };
         d.pending = raw;
         dragPos = { type: d.type, id: d.id, x: raw.x, y: raw.y };
@@ -369,6 +843,7 @@
             const hit = boundaryAtPointInBoxes(d.frozenBoundaryBoxes, v);
             const cur = d.startBoundaryId || null;
             d.dropTarget = hit;
+            d.hlBoundary = hit && hit !== cur ? hit : null;
             if (hit === cur) {
                 d.chip = hit
                     ? { label: tf("ucChipStayIn", { boundary: boundaryDisplay(hit) }), cls: "same" }
@@ -390,6 +865,7 @@
             removeDragListeners();
             drag = null;
             setDragging(false);
+            lnkRelease({ x: event.clientX, y: event.clientY });
             if (!d.active) {
                 return;
             }
@@ -410,6 +886,54 @@
                 kind: candidate.kind as UcLinkCreated["kind"],
                 fromId: candidate.fromId,
                 toId: candidate.toId
+            });
+            return;
+        }
+        if (d.kind === "uc-bnd-move") {
+            const pending = d.pending;
+            const wasActive = d.active;
+            const id = d.id;
+            const startOv = d.startOv;
+            const startLayout = d.startLayout;
+            removeDragListeners();
+            drag = null;
+            dragPos = null;
+            liveUcOv = null;
+            setDragging(false);
+            if (!wasActive || !pending) {
+                return;
+            }
+            const commit: UcBoundaryCommit = { kind: "move", id, x: pending.x, y: pending.y, startLayout };
+            if (startOv?.w !== undefined) {
+                commit.w = startOv.w;
+            }
+            if (startOv?.h !== undefined) {
+                commit.h = startOv.h;
+            }
+            onBoundaryCommit?.(commit);
+            return;
+        }
+        if (d.kind === "uc-bnd-resize") {
+            const pending = d.pending;
+            const wasActive = d.active;
+            const id = d.id;
+            const startLayout = d.startLayout;
+            removeDragListeners();
+            drag = null;
+            dragPos = null;
+            liveUcOv = null;
+            setDragging(false);
+            if (!wasActive || !pending) {
+                return;
+            }
+            onBoundaryCommit?.({
+                kind: "resize",
+                id,
+                x: pending.x,
+                y: pending.y,
+                w: pending.w,
+                h: pending.h,
+                startLayout
             });
             return;
         }
@@ -480,11 +1004,24 @@
             }
             return;
         }
+        const handleEl = target.closest("[data-uc-bnd-handle]");
+        if (handleEl) {
+            const raw = handleEl.getAttribute("data-uc-bnd-handle") ?? "";
+            const sep = raw.indexOf("|");
+            const bid = raw.slice(0, sep);
+            const dir = raw.slice(sep + 1) as UcBoundaryHandleDir;
+            if (useCase.boundaries.some((item) => item.id === bid)) {
+                onSelect({ type: "boundary", id: bid });
+                startBoundaryResize(event, bid, dir);
+            }
+            return;
+        }
         const boundaryEl = target.closest("[data-uc-boundary]");
         if (boundaryEl) {
             const id = boundaryEl.getAttribute("data-uc-boundary") ?? "";
             if (useCase.boundaries.some((item) => item.id === id)) {
                 onSelect({ type: "boundary", id });
+                startBoundaryDrag(event, id);
             }
             return;
         }
@@ -548,7 +1085,7 @@
             return;
         }
         lastUcBlank.key = "";
-        if (target.closest("[data-uc-actor]") || target.closest("[data-uc-usecase]") || target.closest("[data-uc-lnk-hit]")) {
+        if (target.closest("[data-uc-actor]") || target.closest("[data-uc-usecase]") || target.closest("[data-uc-lnk-hit]") || target.closest("[data-uc-bnd-handle]")) {
             resetPointerTimers();
             return;
         }
@@ -777,6 +1314,7 @@
         return width;
     }
 
+    /** A3 ghost line: from the source element's centre to the pointer (main colour / red). */
     function ghostGeometry(): { x1: number; y1: number; x2: number; y2: number; stroke: string } | null {
         const d = drag;
         if (!d || d.kind !== "uc-link" || !d.active || !d.cur) {
@@ -787,20 +1325,61 @@
             return null;
         }
         return {
-            x1: box.x + box.w,
-            y1: d.srcKind === "actor" ? box.y + 21 : box.y + box.h / 2,
+            x1: box.x + box.w / 2,
+            y1: box.y + box.h / 2,
             x2: d.cur.x,
             y2: d.cur.y,
             stroke: d.valid === false ? UC_COLORS.bad : UC_COLORS.accent
         };
     }
 
+    type BoundaryHandleTuple = [UcBoundaryHandleDir, number, number, string];
+
+    /** The 8 resize handles of a selected boundary: [dir, x, y, cursor] (Demo order). */
+    function boundaryHandlePoints(box: { x: number; y: number; w: number; h: number }): BoundaryHandleTuple[] {
+        return [
+            ["nw", box.x, box.y, "nwse-resize"],
+            ["n", box.x + box.w / 2, box.y, "ns-resize"],
+            ["ne", box.x + box.w, box.y, "nesw-resize"],
+            ["e", box.x + box.w, box.y + box.h / 2, "ew-resize"],
+            ["se", box.x + box.w, box.y + box.h, "nwse-resize"],
+            ["s", box.x + box.w / 2, box.y + box.h, "ns-resize"],
+            ["sw", box.x, box.y + box.h, "nesw-resize"],
+            ["w", box.x, box.y + box.h / 2, "ew-resize"]
+        ];
+    }
+
     const edgeGeoOf = (relationId: string): UseCaseEdgeGeometry | undefined => layout.edgeGeo[relationId];
     const labelOf = (relationId: string): UseCaseLabelBox | null => layout.edgeGeo[relationId]?.label ?? null;
 
-    // Remove any listeners if the component is torn down mid-drag (view switch / project switch).
+    // A zoom change interrupts an in-flight drag (v1.12 §21.2.3 / §21.3.4: 缩放 → 取消并清除).
+    let zoomEffectReady = false;
+    $effect(() => {
+        const z = zoom;
+        if (!zoomEffectReady) {
+            zoomEffectReady = true;
+            return;
+        }
+        void z;
+        if (untrack(() => drag)) {
+            cancelDrag();
+        }
+    });
+
+    // Remove any listeners / hover timers if the component is torn down mid-drag (view switch / project switch).
     onMount(() => {
+        document.addEventListener("pointermove", onLnkPointerMove, { passive: true });
+        document.documentElement.addEventListener("pointerleave", onLnkLeave);
+        window.addEventListener("blur", onLnkLeave);
+        const scroller = svgEl?.closest(".uml-canvas-scroll");
+        scroller?.addEventListener("scroll", onCanvasScroll, { passive: true });
         return () => {
+            document.removeEventListener("pointermove", onLnkPointerMove);
+            document.documentElement.removeEventListener("pointerleave", onLnkLeave);
+            window.removeEventListener("blur", onLnkLeave);
+            scroller?.removeEventListener("scroll", onCanvasScroll);
+            lnkClearShowTimer();
+            lnkClearHideTimer();
             removeDragListeners();
             setDragging(false);
         };
@@ -827,7 +1406,7 @@
         {@const box = layout.boundaryBoxes[boundary.id]}
         {#if box}
             {@const on = isSelected("boundary", boundary.id)}
-            <g class="uml-uc-boundary" class:is-selected={on} data-uc-boundary={boundary.id}>
+            <g class="uml-uc-boundary" class:is-selected={on} class:drop-ok={boundaryDropOk(boundary.id)} data-uc-boundary={boundary.id}>
                 <rect
                     class="uml-uc-bnd-box"
                     x={f1(box.x)}
@@ -922,7 +1501,13 @@
             {@const hip = top + 27}
             {@const armY = top + 17}
             {@const legsEnd = top + 41}
-            <g class="uml-uc-actor" class:is-selected={on} data-uc-actor={actor.id}>
+            <g
+                class="uml-uc-actor"
+                class:is-selected={on}
+                class:lnk-ok={nodeLinkHighlight("actor", actor.id) === "lnk-ok"}
+                class:lnk-bad={nodeLinkHighlight("actor", actor.id) === "lnk-bad"}
+                data-uc-actor={actor.id}
+            >
                 <rect class="uml-uc-actor-bg" x={f1(box.x)} y={f1(box.y)} width={f1(box.w)} height={f1(box.h)} rx="6" fill="transparent" />
                 <ellipse class="uml-uc-actor-halo" cx={f1(cx)} cy={f1(top + 21)} rx="16" ry="23" fill="none" stroke={color} stroke-width={on ? 2 : 0} />
                 <circle cx={f1(cx)} cy={f1(headCy)} r="6.5" fill="none" stroke={color} stroke-width="1.7" />
@@ -961,7 +1546,13 @@
             {@const on = isSelected("usecase", node.id)}
             {@const cx = box.x + box.w / 2}
             {@const cy = box.y + box.h / 2}
-            <g class="uml-uc-usecase" class:is-selected={on} data-uc-usecase={node.id}>
+            <g
+                class="uml-uc-usecase"
+                class:is-selected={on}
+                class:lnk-ok={nodeLinkHighlight("usecase", node.id) === "lnk-ok"}
+                class:lnk-bad={nodeLinkHighlight("usecase", node.id) === "lnk-bad"}
+                data-uc-usecase={node.id}
+            >
                 <ellipse
                     class="uml-uc-usecase-shape"
                     cx={f1(cx)}
@@ -1034,20 +1625,49 @@
         {/if}
     {/each}
 
-    <!-- 5) ＋ link handles (constant on-screen size ÷ zoom) -->
+    <!-- 4c) v1.12 §21.3.5 (B4-A): 8 resize handles of the selected boundary (under the ＋ layer, so the ＋ wins) -->
+    {#if selection && selection.type === "boundary" && layout.boundaryBoxes[selection.id]}
+        {@const bb = layout.boundaryBoxes[selection.id]}
+        {@const zb = zoom > 0 ? zoom : 1}
+        {@const hs = Math.max(4, Math.min(18, 8 / zb))}
+        {@const hh = Math.max(8, Math.min(30, 20 / zb))}
+        <g class="uml-uc-bnd-handles" data-uc-bnd-handles={selection.id}>
+            {#each boundaryHandlePoints(bb) as [dir, hx, hy, cursor] (dir)}
+                <g class="uml-uc-bnd-handle" data-uc-bnd-handle={`${selection.id}|${dir}`} style={`cursor:${cursor}`}>
+                    <rect x={f1(hx - hh / 2)} y={f1(hy - hh / 2)} width={f1(hh)} height={f1(hh)} fill="transparent" />
+                    <rect
+                        class="uml-uc-bnd-handle-dot"
+                        x={f1(hx - hs / 2)}
+                        y={f1(hy - hs / 2)}
+                        width={f1(hs)}
+                        height={f1(hs)}
+                        rx="1.5"
+                        fill="#ffffff"
+                        stroke={UC_COLORS.accent}
+                        stroke-width={f1(1.4 / zb + 0.6)}
+                    />
+                </g>
+            {/each}
+        </g>
+    {/if}
+
+    <!-- 5) ＋ link handles (v1.12 A1/A2: hidden by default; hover intent 90ms / 400ms grace / 120ms fade; visible 8.5px / hit 12px ÷ zoom) -->
     <g class="uml-uc-lnk-layer">
         {#each useCase.actors as actor (actor.id)}
             {@const box = layout.actorBoxes[actor.id]}
             {#if box}
                 {@const hx = box.x + box.w}
                 {@const hy = box.y + 21}
-                {@const r = 8 / (zoom > 0 ? zoom : 1)}
-                {@const hr = 12 / (zoom > 0 ? zoom : 1)}
-                <g class="uml-uc-lnk-dot" data-uc-lnk-hit={`actor:${actor.id}`}>
-                    <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <circle class="uml-uc-lnk-hit" cx={f1(hx)} cy={f1(hy)} r={f1(hr)} fill="transparent" pointer-events="all" style="cursor:crosshair" />
+                {@const zz = zoom > 0 ? zoom : 1}
+                {@const r = LNK.VIS_R / zz}
+                {@const hr = LNK.HIT_R / zz}
+                {@const key = `actor:${actor.id}`}
+                {@const on = lnkVisibleFor(key)}
+                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={isSelected("actor", actor.id)} data-uc-lnk-hit={key}>
+                    <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / zz)} pointer-events="none" />
+                    <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
+                    <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
+                    <circle class="uml-uc-lnk-hit" class:is-on={on} cx={f1(hx)} cy={f1(hy)} r={f1(hr)} fill="transparent" pointer-events="all" style="cursor:crosshair" />
                 </g>
             {/if}
         {/each}
@@ -1056,13 +1676,16 @@
             {#if box}
                 {@const hx = box.x + box.w}
                 {@const hy = box.y + box.h / 2}
-                {@const r = 8 / (zoom > 0 ? zoom : 1)}
-                {@const hr = 12 / (zoom > 0 ? zoom : 1)}
-                <g class="uml-uc-lnk-dot" data-uc-lnk-hit={`usecase:${node.id}`}>
-                    <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / (zoom > 0 ? zoom : 1))} pointer-events="none" />
-                    <circle class="uml-uc-lnk-hit" cx={f1(hx)} cy={f1(hy)} r={f1(hr)} fill="transparent" pointer-events="all" style="cursor:crosshair" />
+                {@const zz = zoom > 0 ? zoom : 1}
+                {@const r = LNK.VIS_R / zz}
+                {@const hr = LNK.HIT_R / zz}
+                {@const key = `usecase:${node.id}`}
+                {@const on = lnkVisibleFor(key)}
+                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={isSelected("usecase", node.id)} data-uc-lnk-hit={key}>
+                    <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / zz)} pointer-events="none" />
+                    <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
+                    <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
+                    <circle class="uml-uc-lnk-hit" class:is-on={on} cx={f1(hx)} cy={f1(hy)} r={f1(hr)} fill="transparent" pointer-events="all" style="cursor:crosshair" />
                 </g>
             {/if}
         {/each}
@@ -1077,21 +1700,22 @@
         </g>
     {/if}
 
-    <!-- 7) Link-drag ghost line -->
+    <!-- 7) Link-drag ghost line (v1.12 §21.2.3 A3: source element centre → pointer + end dot r=4) -->
     {#if ghostGeometry()}
         {@const ghost = ghostGeometry()!}
-        <line
-            class="uml-uc-ghost-line"
-            data-testid="uc-link-ghost"
-            x1={f1(ghost.x1)}
-            y1={f1(ghost.y1)}
-            x2={f1(ghost.x2)}
-            y2={f1(ghost.y2)}
-            stroke={ghost.stroke}
-            stroke-width="2"
-            stroke-dasharray="5 4"
-            pointer-events="none"
-        />
+        <g id="uc-ghost-line" class="uml-uc-ghost" data-testid="uc-link-ghost" pointer-events="none">
+            <line
+                x1={f1(ghost.x1)}
+                y1={f1(ghost.y1)}
+                x2={f1(ghost.x2)}
+                y2={f1(ghost.y2)}
+                stroke={ghost.stroke}
+                stroke-width="2"
+                stroke-dasharray="5 4"
+                stroke-linecap="round"
+            />
+            <circle class="uml-uc-ghost-dot" cx={f1(ghost.x2)} cy={f1(ghost.y2)} r="4" fill={ghost.stroke} />
+        </g>
     {/if}
 </svg>
 

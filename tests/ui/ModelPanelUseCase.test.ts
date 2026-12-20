@@ -736,14 +736,36 @@ describe("use case canvas — create, rename, link (AC-261–263)", () => {
         await fireEvent.pointerDown(lnk, { button: 0, clientX: 74, clientY: 343 });
         await fireEvent.pointerMove(window, { clientX: 200, clientY: 250 });
         await waitFor(() => expect(container.querySelector('[data-testid="uc-link-ghost"]')).not.toBeNull());
-        expect(container.querySelector('[data-testid="uc-link-ghost"]')?.getAttribute("stroke")).toBe("#2563eb");
+        // v1.12 §21.2.3 (A3): ghost = group #uc-ghost-line, from the source element's centre (ac-admin box 28,322,46×64 → 51,354) to the pointer + end dot r=4
+        const ghost = container.querySelector('[data-testid="uc-link-ghost"]')!;
+        expect(ghost.getAttribute("id")).toBe("uc-ghost-line");
+        const ghostLine = ghost.querySelector("line")!;
+        expect(ghostLine.getAttribute("x1")).toBe("51");
+        expect(ghostLine.getAttribute("y1")).toBe("354");
+        expect(ghostLine.getAttribute("x2")).toBe("200");
+        expect(ghostLine.getAttribute("y2")).toBe("250");
+        expect(ghostLine.getAttribute("stroke")).toBe("#2563eb");
+        expect(ghostLine.getAttribute("stroke-width")).toBe("2");
+        expect(ghostLine.getAttribute("stroke-dasharray")).toBe("5 4");
+        const ghostDot = ghost.querySelector("circle")!;
+        expect([ghostDot.getAttribute("cx"), ghostDot.getAttribute("cy"), ghostDot.getAttribute("r"), ghostDot.getAttribute("fill")]).toEqual(["200", "250", "4", "#2563eb"]);
+        // the drag source stays visible while the link is in flight (.lnk-visible + .uc-lnk-source)
+        const sourceDot = container.querySelector('[data-uc-lnk-hit="actor:ac-admin"]') as Element;
+        expect(sourceDot.classList.contains("lnk-visible")).toBe(true);
+        expect(sourceDot.classList.contains("uc-lnk-source")).toBe(true);
         await fireEvent.pointerMove(window, { clientX: 273, clientY: 105 });
+        // the hovered legal target gets the blue lnk-ok highlight
+        await waitFor(() => expect(ucOf(container, '[data-uc-usecase="uc-browse"]').classList.contains("lnk-ok")).toBe(true));
         await fireEvent.pointerUp(window, { clientX: 273, clientY: 105 });
         await waitFor(() => expect(store.getState().file.model.useCase!.relations).toHaveLength(11));
         const created = store.getState().file.model.useCase!.relations[10];
         expect(created).toMatchObject({ kind: "ASSOCIATION", fromId: "ac-admin", toId: "uc-browse" });
         expect(toastOf(container)).toBe("已建立关联：管理员 — 浏览商品（可在右栏改标签）");
         expect(formTitle(container)).toBe("管理员 ── 浏览商品");
+        // ghost, target highlight and the drag-source pin are cleared on release
+        await waitFor(() => expect(container.querySelector('[data-testid="uc-link-ghost"]')).toBeNull());
+        expect(container.querySelector(".lnk-ok, .lnk-bad")).toBeNull();
+        expect(container.querySelector(".uc-lnk-source")).toBeNull();
     });
 
     it("＋ handle link: usecase → usecase creates INCLUDE; duplicate → toast 无法建立关系; blank drop → hint; self → silent", async () => {
