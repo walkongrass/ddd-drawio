@@ -14,18 +14,22 @@ import {
     LIMITS,
     MAX_NOTES,
     MAX_ROUTE_POINTS,
+    isRelationLineStyle,
     type Classifier,
     type ClassifierKind,
     type ClassifierLayoutOverride,
     type ClassRelation,
+    type LineStyle,
     type MemberLine,
     type Model,
+    type ModelLayout,
     type Note,
     type NoteLayoutOverride,
     type NoteTargetKind,
     type PackageLayoutOverride,
     type PackageNode,
     type RelationKind,
+    type RelationLineStyle,
     type RoutePoint
 } from "./types";
 import {
@@ -349,13 +353,24 @@ export function clearClassifierOverride(model: Model, id: string): boolean {
     return true;
 }
 
-/** 「重置布局」: clears every manual package position / size, class / interface position, note position and relation route override and returns to pure auto layout. */
+/**
+ * 「重置布局」: clears every manual package position / size, class / interface position, note
+ * position and relation route override, plus every relation's `lineStyle` (0.9.0 §22.2.4: all
+ * relations back to "auto"), and returns to pure auto layout. Returns true when anything was cleared.
+ */
 export function clearLayoutOverrides(model: Model): boolean {
-    if (!model.layout) {
-        return false;
+    let cleared = false;
+    if (model.layout) {
+        delete model.layout;
+        cleared = true;
     }
-    delete model.layout;
-    return true;
+    for (const relation of model.relations) {
+        if ("lineStyle" in relation) {
+            delete relation.lineStyle;
+            cleared = true;
+        }
+    }
+    return cleared;
 }
 
 // ---- Manual relation routes (spec v1.7 §14.4, v0.4.0) ----
@@ -406,6 +421,108 @@ export function clearRelationRouteOverride(model: Model, id: string): boolean {
 /** Whether `id` currently has a non-empty manual route override. */
 export function hasRelationRoute(model: Model, id: string): boolean {
     return (model.layout?.relations?.[id]?.length ?? 0) > 0;
+}
+
+// ---- Relation line styles (0.9.0 §22.2, spec v1.13) ----
+
+/**
+ * 0.9.0 §22.2.5: effective line style of a relation —
+ * `relation.lineStyle ?? (layout?.relations?.[relation.id]?.length ? "bend" : "auto")`.
+ * Older projects (0.8.1 and earlier) with bend points but no `lineStyle` count as "bend";
+ * an explicit "straight" always wins over leftover bend points.
+ */
+export function effectiveLineStyle(relation: ClassRelation, layout: ModelLayout | undefined): LineStyle {
+    if (isRelationLineStyle(relation.lineStyle)) {
+        return relation.lineStyle;
+    }
+    return (layout?.relations?.[relation.id]?.length ?? 0) > 0 ? "bend" : "auto";
+}
+
+export interface SetRelationLineStyleResult {
+    /** False when the relation does not exist (or `style` is not a known style); the model is untouched. */
+    ok: boolean;
+    /** Bend points removed from this relation's manual route (0 when none were stored, or when switching to "bend"). */
+    clearedPoints: number;
+    /** True when the line style or the bend points changed; false for a no-op. */
+    changed: boolean;
+}
+
+/**
+ * 0.9.0 §22.2.4: switches one relation's line style for the store commit.
+ * - "bend": writes `lineStyle: "bend"`; existing bend points are kept and no points are created;
+ * - "straight": writes `lineStyle: "straight"` and clears the relation's bend points;
+ * - "auto": deletes `lineStyle` and clears the relation's bend points.
+ * Selecting the style already in effect (`effectiveLineStyle`) is a no-op (`changed: false`) so an
+ * old project with bend points but no `lineStyle` stays byte-identical when "折线" is re-selected.
+ * `clearedPoints` is the number of bend points removed (drives the `toastLineStyleRouteCleared` toast).
+ */
+export function setRelationLineStyle(model: Model, id: string, style: LineStyle): SetRelationLineStyleResult {
+    const relation = findRelation(model, id);
+    if (!relation || (style !== "auto" && !isRelationLineStyle(style))) {
+        return { ok: false, clearedPoints: 0, changed: false };
+    }
+    if (effectiveLineStyle(relation, model.layout) === style) {
+        return { ok: true, clearedPoints: 0, changed: false };
+    }
+    if (style === "bend") {
+        relation.lineStyle = "bend";
+        return { ok: true, clearedPoints: 0, changed: true };
+    }
+    if (style === "straight") {
+        relation.lineStyle = "straight";
+    } else {
+        delete relation.lineStyle;
+    }
+    const clearedPoints = model.layout?.relations?.[id]?.length ?? 0;
+    if (clearedPoints > 0) {
+        clearRelationRouteOverride(model, id);
+    }
+    return { ok: true, clearedPoints, changed: true };
+}
+
+/**
+ * 0.9.0 §22.2.4: commits a manual route drag (route-move / waypoint drag) in one step — stores the
+ * bend points (same rounding / clamping / 32-point cap as `setRelationRouteOverride`) and marks the
+ * relation as `lineStyle: "bend"` (already "bend" → unchanged). Returns false without touching the
+ * model when the relation is missing or no valid point remains (same contract as
+ * `setRelationRouteOverride`: an existing route and lineStyle are left untouched).
+ */
+export function commitRelationManualRoute(model: Model, id: string, points: RoutePoint[]): boolean {
+    const relation = findRelation(model, id);
+    if (!relation || !setRelationRouteOverride(model, id, points)) {
+        return false;
+    }
+    if (relation.lineStyle !== "bend") {
+        relation.lineStyle = "bend";
+    }
+    return true;
+}
+
+/**
+ * 0.9.0 §22.2.4: commits the result of deleting one bend point (double-click on a handle).
+ * - remaining points → stored as the manual route (rounded / clamped / capped) and the relation is
+ *   marked `lineStyle: "bend"`;
+ * - no remaining points → the route is cleared and `lineStyle` is deleted (back to "auto").
+ * Returns false without touching the model when the relation is missing (or when non-empty
+ * `remaining` holds no valid point).
+ */
+export function commitRelationRoutePointDeletion(model: Model, id: string, remaining: RoutePoint[]): boolean {
+    const relation = findRelation(model, id);
+    if (!relation || !Array.isArray(remaining)) {
+        return false;
+    }
+    if (remaining.length === 0) {
+        clearRelationRouteOverride(model, id);
+        delete relation.lineStyle;
+        return true;
+    }
+    if (!setRelationRouteOverride(model, id, remaining)) {
+        return false;
+    }
+    if (relation.lineStyle !== "bend") {
+        relation.lineStyle = "bend";
+    }
+    return true;
 }
 
 // ---- Notes (spec v1.5 §11.1 / §11.4) ----
@@ -866,7 +983,15 @@ export function addRelation(model: Model, input: NewRelationInput, id?: string):
     return { ok: true, relation };
 }
 
-export type RelationUpdatePatch = Partial<Pick<ClassRelation, "kind" | "fromId" | "toId" | "label" | "fromMultiplicity" | "toMultiplicity">>;
+export type RelationUpdatePatch = Partial<
+    Pick<ClassRelation, "kind" | "fromId" | "toId" | "label" | "fromMultiplicity" | "toMultiplicity">
+> & {
+    /**
+     * 0.9.0 §22.2.4: line style patch — "straight" / "bend" writes the field, null deletes it
+     * (back to "auto"), undefined leaves it unchanged (never writes an `undefined` key).
+     */
+    lineStyle?: RelationLineStyle | null;
+};
 
 export interface RelationUpdateAutoSwitch {
     from: RelationKind;
@@ -893,7 +1018,9 @@ export function updateRelation(model: Model, id: string, patch: RelationUpdatePa
     if (!relation) {
         return { ok: false, reason: "关系不存在" };
     }
-    const next: ClassRelation = { ...relation, ...patch };
+    // `lineStyle: null` is a patch command (delete the field), never a value stored on the relation.
+    const { lineStyle: lineStylePatch, ...fieldPatch } = patch;
+    const next: ClassRelation = { ...relation, ...fieldPatch };
     const from = findClassifier(model, next.fromId);
     const to = findClassifier(model, next.toId);
     if (!from || !to) {
@@ -933,6 +1060,12 @@ export function updateRelation(model: Model, id: string, patch: RelationUpdatePa
     relation.label = next.label;
     relation.fromMultiplicity = next.fromMultiplicity;
     relation.toMultiplicity = next.toMultiplicity;
+    // 0.9.0 §22.2.4: line style patch — null deletes the field (auto); undefined leaves it unchanged.
+    if (lineStylePatch === null) {
+        delete relation.lineStyle;
+    } else if (isRelationLineStyle(lineStylePatch)) {
+        relation.lineStyle = lineStylePatch;
+    }
     // v0.2.0 §10.8: an association class cannot be an endpoint — changing endpoints clears it.
     if (relation.associationClassId !== undefined && relation.associationClassId !== null) {
         if (relation.associationClassId === relation.fromId || relation.associationClassId === relation.toId) {
@@ -978,6 +1111,13 @@ export function setRelationAssociationClass(
         }
     }
     relation.associationClassId = classifierId;
+    // 0.9.0 §22.2.5: keep the canonical key order … associationClassId?, lineStyle? when lineStyle
+    // was set before the association class (delete + re-add moves it back to the end).
+    if (relation.lineStyle !== undefined) {
+        const lineStyle = relation.lineStyle;
+        delete relation.lineStyle;
+        relation.lineStyle = lineStyle;
+    }
     return { ok: true, relation };
 }
 

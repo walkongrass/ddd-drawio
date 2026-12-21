@@ -232,6 +232,24 @@ export function isRelationKind(value: unknown): value is RelationKind {
     return typeof value === "string" && (RELATION_KINDS as readonly string[]).includes(value);
 }
 
+/**
+ * 0.9.0 §22.2.5 (spec v1.13): three line-style modes for a class-diagram relation —
+ * "auto" = automatic routing (default, never serialized), "straight" = forced straight line,
+ * "bend" = manual polyline (free bends; without bend points it draws like "auto").
+ */
+export const LINE_STYLES = ["auto", "straight", "bend"] as const;
+
+export type LineStyle = (typeof LINE_STYLES)[number];
+
+/** Persisted line styles: only these two values are ever written to `ClassRelation.lineStyle`. */
+export const RELATION_LINE_STYLES = ["straight", "bend"] as const;
+
+export type RelationLineStyle = (typeof RELATION_LINE_STYLES)[number];
+
+export function isRelationLineStyle(value: unknown): value is RelationLineStyle {
+    return typeof value === "string" && (RELATION_LINE_STYLES as readonly string[]).includes(value);
+}
+
 /** A relation between two classifiers. Direction semantics are defined per kind (spec §1.6). */
 export interface ClassRelation {
     /** Stable id; export cell ids rel-{id}, rel-mf-{id}, rel-mt-{id}. */
@@ -253,6 +271,13 @@ export interface ClassRelation {
      * null so models without an association class stay byte-identical.
      */
     associationClassId?: string | null;
+    /**
+     * 0.9.0 §22.2.5 (spec v1.13): optional line style, key order after `associationClassId`.
+     * Absent = automatic routing (equivalent to "auto"); only "straight" / "bend" are ever
+     * serialized ("auto" is never written). Old projects with bend points but no lineStyle keep
+     * no field — `effectiveLineStyle` treats them as "bend" (normalize never backfills it).
+     */
+    lineStyle?: RelationLineStyle;
 }
 
 /** A note can be attached to a class / interface, a package or a relation (spec v1.5 §11.1). */

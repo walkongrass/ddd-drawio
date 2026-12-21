@@ -6,6 +6,7 @@ import {
     MAX_ROUTE_POINTS,
     isNoteTargetKind,
     isRelationKind,
+    isRelationLineStyle,
     type Classifier,
     type ClassifierKind,
     type ClassifierLayoutOverride,
@@ -189,6 +190,12 @@ function normalizeRelations(raw: unknown, classifierIds: Set<string>): ClassRela
         ) {
             relation.associationClassId = associationClassId;
             usedAssoc.add(associationClassId);
+        }
+        // 0.9.0 §22.2.5: optional line style — only the exact strings "straight" / "bend" are kept;
+        // "auto", wrong case, non-strings and null are dropped and never written. Old projects
+        // (bend points without lineStyle) are not backfilled: effectiveLineStyle treats them as "bend".
+        if (isRelationLineStyle(item.lineStyle)) {
+            relation.lineStyle = item.lineStyle;
         }
         relations.push(relation);
     }

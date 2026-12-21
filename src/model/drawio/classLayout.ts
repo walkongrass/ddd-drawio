@@ -7,7 +7,8 @@
 
 import { parseMember, type ParsedMember } from "@/model/uml/parseMember";
 import { CLASSIFIER_SIZE_MAX, CLASSIFIER_SIZE_MIN, LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
-import type { Classifier, ClassRelation, Model, Note, PackageLayoutOverride, PackageNode, RelationKind, RoutePoint } from "@/model/uml/types";
+import { effectiveLineStyle } from "@/model/uml/operations";
+import type { Classifier, ClassRelation, LineStyle, Model, Note, PackageLayoutOverride, PackageNode, RelationKind, RoutePoint } from "@/model/uml/types";
 import { estTextWidth, wrapLines } from "./textMetrics";
 import { classifierBoxTitle, packageTabLabel, umlLabels, type ExportLang, type UmlLabels } from "./umlLabels";
 
@@ -1262,8 +1263,21 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
     // Edge geometry: straight unless blocked; blocked edges route orthogonally.
     // v1.7 §14.5: a relation with manual waypoints (committed or transient) uses the manual
     // branch instead — it does not probe obstacles and does not consume an automatic lane slot.
+    // 0.9.0 §22.2: line styles — "straight" forces the straight centre-to-centre line (stored bend
+    // points ignored, no blocker probing, no lane slot); "bend" with points = manual polyline;
+    // "bend" without points and "auto" use the automatic routing. A transient routeOverrides entry
+    // (drag preview) wins over the committed line style, so a "straight" relation can be dragged.
     const committedRoutes = model.layout?.relations ?? {};
     const transientRoutes = options.routeOverrides ?? {};
+    const lineStyleFor = (relation: ClassRelation): LineStyle => {
+        const transient = transientRoutes[relation.id];
+        if (transient !== undefined) {
+            // Existing routeOverrides contract: non-empty points = manual polyline preview, an
+            // empty array = automatic routing.
+            return transient.length > 0 ? "bend" : "auto";
+        }
+        return effectiveLineStyle(relation, model.layout);
+    };
     const routeFor = (relationId: string): RoutePoint[] | undefined => transientRoutes[relationId] ?? committedRoutes[relationId];
     const edges: Record<string, EdgeGeometry> = {};
     let laneIdx = 0;
@@ -1271,7 +1285,11 @@ export function computeClassLayout(model: Model, lang: ExportLang = "zh", option
         const allRects: (Box & { id: string })[] = model.classifiers
             .filter((classifier) => boxes[classifier.id] !== undefined)
             .map((classifier) => ({ id: classifier.id, ...boxes[classifier.id] }));
-        const geometry = computeEdgeGeometry(relation, boxes, allRects, () => laneIdx++, routeFor(relation.id));
+        const lineStyle = lineStyleFor(relation);
+        // Manual points are used only for "bend": "straight" wins over stored points, and "auto"
+        // never reads them.
+        const manual = lineStyle === "bend" ? routeFor(relation.id) : undefined;
+        const geometry = computeEdgeGeometry(relation, boxes, allRects, () => laneIdx++, manual, lineStyle);
         if (geometry) {
             edges[relation.id] = geometry;
             return true;
@@ -1795,7 +1813,8 @@ function computeEdgeGeometry(
     boxes: Record<string, Box>,
     allRects: (Box & { id: string })[],
     nextLane: () => number,
-    manual?: RoutePoint[]
+    manual?: RoutePoint[],
+    lineStyle: LineStyle = relation.lineStyle ?? "auto"
 ): EdgeGeometry | null {
     const a = boxes[relation.fromId];
     const b = boxes[relation.toId];
@@ -1804,7 +1823,10 @@ function computeEdgeGeometry(
     }
     const caCenter: Point = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
     const cbCenter: Point = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    if (manual && manual.length > 0) {
+    // 0.9.0 §22.2.2: "straight" forces the centre-to-centre straight line through other boxes.
+    // The manual branch applies only to a polyline with points — "straight" wins over stored points.
+    const straight = lineStyle === "straight";
+    if (!straight && manual && manual.length > 0) {
         // v1.7 §14.5 manual route: [S, ...waypoints, E]; S / E are where the ray from the box
         // centre toward the first / last waypoint meets the box boundary. No obstacle probing,
         // no automatic lane allocation; waypoints are kept verbatim (order = visit order).
@@ -1844,9 +1866,13 @@ function computeEdgeGeometry(
     const uy = dy / clen;
     const sa = rectEdge(ca, a.w, a.h, ux, uy);
     const sb = rectEdge(cb, b.w, b.h, -ux, -uy);
-    const blockers = allRects.filter(
-        (rect) => rect.id !== relation.fromId && rect.id !== relation.toId && segHitsRect(sa.x, sa.y, sb.x, sb.y, rect, 5)
-    );
+    // 0.9.0 §22.2.2: "straight" never probes blockers (crossing other shapes is intended) and
+    // therefore never allocates an automatic lane slot.
+    const blockers = straight
+        ? []
+        : allRects.filter(
+              (rect) => rect.id !== relation.fromId && rect.id !== relation.toId && segHitsRect(sa.x, sa.y, sb.x, sb.y, rect, 5)
+          );
 
     let points: Point[];
     let route: EdgeGeometry["route"];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { setMessages } from "@/i18n";
+import { clearLayoutOverrides } from "@/model/uml/operations";
 import { createSampleModel } from "@/model/uml/sample";
 import {
     INDEX_BACKUP_FILE,
@@ -606,6 +607,36 @@ describe("modelStore — copyProject", () => {
         expect(state.activeProjectId).toBe(res.id);
         expect(state.file.model.name).toBe("订单 副本");
         expect(state.file.model.layout).toEqual(sourceModel.layout);
+        store.dispose();
+    });
+
+    it("copies relation lineStyle and manual bend points (0.9.0 §22.2.5 deep clone)", async () => {
+        const sourceModel = namedModel("订单");
+        sourceModel.relations[0].lineStyle = "straight";
+        sourceModel.relations[1].lineStyle = "bend";
+        const routeId = sourceModel.relations[1].id;
+        sourceModel.layout = { relations: { [routeId]: [{ x: 300, y: 200 }, { x: 320, y: 260 }] } };
+        const plugin = fakePlugin(seedWorkspace([{ id: "prj-a", name: "订单", model: sourceModel }], "prj-a"));
+        const store = createModelStore(plugin, { debounceMs: 1000, now });
+        await store.load();
+        const res = await store.copyProject("prj-a");
+        expect(res.ok).toBe(true);
+        const copied = store.getState().file.model;
+        expect(copied.relations[0].lineStyle).toBe("straight");
+        expect(copied.relations[1].lineStyle).toBe("bend");
+        expect(copied.layout?.relations).toEqual(sourceModel.layout.relations);
+        expect(readProject(plugin, res.id!).model.relations[0].lineStyle).toBe("straight");
+
+        // Deep clone: resetting the copy's layout / line styles leaves the source untouched.
+        store.update((m) => {
+            clearLayoutOverrides(m);
+        });
+        expect(store.getState().file.model.relations.some((relation) => "lineStyle" in relation)).toBe(false);
+        expect(store.getState().file.model.layout).toBeUndefined();
+        const sourceOnDisk = readProject(plugin, "prj-a").model;
+        expect(sourceOnDisk.relations[0].lineStyle).toBe("straight");
+        expect(sourceOnDisk.relations[1].lineStyle).toBe("bend");
+        expect(sourceOnDisk.layout?.relations?.[routeId]).toEqual([{ x: 300, y: 200 }, { x: 320, y: 260 }]);
         store.dispose();
     });
 
