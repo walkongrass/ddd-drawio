@@ -7,8 +7,14 @@ const hoisted = vi.hoisted(() => ({
     topBarCallbacks: [] as (() => void)[],
     icons: [] as string[],
     tabs: [] as { type: string; init?: unknown; destroy?: unknown }[],
-    loadGate: null as Promise<void> | null
+    loadGate: null as Promise<void> | null,
+    frontend: "desktop" as "desktop" | "desktop-window" | "mobile" | "browser-desktop" | "browser-mobile",
+    fetchSyncPost: vi.fn(async (..._args: unknown[]) => ({ code: 0, msg: "", data: { plugins: [] } })),
+    mount: vi.fn((..._args: unknown[]) => ({ component: true })),
+    unmount: vi.fn()
 }));
+
+vi.mock("svelte", () => ({ mount: hoisted.mount, unmount: hoisted.unmount }));
 
 vi.mock("siyuan", () => {
     class Plugin {
@@ -28,7 +34,12 @@ vi.mock("siyuan", () => {
             hoisted.commands.set(options.langKey, options.callback);
         }
     }
-    return { Plugin, openTab: hoisted.openTab };
+    return {
+        Plugin,
+        openTab: hoisted.openTab,
+        getFrontend: () => hoisted.frontend,
+        fetchSyncPost: hoisted.fetchSyncPost
+    };
 });
 
 vi.mock("@/stores/modelStore", () => ({
@@ -67,6 +78,10 @@ describe("plugin entries", () => {
         hoisted.icons.length = 0;
         hoisted.tabs.length = 0;
         hoisted.loadGate = null;
+        hoisted.frontend = "desktop";
+        hoisted.fetchSyncPost.mockClear();
+        hoisted.mount.mockClear();
+        hoisted.unmount.mockClear();
         resetExportBus();
         plugin = new UmlClassDiagramPlugin({} as never);
         await plugin.onload();
@@ -127,6 +142,41 @@ describe("plugin entries", () => {
 
         release();
         await pending;
+        fresh.onunload();
+    });
+
+    it("v1.13 §22.4.2: creates the update controller with getFrontend() and passes it as the optional update prop", async () => {
+        hoisted.frontend = "desktop-window";
+        const fresh = new UmlClassDiagramPlugin({} as never);
+        hoisted.commands.clear();
+        hoisted.topBarCallbacks.length = 0;
+        hoisted.icons.length = 0;
+        hoisted.tabs.length = 0;
+        await fresh.onload();
+        expect(hoisted.tabs.map((tab) => tab.type)).toEqual(["umlClassPanel"]);
+
+        const element = { style: {} };
+        (hoisted.tabs[0].init as (custom: unknown) => void)({ element });
+        expect(element.style).toEqual({ position: "relative" });
+        expect(hoisted.mount).toHaveBeenCalledTimes(1);
+        const call = hoisted.mount.mock.calls[0] as unknown as [unknown, { target: unknown; props: Record<string, any> }];
+        expect(call[1].props.store).toBeDefined();
+        const update = call[1].props.update;
+        expect(typeof update.check).toBe("function");
+        expect(typeof update.update).toBe("function");
+        expect(typeof update.consumeSuccessNotice).toBe("function");
+
+        // The controller posts to the kernel with the actual frontend value.
+        await update.check();
+        expect(hoisted.fetchSyncPost).toHaveBeenCalledWith("/api/bazaar/getUpdatedPackage", {
+            frontend: "desktop-window"
+        });
+
+        // Every mounted panel receives the same controller instance.
+        const second = { style: {} };
+        (hoisted.tabs[0].init as (custom: unknown) => void)({ element: second });
+        const call2 = hoisted.mount.mock.calls[1] as unknown as [unknown, { props: Record<string, any> }];
+        expect(call2[1].props.update).toBe(update);
         fresh.onunload();
     });
 });

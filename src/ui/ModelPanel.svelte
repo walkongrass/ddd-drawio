@@ -11,6 +11,12 @@
     import { legalizeUseCase } from "@/model/drawio/useCaseAvoidance";
     import { UC_GEOM, computeUseCaseLayout, ucUseCaseBox } from "@/model/drawio/useCaseLayout";
     import {
+        initialUpdateState,
+        truncateUpdateReason,
+        type PluginUpdateController,
+        type PluginUpdateState
+    } from "@/model/pluginUpdate";
+    import {
         addClassifier,
         addMemberLines,
         addNote,
@@ -111,6 +117,7 @@
     import PackageForm from "@/ui/PackageForm.svelte";
     import ProjectSwitcher from "@/ui/ProjectSwitcher.svelte";
     import RelationForm from "@/ui/RelationForm.svelte";
+    import UpdateNoticeButton from "@/ui/UpdateNoticeButton.svelte";
     import UseCaseCanvas, { type UcBoundaryCommit, type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
     import UseCaseForms from "@/ui/UseCaseForms.svelte";
     import {
@@ -144,7 +151,8 @@
     let {
         store,
         saveDeps,
-        now
+        now,
+        update
     }: {
         store: ModelStore;
         lang?: string;
@@ -152,6 +160,11 @@
         saveDeps?: SaveDeps;
         /** Injectable clock for the mxfile@modified timestamp (tests). */
         now?: () => Date;
+        /**
+         * v1.13 §22.4: optional bazaar update controller created by the plugin
+         * entry. Existing panel tests do not pass it → no check, no pill.
+         */
+        update?: PluginUpdateController;
     } = $props();
 
     let storeState = $derived($store);
@@ -174,6 +187,10 @@
     let noticeDismissed = $state(false);
     let toastMsg = $state("");
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
+    /** v1.13 §22.4: update pill state (stays idle without an `update` controller → renders nothing). */
+    let updateState = $state<PluginUpdateState>(initialUpdateState(""));
+    /** Pending deferred success-notice check (kernel reload race, or old instance still alive). */
+    let updateSuccessTimer: ReturnType<typeof setTimeout> | null = null;
     /** v1.8 §17.9: deferred toast for a project legalised on load (shown shortly after the panel appears). */
     let loadAvoidTimer: ReturnType<typeof setTimeout> | null = null;
     let packageForm: any = $state();
@@ -817,6 +834,69 @@
             toastMsg = "";
             toastTimer = null;
         }, ms);
+    }
+
+    // ---- v1.13 §22.4 C 更新检测与提醒 (AC-331–AC-336) ----
+
+    $effect(() => {
+        if (!update) {
+            return;
+        }
+        return update.subscribe((value) => {
+            updateState = value;
+        });
+    });
+
+    /**
+     * Shows the success toast once for the marker a successful update leaves
+     * for the instance the kernel reloads. Returns true when a marker was
+     * consumed (the marker is cleared, so it shows exactly once).
+     */
+    function announceUpdateSuccess(): boolean {
+        const version = update?.consumeSuccessNotice() ?? null;
+        if (version === null) {
+            return false;
+        }
+        showToast(tf("updateSuccess", { version }), 5000);
+        return true;
+    }
+
+    /**
+     * Update pill click: first flush pending project edits (the 600ms save
+     * debounce may still be holding the latest change), then ask the kernel to
+     * update. On success the kernel reloads the plugin and the reloaded
+     * instance consumes the success marker; if this old instance is still
+     * alive after 1.5s it shows the toast here once instead. On failure the
+     * pill turns into 「重试更新」 and the truncated reason is toasted (~5s).
+     */
+    async function handlePluginUpdate(): Promise<void> {
+        if (!update) {
+            return;
+        }
+        const version = update.getState().latestVersion;
+        await store.flush();
+        const ok = await update.update();
+        if (ok) {
+            if (updateSuccessTimer !== null) {
+                clearTimeout(updateSuccessTimer);
+            }
+            updateSuccessTimer = setTimeout(() => {
+                updateSuccessTimer = null;
+                announceUpdateSuccess();
+            }, 1500);
+            return;
+        }
+        const state = update.getState();
+        if (state.phase !== "failed") {
+            return;
+        }
+        const reason = truncateUpdateReason(state.error);
+        showToast(
+            reason === ""
+                ? tf("updateFailedNoReason", { version })
+                : tf("updateFailed", { version, reason }),
+            5000
+        );
     }
 
     /**
@@ -3853,6 +3933,18 @@
     }
 
     onMount(() => {
+        // v1.13 §22.4.4: silent update check when the panel opens (the
+        // controller applies the 30-minute TTL and dedupes concurrent calls).
+        void update?.check();
+        // A success marker left by the previous instance (kernel reload right
+        // after an update) is consumed once. The previous instance may write
+        // it just after this one mounts, so check now and once more shortly.
+        if (!announceUpdateSuccess()) {
+            updateSuccessTimer = setTimeout(() => {
+                updateSuccessTimer = null;
+                announceUpdateSuccess();
+            }, 2000);
+        }
         const unsubscribe = subscribeExportRequest(() => {
             handleExportClick();
         });
@@ -3879,6 +3971,14 @@
             if (loadAvoidTimer !== null) {
                 clearTimeout(loadAvoidTimer);
                 loadAvoidTimer = null;
+            }
+            if (updateSuccessTimer !== null) {
+                clearTimeout(updateSuccessTimer);
+                updateSuccessTimer = null;
+            }
+            if (toastTimer !== null) {
+                clearTimeout(toastTimer);
+                toastTimer = null;
             }
             if (scrollRestoreRaf !== null) {
                 cancelAnimationFrame(scrollRestoreRaf);
@@ -3958,6 +4058,7 @@
             </span>
         </div>
         <div class="uml-top-actions">
+            <UpdateNoticeButton state={updateState} onUpdate={() => void handlePluginUpdate()} />
             <button id="uml-btn-help" class="uml-btn ghost" type="button" onclick={openHelp}>{t("btnHelp")}</button>
             <button
                 id="uml-btn-sample"

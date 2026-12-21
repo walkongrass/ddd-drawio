@@ -1,10 +1,12 @@
 import { mount, unmount } from "svelte";
-import { Plugin, openTab, type Custom, type TPluginDataChangeReason } from "siyuan";
+import { Plugin, getFrontend, openTab, type Custom, type TPluginDataChangeReason } from "siyuan";
 import "./index.scss";
 import { setMessages, t } from "@/i18n";
+import { createPluginUpdateController, type PluginUpdateController } from "@/model/pluginUpdate";
 import { requestExport } from "@/stores/exportBus";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
+import { PLUGIN_VERSION } from "@/version";
 
 const TAB_TYPE = "umlClassPanel";
 const ICON_SVG = `<symbol id="iconUmlClass" viewBox="0 0 32 32">
@@ -21,6 +23,7 @@ const ICON_SVG = `<symbol id="iconUmlClass" viewBox="0 0 32 32">
  */
 export default class UmlClassDiagramPlugin extends Plugin {
     private store!: ModelStore;
+    private updateController!: PluginUpdateController;
     private readonly mountedTabs = new Map<Custom, ReturnType<typeof mount>>();
 
     private readonly onWindowBlur = (): void => {
@@ -40,6 +43,14 @@ export default class UmlClassDiagramPlugin extends Plugin {
     async onload(): Promise<void> {
         setMessages(this.i18n as Record<string, string>, window.siyuan?.config?.lang);
         this.store = createModelStore(this);
+        // v1.13 §22.4.2: bazaar update check / update controller, created once
+        // per plugin instance and handed to every panel as the optional `update`
+        // prop. frontend follows SiYuan's actual value (desktop / desktop-window
+        // / browser-desktop; the panel is desktop only).
+        this.updateController = createPluginUpdateController({
+            currentVersion: PLUGIN_VERSION,
+            frontend: getFrontend()
+        });
         // v1.8 §17.9 (0.5.0 F7): register the panel tab type (and the other entries) BEFORE awaiting the
         // initial workspace load. SiYuan restores the previous session's tabs right after the plugins
         // start loading; when the restore runs while `store.load()` is still in flight, the custom tab
@@ -137,7 +148,8 @@ export default class UmlClassDiagramPlugin extends Plugin {
                     target: element,
                     props: {
                         store: plugin.store,
-                        lang: window.siyuan?.config?.lang
+                        lang: window.siyuan?.config?.lang,
+                        update: plugin.updateController
                     }
                 });
                 plugin.mountedTabs.set(custom, component);

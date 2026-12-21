@@ -25,3 +25,7 @@ export function getFrontend(): "desktop" | "desktop-window" | "mobile" | "browse
 export function saveExportFile(..._args: unknown[]): Promise<unknown> {
     return Promise.resolve();
 }
+
+export function fetchSyncPost(_url: string, _data?: unknown): Promise<unknown> {
+    return Promise.resolve({ code: 0, msg: "", data: null });
+}

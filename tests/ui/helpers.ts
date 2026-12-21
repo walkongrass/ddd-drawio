@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { render } from "@testing-library/svelte";
 import { setMessages } from "@/i18n";
+import type { PluginUpdateController } from "@/model/pluginUpdate";
 import type { Model } from "@/model/uml/types";
 import type { PluginLike } from "@/model/uml/storage";
 import { createModelStore } from "@/stores/modelStore";
@@ -76,6 +77,8 @@ export interface MountOptions {
     plugin?: FakePlugin;
     saveDeps?: SaveDeps;
     now?: () => Date;
+    /** v1.13 §22.4: optional bazaar update controller passed to ModelPanel. */
+    update?: PluginUpdateController;
 }
 
 export async function mountPanel(options: MountOptions = {}) {
@@ -107,7 +110,7 @@ export async function mountPanel(options: MountOptions = {}) {
     });
     await store.load();
     const rendered = render(ModelPanel, {
-        props: { store, saveDeps: options.saveDeps, now: options.now ?? (() => FIXED_NOW) }
+        props: { store, saveDeps: options.saveDeps, now: options.now ?? (() => FIXED_NOW), update: options.update }
     });
     return { ...rendered, store, plugin };
 }

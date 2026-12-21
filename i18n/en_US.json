@@ -557,5 +557,14 @@
   "helpV09_2": "Add-note menus: double-click a class-diagram relation → \"＋ 添加备注\" at the bottom of the kind picker; double-click blank space inside a package → \"＋ 添加备注\" in the create menu (attaches to that package); double-click blank space at the top level → \"＋ 添加备注\" in the create menu, then click the target class / interface / package / relation (Esc cancels). At most 100 notes per project; greyed out when full.",
   "helpV09_3": "Update notice: the panel checks silently when opened (cached for 30 minutes); when the bazaar has a newer version, \"⬆ 更新到 vX.Y.Z\" appears left of \"说明与口径\" in the top bar; clicking saves your edits first, then updates, and the plugin reloads and shows a one-time notice; on failure it becomes \"Retry update\" with the reason; no notice when up to date or offline; hidden in fullscreen canvas (top bar hidden).",
   "helpV09_4": "Compatibility: line styles are recognised only by 0.9.0 and later; saving a project with line styles in 0.8.1 or earlier drops the \"Straight\" setting (polylines, bend points, layout, notes and other content are kept). Upgrade all devices before editing.",
-  "helpFoot7": "New in 0.9.0: spec v1.13 §22 (line styles / add-note menu entries / update notice); behaviour reference Demo v16."
+  "helpFoot7": "New in 0.9.0: spec v1.13 §22 (line styles / add-note menu entries / update notice); behaviour reference Demo v16.",
+  "updateRetry": "Retry update",
+  "updateTo": "Update to v{version}",
+  "updateShort": "Update v{version}",
+  "updateHint": "Update to v{version} (your canvas and project data are unaffected)",
+  "updateInProgress": "Updating…",
+  "updateRetryAria": "Retry updating to v{version}",
+  "updateFailed": "Failed to update to v{version}: {reason}",
+  "updateFailedNoReason": "Failed to update to v{version}; please try again later",
+  "updateSuccess": "Updated to v{version}"
 }

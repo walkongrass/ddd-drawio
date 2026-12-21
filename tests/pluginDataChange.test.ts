@@ -67,7 +67,10 @@ const hoisted = vi.hoisted(() => {
 
 vi.mock("siyuan", () => ({
     Plugin: hoisted.Plugin,
-    openTab: vi.fn(async () => undefined)
+    openTab: vi.fn(async () => undefined),
+    // v1.13 §22.4.2: the plugin entry creates the update controller on load.
+    getFrontend: () => "desktop",
+    fetchSyncPost: vi.fn(async () => ({ code: 0, msg: "", data: null }))
 }));
 vi.mock("@/ui/ModelPanel.svelte", () => ({ default: {} }));
 vi.mock("@/index.scss", () => ({}));
