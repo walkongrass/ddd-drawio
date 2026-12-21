@@ -803,6 +803,23 @@
     text-overflow: ellipsis;
 }
 
+/* v0.9.0 §22.3.4 (B3): transient note-pick hint bar in the canvas hint area (role=status). */
+.uml-note-pick-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--uml-accent-soft);
+    border: 1px solid var(--uml-accent-line);
+    color: var(--uml-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
 .uml-cap-right {
     display: flex;
     align-items: center;
@@ -859,6 +876,14 @@
     overflow: auto;
     padding: 14px;
     background: radial-gradient(circle, #d9dfe6 1px, transparent 1px) 0 0 / 18px 18px, #f7f9fb;
+}
+
+/* v0.9.0 §22.3.4 (B3): note-pick state — crosshair cursor over the whole class canvas
+   (overrides the node / edge grab cursor, package move cursor, handle cursors, etc.). */
+.uml-canvas-scroll.is-note-pick,
+.uml-canvas-scroll.is-note-pick .uml-diagram,
+.uml-canvas-scroll.is-note-pick .uml-diagram * {
+    cursor: crosshair !important;
 }
 
 .uml-canvas-stage {
@@ -2027,6 +2052,29 @@
     border: 1px solid var(--uml-pkg-line);
 }
 
+/* v0.9.0 §22.3 (B1–B4):「＋ 添加备注」menu items + separators; greyed out at MAX_NOTES like the right-panel button. */
+.uml-create-ico.note {
+    background: #f5f0ff;
+    border: 1px solid #9c85d6;
+    color: #4a3a7a;
+}
+
+.uml-create-sep,
+.uml-kind-sep {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--uml-line-soft);
+}
+
+.uml-create-item.is-disabled,
+.uml-create-item.is-disabled:hover,
+.uml-create-item.is-disabled:focus-visible {
+    color: var(--uml-ink-2);
+    background: transparent;
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
 /* Relation-kind picker: double-click a relation line (v1.9 §18, 0.6.0) */
 .uml-kind-menu {
     position: fixed;
@@ -2108,6 +2156,17 @@
 .uml-kind-item.is-disabled:focus-visible {
     background: transparent;
     box-shadow: none;
+}
+
+/* v0.9.0 §22.3.2 (B1):「＋ 添加备注」at the bottom of the class relation picker (plain menuitem, no glyph). */
+.uml-kind-note-item {
+    color: var(--uml-ink);
+}
+
+.uml-kind-note-item.is-disabled {
+    color: var(--uml-ink-2);
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 .uml-kind-glyph {

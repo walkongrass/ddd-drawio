@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.1/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.8.1)", () => {
-    it("plugin.json and package.json are version 0.8.1", () => {
-        expect(plugin.version).toBe("0.8.1");
-        expect(pkg.version).toBe("0.8.1");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.9.0)", () => {
+    it("plugin.json and package.json are version 0.9.0", () => {
+        expect(plugin.version).toBe("0.9.0");
+        expect(pkg.version).toBe("0.9.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.8.1 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.9.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -44,11 +44,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.8.1)", () =>
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.8.1, pin every image (incl. the reward QR) to @0.8.1 and state the boundary compatibility note", () => {
-        expect(readmeZh).toContain("版本 0.8.1");
-        expect(readmeEn).toContain("Version 0.8.1");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.1/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.1/images/wechat-reward.png)`);
+    it("both READMEs are version 0.9.0, pin every image (incl. the reward QR) to @0.9.0 and state the 0.9.0 notes + compatibility note", () => {
+        expect(readmeZh).toContain("版本 0.9.0");
+        expect(readmeEn).toContain("Version 0.9.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.8.1/images/");
+        expect(readmeEn).not.toContain("@0.8.1/images/");
         expect(readmeZh).not.toContain("@0.8.0/images/");
         expect(readmeEn).not.toContain("@0.8.0/images/");
         expect(readmeZh).not.toContain("@0.7.0/images/");
@@ -60,6 +62,16 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.8.1)", () =>
         expect(readmeEn).toContain("0.8.0 use case ＋ handles and boundary handling");
         expect(readmeZh).toContain("13 份 golden");
         expect(readmeEn).toContain("13 golden export baselines");
+        // 0.9.0: line styles / add-note menus / update notice + verbatim compatibility note (§22.6.2)
+        expect(readmeZh).toContain("0.9.0 连线线型、添加备注菜单与更新提醒");
+        expect(readmeEn).toContain("0.9.0 line styles, add-note menus and update notice");
+        expect(readmeZh).toContain("连线样式仅 0.9.0 及以上识别；0.8.1 及更早版本打开并保存含连线样式的工程会丢弃「直线」设置（折线与折点、布局、备注等其余内容保留），建议所有设备升级后再编辑。");
+        expect(readmeEn).toContain('line styles are recognised only by 0.9.0 and later');
+        expect(readmeEn).toContain('saving a project with line styles in 0.8.1 or earlier drops the "Straight" setting (polylines, bend points, layout, notes and other content are kept)');
+        expect(readmeZh).toContain("＋ 添加备注");
+        expect(readmeEn).toContain("Add note");
+        expect(readmeZh).toContain("更新胶囊");
+        expect(readmeEn).toContain("update pill");
     });
 
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {

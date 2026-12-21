@@ -233,17 +233,24 @@ describe("AC-198 double-click a relation line opens the relation-kind picker (K1
         expect(menu.querySelector(".uml-kind-title")?.textContent).toBe("切换关系类型");
         expect(byTestId(container, "kind-target").textContent?.trim()).toBe("订单 Order → 订单行 OrderItem");
 
-        // class → class: 6 legal kinds in canonical order; no illegal kind is listed.
-        expect(itemKinds(container)).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
+        // class → class: 6 legal kinds in canonical order + 0.9.0 「＋ 添加备注」 (B1); no illegal kind is listed.
+        expect(itemKinds(container)).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY", "__note"]);
         const items = kindItems(container);
-        expect(items.map((el) => el.getAttribute("role"))).toEqual(Array(6).fill("menuitemradio"));
-        expect(items.map((el) => el.querySelector(".uml-kind-name")?.textContent)).toEqual(["继承", "关联", "有向关联", "聚合", "组合", "依赖"]);
-        for (const item of items) {
+        expect(items.map((el) => el.getAttribute("role"))).toEqual([...Array(6).fill("menuitemradio"), "menuitem"]);
+        expect(items.map((el) => el.querySelector(".uml-kind-name")?.textContent)).toEqual(["继承", "关联", "有向关联", "聚合", "组合", "依赖", "＋ 添加备注"]);
+        for (const item of items.slice(0, 6)) {
             const svg = item.querySelector(".uml-kind-glyph svg");
             expect(svg).not.toBeNull();
             expect(svg?.getAttribute("viewBox")).toBe("0 0 48 16");
             expect(item.getAttribute("aria-disabled")).toBeNull();
         }
+        // The trailing note item is a plain menuitem (no radio semantics, no glyph), below a separator.
+        const noteItem = items[6];
+        expect(noteItem.getAttribute("data-kind")).toBe("__note");
+        expect(noteItem.getAttribute("data-testid")).toBe("kind-note-item");
+        expect(noteItem.getAttribute("aria-checked")).toBeNull();
+        expect(noteItem.hasAttribute("disabled")).toBe(false);
+        expect(noteItem.previousElementSibling?.classList.contains("uml-kind-sep")).toBe(true);
 
         // Current kind: ✓ + highlight + aria-checked=true + default focus.
         const current = itemOf(container, "COMPOSITION");
@@ -283,7 +290,7 @@ describe("AC-198 double-click a relation line opens the relation-kind picker (K1
         for (const target of [line, label, mult, marker, assocHalo]) {
             await dblClick(target, 400, 240);
             await waitFor(() => expect(queryByTestId(container, "kind-menu")).not.toBeNull());
-            expect(kindItems(container)).toHaveLength(6);
+            expect(kindItems(container)).toHaveLength(7);
             await fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
             await waitFor(() => expect(queryByTestId(container, "kind-menu")).toBeNull());
         }
@@ -454,7 +461,7 @@ describe("AC-201 Esc and outside clicks close the picker (K4 / K5)", () => {
     it("clicking another relation closes the old picker and selects it; double-clicking it opens its own picker", async () => {
         const { container } = await setup(kindFixture(defaultRelations()));
         await openPicker(container, "r-cc", 300, 200);
-        expect(kindItems(container)).toHaveLength(6);
+        expect(kindItems(container)).toHaveLength(7);
 
         clock += 10000;
         await fireEvent.pointerDown(edgeHalo(container, "r-ci"), { button: 0, clientX: 500, clientY: 360 });
@@ -468,7 +475,7 @@ describe("AC-201 Esc and outside clicks close the picker (K4 / K5)", () => {
         // Double-clicking the other relation opens its own picker (class → interface: 4 options).
         const menu = await openPicker(container, "r-ci", 500, 360);
         expect(menu.getAttribute("aria-label")).toBe("切换关系类型：A → 接口一");
-        expect(itemKinds(container)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(itemKinds(container)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY", "__note"]);
         expect(itemOf(container, "REALIZATION").getAttribute("aria-checked")).toBe("true");
     });
 });
@@ -478,7 +485,7 @@ describe("AC-201 Esc and outside clicks close the picker (K4 / K5)", () => {
 describe("AC-202 keyboard navigation (K6)", () => {
     it("↑ ↓ cycle enabled items, Home / End jump, Enter and Space pick, Esc closes, Tab closes", async () => {
         const { container, store } = await setup(kindFixture(defaultRelations()));
-        // r-cc is ASSOCIATION: [INHERITANCE, ASSOCIATION, DIRECTED_ASSOCIATION, AGGREGATION, COMPOSITION, DEPENDENCY].
+        // r-cc is ASSOCIATION: [INHERITANCE, ASSOCIATION, DIRECTED_ASSOCIATION, AGGREGATION, COMPOSITION, DEPENDENCY, __note] (0.9.0 B1: the note item joins the cycle).
         await openPicker(container, "r-cc", 300, 200);
         const focusName = () => document.activeElement?.getAttribute("data-kind");
 
@@ -490,7 +497,7 @@ describe("AC-202 keyboard navigation (K6)", () => {
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
         expect(focusName()).toBe("DIRECTED_ASSOCIATION");
         await fireEvent.keyDown(document.activeElement as Element, { key: "End" });
-        expect(focusName()).toBe("DEPENDENCY");
+        expect(focusName()).toBe("__note");
         await fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
         expect(focusName()).toBe("INHERITANCE");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
@@ -498,7 +505,7 @@ describe("AC-202 keyboard navigation (K6)", () => {
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
         expect(focusName()).toBe("INHERITANCE");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
-        expect(focusName()).toBe("DEPENDENCY");
+        expect(focusName()).toBe("__note");
 
         // Enter picks the focused item → switch + close + toast.
         await fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
@@ -552,13 +559,13 @@ describe("AC-203 the picker lists only endpoint-legal kinds, same order as the r
         const { container } = await setup(kindFixture(defaultRelations()));
 
         await openPicker(container, "r-cc", 300, 200);
-        expect(itemKinds(container)).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY"]);
+        expect(itemKinds(container)).toEqual(["INHERITANCE", "ASSOCIATION", "DIRECTED_ASSOCIATION", "AGGREGATION", "COMPOSITION", "DEPENDENCY", "__note"]);
         await fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
         await waitFor(() => expect(queryByTestId(container, "kind-menu")).toBeNull());
 
         // class → interface (A → 接口一): realization / association / directed association / dependency only.
         await openPicker(container, "r-ci", 500, 360);
-        expect(itemKinds(container)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(itemKinds(container)).toEqual(["REALIZATION", "ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY", "__note"]);
         expect(itemKinds(container)).not.toContain("INHERITANCE");
         expect(itemKinds(container)).not.toContain("AGGREGATION");
         expect(itemKinds(container)).not.toContain("COMPOSITION");
@@ -568,13 +575,13 @@ describe("AC-203 the picker lists only endpoint-legal kinds, same order as the r
 
         // interface → class (接口一 → C): 3 options.
         await openPicker(container, "r-ic", 500, 360);
-        expect(itemKinds(container)).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(itemKinds(container)).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY", "__note"]);
         await fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
         await waitFor(() => expect(queryByTestId(container, "kind-menu")).toBeNull());
 
         // interface → interface (接口一 → 接口二): 3 options.
         await openPicker(container, "r-ii", 700, 300);
-        expect(itemKinds(container)).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY"]);
+        expect(itemKinds(container)).toEqual(["ASSOCIATION", "DIRECTED_ASSOCIATION", "DEPENDENCY", "__note"]);
     });
 
     it("matches allowedRelationKinds() for every endpoint-kind combination", () => {
@@ -626,7 +633,7 @@ describe("AC-204 a same-kind same-direction relation greys out that option (K10)
     it("keyboard navigation skips greyed items (cycle, Home/End, and Enter picks the next enabled one)", async () => {
         const { container, store } = await setup(duplicateFixture());
         await openPicker(container, "r-cc", 300, 200);
-        // Enabled order: INHERITANCE, ASSOCIATION(current), DIRECTED_ASSOCIATION, AGGREGATION, COMPOSITION (DEPENDENCY skipped).
+        // Enabled order: INHERITANCE, ASSOCIATION(current), DIRECTED_ASSOCIATION, AGGREGATION, COMPOSITION, __note (DEPENDENCY skipped; 0.9.0 B1 note item last).
         const focusName = () => document.activeElement?.getAttribute("data-kind");
         expect(focusName()).toBe("ASSOCIATION");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
@@ -636,7 +643,11 @@ describe("AC-204 a same-kind same-direction relation greys out that option (K10)
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
         expect(focusName()).toBe("COMPOSITION");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
+        expect(focusName()).toBe("__note");
+        await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
         expect(focusName()).toBe("INHERITANCE");
+        await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
+        expect(focusName()).toBe("__note");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
         expect(focusName()).toBe("COMPOSITION");
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
@@ -648,11 +659,11 @@ describe("AC-204 a same-kind same-direction relation greys out that option (K10)
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
         expect(focusName()).toBe("INHERITANCE");
         await fireEvent.keyDown(document.activeElement as Element, { key: "End" });
-        expect(focusName()).toBe("COMPOSITION");
+        expect(focusName()).toBe("__note");
         await fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
         expect(focusName()).toBe("INHERITANCE");
 
-        // From ASSOCIATION, ↑ lands on INHERITANCE and ↓ lands on DIRECTED_ASSOCIATION (never DEPENDENCY).
+        // From the end (__note), ↓ wraps to INHERITANCE; ↓ then walks INHERITANCE → ASSOCIATION → DIRECTED_ASSOCIATION (never DEPENDENCY).
         await fireEvent.keyDown(document.activeElement as Element, { key: "End" });
         await fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
         expect(focusName()).toBe("INHERITANCE");
@@ -968,7 +979,7 @@ describe("AC-208 other canvas double-clicks keep their own action (K14)", () => 
         await press(edgeHalo(container, "e-item-product"), 402, 161);
         await waitFor(() => expect(queryByTestId(container, "kind-menu")).not.toBeNull());
         expect(store.getState().file.model.layout?.relations).toBeUndefined();
-        expect(kindItems(container)).toHaveLength(6);
+        expect(kindItems(container)).toHaveLength(7);
     });
 });
 
@@ -1081,7 +1092,8 @@ describe("AC-211 English copy and theme variables (K17)", () => {
             "Directed association",
             "Aggregation",
             "Composition",
-            "Dependency"
+            "Dependency",
+            "+ Add note"
         ]);
         const dep = itemOf(container, "DEPENDENCY");
         expect(dep.getAttribute("aria-disabled")).toBe("true");

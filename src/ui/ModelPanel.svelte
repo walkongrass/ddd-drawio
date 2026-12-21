@@ -78,6 +78,7 @@
     } from "@/model/uml/useCaseOperations";
     import {
         LIMITS,
+        MAX_NOTES,
         createEmptyModel,
         type Classifier,
         type ClassifierLayoutOverride,
@@ -243,6 +244,10 @@
     let kindMenu = $state<KindMenuState | null>(null);
     let kindMenuEl = $state<HTMLDivElement | undefined>();
     let kindMenuSize = $state({ w: 0, h: 0 });
+    /** v0.9.0 §22.3.4 (B3): transient click-to-attach note pick state — never written to the model or project. */
+    let notePick = $state(false);
+    /** v0.9.0 §22.3.5 (B4): MAX_NOTES reached — the three「＋ 添加备注」menu entries grey out like the right-panel button. */
+    const notesFull = $derived((model.notes ?? []).length >= MAX_NOTES);
     const kindMenuPos = $derived.by(() => {
         if (!kindMenu) {
             return { left: 0, top: 0 };
@@ -566,6 +571,7 @@
         }
         closeCreateMenu();
         closeKindMenu();
+        exitNotePick();
         resetAllPointerTimers();
         if (renameUi) {
             closeRenameUi();
@@ -842,6 +848,7 @@
 
     function askConfirm(title: string, lines: string[], onConfirm: () => void, confirmLabel?: string): void {
         closeKindMenu();
+        exitNotePick();
         confirmState = { title, lines, confirmLabel, onConfirm };
     }
 
@@ -857,7 +864,22 @@
 
     function openHelp(): void {
         closeKindMenu();
+        exitNotePick();
         helpOpen = true;
+    }
+
+    // ---- v0.9.0 §22.3.4 (B3): transient click-to-attach note pick state ----
+
+    /** Enters the pick state: the canvas cursor turns crosshair and the hint bar appears; nothing is written. */
+    function enterNotePick(): void {
+        closeCreateMenu();
+        closeKindMenu();
+        notePick = true;
+    }
+
+    /** Leaves the pick state (target attached, cancelled, view / project change, dialog or inline editor opened). */
+    function exitNotePick(): void {
+        notePick = false;
     }
 
     // ---- Double-click on blank canvas → create menu (v0.2.0 §10.1 / §10.2, AC-57–60) ----
@@ -904,6 +926,25 @@
     function closeCreateMenu(): void {
         createMenu = null;
         createMenuSize = { w: 0, h: 0 };
+    }
+
+    /**
+     * v0.9.0 §22.3.3 / §22.3.4 (B2 / B3): create-menu「＋ 添加备注」— inside a package it attaches a
+     * new note to that package through the same addNoteToTarget path as the right-panel entry; at
+     * the top level (pkgId null) it enters the transient click-to-attach pick state instead.
+     */
+    function chooseNoteFromCreateMenu(): void {
+        const cm = createMenu;
+        if (!cm || cm.view !== "class" || notesFull) {
+            return;
+        }
+        const pkgId = cm.pkgId;
+        closeCreateMenu();
+        if (pkgId !== null) {
+            addNoteToTarget("package", pkgId);
+            return;
+        }
+        enterNotePick();
     }
 
     /** Maps the double-click point to view / page coordinates and opens the menu for the innermost package under it. */
@@ -1041,6 +1082,17 @@
         chooseKind(option.kind as RelationKind);
     }
 
+    /** v0.9.0 §22.3.2 (B1): class relation picker「＋ 添加备注」— closes the picker, same path as the right panel. */
+    function onKindNoteClick(): void {
+        const menu = kindMenu;
+        if (!menu || menu.domain !== "class" || notesFull) {
+            return;
+        }
+        const relationId = menu.relationId;
+        closeKindMenu();
+        addNoteToTarget("relation", relationId);
+    }
+
     /**
      * Switches the relation kind through the same data path as the right-panel select
      * (`updateRelation(m, id, { kind })`): only `kind` changes; id / endpoints / label / multiplicities /
@@ -1127,6 +1179,11 @@
             event.preventDefault();
             const item = index >= 0 ? items[index] : items[0];
             const kind = item.getAttribute("data-kind");
+            // v0.9.0 §22.3.2 (B1): the trailing「＋ 添加备注」item is not a relation kind — attach a note.
+            if (kind === "__note") {
+                onKindNoteClick();
+                return;
+            }
             const option = kind ? kindMenu.options.find((entry) => entry.kind === kind) : undefined;
             if (option) {
                 onKindItemClick(option);
@@ -1246,6 +1303,49 @@
         // v1.10 §20.2: the class canvas capture handler is inactive while the use case view is shown
         // (UseCaseCanvas has its own capture handler on its SVG).
         if (activeDiagram !== "class") {
+            return;
+        }
+        if (notePick) {
+            // v0.9.0 §22.3.4 (B3): click-to-attach — this press is handled before any select / drag /
+            // double-click logic. A hit on [data-node] / [data-edge] / [data-pkg] attaches a new note
+            // to that target (innermost group; the press is swallowed: no selection change, no drag,
+            // no menu, no toast); a note label / dashed link cancels the pick state and lets the
+            // press select the note normally; blank canvas, resize handles, the ＋ layer and any
+            // other non-target cancel silently and fall through as an ordinary press.
+            resetAllPointerTimers();
+            if (event.button !== 0) {
+                exitNotePick();
+                return;
+            }
+            const pickTarget = event.target as Element | null;
+            const pickClosest = (selector: string): Element | null =>
+                pickTarget && typeof pickTarget.closest === "function" ? pickTarget.closest(selector) : null;
+            if (pickClosest("[data-note]") !== null || pickClosest("[data-note-link]") !== null) {
+                exitNotePick();
+                return;
+            }
+            const nodeHit = pickClosest("[data-node]");
+            const edgeHit = nodeHit ? null : pickClosest("[data-edge]");
+            const pkgHit = nodeHit || edgeHit ? null : pickClosest("[data-pkg]");
+            exitNotePick();
+            if (nodeHit) {
+                event.preventDefault();
+                event.stopPropagation();
+                addNoteToTarget("classifier", nodeHit.getAttribute("data-node") ?? "");
+                return;
+            }
+            if (edgeHit) {
+                event.preventDefault();
+                event.stopPropagation();
+                addNoteToTarget("relation", edgeHit.getAttribute("data-edge") ?? "");
+                return;
+            }
+            if (pkgHit) {
+                event.preventDefault();
+                event.stopPropagation();
+                addNoteToTarget("package", pkgHit.getAttribute("data-pkg") ?? "");
+                return;
+            }
             return;
         }
         if (event.button !== 0 || confirmState || exportState || helpOpen) {
@@ -1450,6 +1550,7 @@
         closeCreateMenu();
         closeKindMenu();
         resetAllPointerTimers();
+        exitNotePick();
         selection = type === "node" ? { type: "classifier", id } : { type: "package", id };
         renameError = false;
         renameUi = { type, id, original: item.name ?? "" };
@@ -1588,6 +1689,7 @@
         closeCreateMenu();
         closeKindMenu();
         resetAllPointerTimers();
+        exitNotePick();
         if (!(selection?.type === "classifier" && selection.id === nodeId)) {
             selection = { type: "classifier", id: nodeId };
         }
@@ -1672,6 +1774,7 @@
         closeCreateMenu();
         closeKindMenu();
         resetAllPointerTimers();
+        exitNotePick();
         selection = { type: "note", id };
         noteError = false;
         noteUi = { id, original: note.text ?? "" };
@@ -1832,7 +1935,8 @@
             closeCreateMenu();
             return;
         }
-        const items = Array.from(createMenuEl?.querySelectorAll<HTMLButtonElement>(".uml-create-item") ?? []);
+        // v0.9.0 §22.3.5 (B4): greyed-out items (aria-disabled, full note limit) are skipped by keyboard navigation.
+        const items = Array.from(createMenuEl?.querySelectorAll<HTMLButtonElement>('.uml-create-item:not([aria-disabled="true"])') ?? []);
         if (items.length === 0) {
             return;
         }
@@ -1853,6 +1957,8 @@
                 }
             } else if (kind === "class" || kind === "interface" || kind === "pkg") {
                 createFromMenu(kind);
+            } else if (kind === "note") {
+                chooseNoteFromCreateMenu();
             }
         }
     }
@@ -2637,7 +2743,7 @@
             if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
                 return;
             }
-            if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging) {
+            if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging || notePick) {
                 return;
             }
             if (activeDiagram === "usecase") {
@@ -2655,15 +2761,22 @@
             return;
         }
         if (event.key === "Escape") {
-            // v1.6 §12.2 / v1.10 §20.5: Esc order — cancel drag → dialogs → create menu → project menu →
-            // exit system fullscreen → exit canvas fullscreen. The use case canvas drag cancels here;
-            // the class preview cancels its own drag in its window handler.
+            // v1.6 §12.2 / v1.10 §20.5: Esc order — cancel drag → note-pick state → dialogs → create menu →
+            // project menu → exit system fullscreen → exit canvas fullscreen. The use case canvas drag
+            // cancels here; the class preview cancels its own drag in its window handler.
             if (ucDragging) {
                 event.preventDefault();
                 ucCanvasRef?.cancelDrag?.();
                 return;
             }
             if (canvasDragging) {
+                return;
+            }
+            if (notePick) {
+                // v0.9.0 §22.3.4 (B3): cancels the transient click-to-attach state first; in canvas
+                // fullscreen this Esc only cancels the pick state and never exits fullscreen.
+                event.preventDefault();
+                exitNotePick();
                 return;
             }
             if (confirmState) {
@@ -2995,6 +3108,7 @@
         collapsedTree = [];
         closeCreateMenu();
         closeKindMenu();
+        exitNotePick();
         if (scrollEl) {
             scrollEl.scrollLeft = 0;
             scrollEl.scrollTop = 0;
@@ -3015,6 +3129,7 @@
         if (store.getState().switching) {
             return;
         }
+        exitNotePick();
         discardInlineEdits();
         const result = await store.switchProject(id);
         if (!result.ok) {
@@ -3033,6 +3148,7 @@
         if (store.getState().switching) {
             return;
         }
+        exitNotePick();
         discardInlineEdits();
         const result = await store.createProject();
         if (!result.ok) {
@@ -3050,6 +3166,7 @@
         if (store.getState().switching) {
             return;
         }
+        exitNotePick();
         discardInlineEdits();
         const result = await store.copyProject(id);
         if (!result.ok) {
@@ -3095,6 +3212,7 @@
     }
 
     async function doDeleteProject(id: string, name: string): Promise<void> {
+        exitNotePick();
         discardInlineEdits();
         const wasActive = store.getState().activeProjectId === id;
         const result = await store.deleteProject(id);
@@ -3202,6 +3320,7 @@
         discardInlineEdits();
         closeKindMenu();
         closeCreateMenu();
+        exitNotePick();
         ucCanvasRef?.cancelDrag?.();
         collapsedTree = [];
         // v1.10 §20.1.3: 加载示例 loads BOTH the class diagram sample and the use case diagram sample.
@@ -3224,6 +3343,7 @@
         discardInlineEdits();
         closeKindMenu();
         closeCreateMenu();
+        exitNotePick();
         ucCanvasRef?.cancelDrag?.();
         collapsedTree = [];
         store.replaceModel(createEmptyModel());
@@ -3660,6 +3780,7 @@
 
     function handleExportClick(): void {
         closeKindMenu();
+        exitNotePick();
         const gate = checkExportGate(model);
         if (!gate.ok && gate.first) {
             locateIssue(gate.first);
@@ -3799,6 +3920,7 @@
                 onCopy={(id) => void onProjectCopy(id)}
                 onDelete={onProjectDeleteRequest}
                 onCreate={() => void onProjectCreate()}
+                onMenuOpen={exitNotePick}
             />
             <div class="uml-view-tabs" role="tablist" aria-label={t("viewTabsAria")} data-testid="view-tabs">
                 <button
@@ -3890,6 +4012,9 @@
                 <span id="uml-canvas-caption" data-testid="canvas-caption">
                     {canvasCaptionText}
                 </span>
+                {#if notePick}
+                    <div class="uml-note-pick-hint" role="status" data-testid="note-pick-hint">{t("notePickHint")}</div>
+                {/if}
                 <div class="uml-cap-right">
                     <span class="uml-cap-hint" title={canvasHintTitle}>{canvasHintText}</span>
                     <div class="uml-zoom-tools" role="toolbar" aria-label={t("zoomToolbarAria")}>
@@ -3989,7 +4114,7 @@
                     </div>
                 </div>
             </div>
-            <div class="uml-canvas-scroll" bind:this={scrollEl}>
+            <div class="uml-canvas-scroll" class:is-note-pick={notePick} bind:this={scrollEl}>
                 <div class="uml-canvas-stage">
                     {#if activeEmpty}
                         {#if activeDiagram === "class"}
@@ -4273,6 +4398,23 @@
                 <button class="uml-create-item" type="button" role="menuitem" data-create="pkg" onclick={() => createFromMenu("pkg")}>
                     <span class="uml-create-ico pkg" aria-hidden="true">P</span><span>{t("createMenuPackage")}</span>
                 </button>
+                <!-- v0.9.0 §22.3.3 / §22.3.4 (B2 / B3): 4th item「＋ 添加备注」— inside a package it attaches to
+                     that package; at the top level it enters the click-to-attach pick state; greyed at MAX_NOTES. -->
+                <div class="uml-create-sep" aria-hidden="true"></div>
+                <button
+                    class="uml-create-item uml-create-note-item"
+                    class:is-disabled={notesFull}
+                    type="button"
+                    role="menuitem"
+                    data-create="note"
+                    data-testid="create-note-item"
+                    aria-disabled={notesFull ? "true" : undefined}
+                    disabled={notesFull}
+                    title={notesFull ? t("noteLimitTitle") : undefined}
+                    onclick={chooseNoteFromCreateMenu}
+                >
+                    <span class="uml-create-ico note" aria-hidden="true">✎</span><span>{t("addNote")}</span>
+                </button>
             {/if}
         </div>
     {/if}
@@ -4314,6 +4456,26 @@
                     {#if option.duplicate}<span class="uml-kind-note">{t("edgeKindDuplicateNote")}</span>{/if}
                 </button>
             {/each}
+            {#if kindMenu.domain === "class"}
+                <!-- v0.9.0 §22.3.2 (B1): class relation picker bottom — separator + plain 「＋ 添加备注」 item
+                     (role=menuitem, no radio semantics); use case pickers never render it; greyed at MAX_NOTES. -->
+                <div class="uml-kind-sep" aria-hidden="true"></div>
+                <button
+                    class="uml-kind-item uml-kind-note-item"
+                    class:is-disabled={notesFull}
+                    type="button"
+                    role="menuitem"
+                    tabindex="-1"
+                    data-kind="__note"
+                    data-testid="kind-note-item"
+                    aria-disabled={notesFull ? "true" : undefined}
+                    disabled={notesFull}
+                    title={notesFull ? t("noteLimitTitle") : undefined}
+                    onclick={onKindNoteClick}
+                >
+                    <span class="uml-kind-name">{t("addNote")}</span>
+                </button>
+            {/if}
         </div>
     {/if}
 

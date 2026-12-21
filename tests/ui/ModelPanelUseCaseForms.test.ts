@@ -831,10 +831,10 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 // ---------------------------------------------------------------------------
 
 describe("D3 i18n keys (zh_CN / en_US)", () => {
-    it("zh / en key sets stay aligned (552 keys incl. 0.9.0 line-style keys) and the relation label / description keys exist for all 4 kinds", () => {
+    it("zh / en key sets stay aligned (559 keys incl. 0.9.0 line-style, note-pick & help keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(552);
-        expect(Object.keys(enMessages).length).toBe(552);
+        expect(Object.keys(zhMessages).length).toBe(559);
+        expect(Object.keys(enMessages).length).toBe(559);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();

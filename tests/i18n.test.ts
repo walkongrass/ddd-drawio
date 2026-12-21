@@ -26,9 +26,8 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        // 0.9.0 D2: 552 keys per locale (546 from 0.8.0 + 6 line-style keys: relationLineStyle, lineStyleAuto,
-        // lineStyleStraight, lineStyleBend, lineStyleBendHint, toastLineStyleRouteCleared).
-        expect(Object.keys(zh).length).toBe(552);
+        // 0.9.0 D3: 559 keys per locale (552 from D2 + notePickHint + helpH5V09 + helpV09_1..4 + helpFoot7).
+        expect(Object.keys(zh).length).toBe(559);
     });
 
     it("have non-empty strings with matching placeholders", () => {

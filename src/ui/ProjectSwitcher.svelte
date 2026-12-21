@@ -21,7 +21,8 @@
         onRename,
         onCopy,
         onDelete,
-        onCreate
+        onCreate,
+        onMenuOpen
     }: {
         projects: ProjectSummary[];
         activeProjectId: string;
@@ -34,6 +35,8 @@
         onCopy: (id: string) => void;
         onDelete: (id: string) => void;
         onCreate: () => void;
+        /** v0.9.0 §22.3.4: called when the project list opens — the panel cancels its transient note-pick state. */
+        onMenuOpen?: () => void;
     } = $props();
 
     let open = $state(false);
@@ -79,6 +82,7 @@
         }
         open = true;
         renamingId = null;
+        onMenuOpen?.();
     }
 
     function onWindowMouseDown(event: MouseEvent): void {

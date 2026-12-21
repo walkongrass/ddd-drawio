@@ -2,7 +2,7 @@
   "name": "ddd-drawio",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/ddd-drawio",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "minAppVersion": "3.8.3",
   "backends": [
     "windows",
@@ -98,7 +98,7 @@
     "links": [
       {
         "label": "微信赞赏",
-        "url": "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.8.1/images/wechat-reward.png"
+        "url": "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png"
       }
     ]
   }

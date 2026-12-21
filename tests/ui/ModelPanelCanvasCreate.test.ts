@@ -127,9 +127,14 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
         expect(menu.getAttribute("aria-label")).toBe("新建元素");
         expect(byTestId(container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
         const items = menuItems(container);
-        expect(items.map((el) => el.getAttribute("data-create"))).toEqual(["class", "interface", "pkg"]);
-        expect(items.map((el) => el.getAttribute("role"))).toEqual(["menuitem", "menuitem", "menuitem"]);
-        expect(items.map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["类", "接口", "包"]);
+        // 0.9.0 §22.3.4 (B3): the class create menu gains a 4th item「＋ 添加备注」after a separator.
+        expect(items.map((el) => el.getAttribute("data-create"))).toEqual(["class", "interface", "pkg", "note"]);
+        expect(items.map((el) => el.getAttribute("role"))).toEqual(["menuitem", "menuitem", "menuitem", "menuitem"]);
+        expect(items.slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["类", "接口", "包"]);
+        expect((items[3].textContent ?? "").replace(/^✎/, "").trim()).toBe("＋ 添加备注");
+        expect(items[3].getAttribute("data-testid")).toBe("create-note-item");
+        expect(items[3].previousElementSibling?.classList.contains("uml-create-sep")).toBe(true);
+        expect(items[3].getAttribute("aria-disabled")).toBeNull();
         expect(document.activeElement).toBe(items[0]);
         // Fixed near the pointer (+2, +2), clamped to the viewport.
         expect(menu.style.left).toBe("502px");
@@ -149,9 +154,14 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
         expect(document.activeElement).toBe(items[1]);
         await fireEvent.keyDown(items[1], { key: "ArrowDown" });
         expect(document.activeElement).toBe(items[2]);
+        // 0.9.0 B3/B2: the trailing「＋ 添加备注」item joins the ↑ ↓ cycle.
         await fireEvent.keyDown(items[2], { key: "ArrowDown" });
+        expect(document.activeElement).toBe(items[3]);
+        await fireEvent.keyDown(items[3], { key: "ArrowDown" });
         expect(document.activeElement).toBe(items[0]);
         await fireEvent.keyDown(items[0], { key: "ArrowUp" });
+        expect(document.activeElement).toBe(items[3]);
+        await fireEvent.keyDown(items[3], { key: "ArrowUp" });
         expect(document.activeElement).toBe(items[2]);
 
         // Focus is on 包 → Enter creates a top-level package at the deterministic spot near (500, 250).
@@ -227,7 +237,7 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
         // Blank canvas (stage) at client (300, 200) → view point (286, 186).
         const menu = await openMenu(container, stage, 300, 200);
         expect(byTestId(container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
-        expect(menuItems(container)).toHaveLength(3);
+        expect(menuItems(container)).toHaveLength(4);
         await fireEvent.click(menuItems(container)[0]);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).toBeNull());
         const state = store.getState().file.model;
@@ -395,7 +405,8 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         const menu = await openMenu(container, box, 60, 62);
         expect(menu.getAttribute("aria-label")).toBe("Create element");
         expect(byTestId(container, "create-target").textContent?.trim()).toBe("Create inside package “包”");
-        expect(menuItems(container).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["Class", "Interface", "Package"]);
+        expect(menuItems(container).slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["Class", "Interface", "Package"]);
+        expect((menuItems(container)[3].textContent ?? "").replace(/^✎/, "").trim()).toBe("+ Add note");
         await fireEvent.click(menu.querySelector('[data-create="interface"]') as Element);
         await waitFor(() => expect(store.getState().file.model.classifiers).toHaveLength(1));
         const state = store.getState().file.model;
