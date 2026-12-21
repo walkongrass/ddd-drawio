@@ -479,7 +479,7 @@ describe("reset layout (AC-45)", () => {
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
         );
         expect(byTestId(container, "confirm-ok").textContent?.trim()).toBe("重置布局");
         await fireEvent.click(byTestId(container, "confirm-cancel"));

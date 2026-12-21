@@ -2,13 +2,15 @@
     import { isEnglish, t, tf } from "@/i18n";
     import {
         addClassifier,
-        clearRelationRouteOverride,
+        effectiveLineStyle,
         findRelation,
         setRelationAssociationClass,
+        setRelationLineStyle,
         updateRelation,
-        type RelationUpdateResult
+        type RelationUpdateResult,
+        type SetRelationLineStyleResult
     } from "@/model/uml/operations";
-    import type { Classifier, ClassRelation, RelationKind } from "@/model/uml/types";
+    import type { Classifier, ClassRelation, LineStyle, RelationKind } from "@/model/uml/types";
     import { allowedRelationKinds, canLink } from "@/model/uml/validate";
     import type { ModelStore } from "@/stores/modelStore";
     import { appendAvoidSuffix, type CommitEdit } from "./avoid";
@@ -55,6 +57,9 @@
     const assocValue = $derived(relation?.associationClassId ?? "");
     // v1.7 §14.3 / AC-148: manual route row + reset button only when this relation has a manual route.
     const routeCount = $derived(relation ? (model.layout?.relations?.[relation.id]?.length ?? 0) : 0);
+    // 0.9.0 §22.2.5: the dropdown shows the effective style — old projects with bend points but no
+    // lineStyle display 「折线（任意弯折）」; an explicit "straight" wins over leftover bend points.
+    const lineStyleValue = $derived(relation ? effectiveLineStyle(relation, model.layout) : "auto");
 
     function patch(patchValue: Parameters<typeof updateRelation>[2]): { res: RelationUpdateResult } {
         const box: { res?: RelationUpdateResult } = {};
@@ -186,13 +191,39 @@
         onToast(appendAvoidSuffix(tf("toastAssocCreated", { name: t("newAssociationClassName") }), outcome.suffix));
     }
 
-    /** v1.7 §14.3: right-panel fallback entry — clears this relation's manual route and keeps it selected. */
+    /**
+     * 0.9.0 §22.2.1 / §22.2.4 (AC-312 / AC-315): line-style select — takes effect and saves at once.
+     * Switching to 「自动」 or 「直线」 clears this relation's bend points; with ≥ 1 point cleared the
+     * toast announces it once (「折线」 only writes lineStyle "bend" and never creates or clears points).
+     */
+    function onLineStyleChange(event: Event): void {
+        const select = event.currentTarget as HTMLSelectElement;
+        const next = select.value as LineStyle;
+        if (!relation) {
+            return;
+        }
+        const box: { res?: SetRelationLineStyleResult } = {};
+        store.update((m) => {
+            box.res = setRelationLineStyle(m, relationId, next);
+        });
+        const res = box.res;
+        if (!res || !res.ok) {
+            select.value = lineStyleValue;
+            return;
+        }
+        if (res.clearedPoints > 0) {
+            const styleLabel = next === "straight" ? t("lineStyleStraight") : t("lineStyleAuto");
+            onToast(tf("toastLineStyleRouteCleared", { style: styleLabel, n: res.clearedPoints }));
+        }
+    }
+
+    /** v1.7 §14.3 + 0.9.0 §22.2.4: right-panel fallback entry — clears this relation's manual route, puts the line style back to 「自动」 and keeps it selected. */
     function onResetRoute(): void {
         if (!relation || routeCount === 0) {
             return;
         }
         store.update((m) => {
-            clearRelationRouteOverride(m, relationId);
+            setRelationLineStyle(m, relationId, "auto");
         });
         onToast(t("toastRelationRouteReset"));
     }
@@ -276,6 +307,23 @@
         <div class="uml-assoc-actions">
             <button class="uml-btn sm" type="button" data-act="edge-add-assoc" onclick={onNewAssoc}>{t("relationAssocNew")}</button>
         </div>
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("relationLineStyle")}</span>
+            <select
+                class="uml-fselect"
+                data-bind-change="edge.lineStyle"
+                data-testid="edge-line-style"
+                value={lineStyleValue}
+                onchange={onLineStyleChange}
+            >
+                <option value="auto">{t("lineStyleAuto")}</option>
+                <option value="straight">{t("lineStyleStraight")}</option>
+                <option value="bend">{t("lineStyleBend")}</option>
+            </select>
+        </label>
+        {#if lineStyleValue === "bend" && routeCount === 0}
+            <div class="uml-fhint uml-line-style-hint" data-testid="line-style-bend-hint">{t("lineStyleBendHint")}</div>
+        {/if}
         {#if routeCount > 0}
             <div class="uml-route-row" data-testid="relation-route">
                 <div class="uml-fstat" data-testid="relation-route-info">{tf("relationRouteInfo", { n: routeCount })}</div>

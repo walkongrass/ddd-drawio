@@ -18,7 +18,8 @@
         addRelation,
         classifierDeleteImpact,
         clearLayoutOverrides,
-        clearRelationRouteOverride,
+        commitRelationManualRoute,
+        commitRelationRoutePointDeletion,
         contextPackageId,
         deleteClassifier,
         deleteNote,
@@ -31,7 +32,6 @@
         setClassifierLayoutOverride,
         setNoteLayoutOverride,
         setPackageLayoutOverride,
-        setRelationRouteOverride,
         updateNote,
         updateRelation,
         type RelationResult,
@@ -321,7 +321,10 @@
         Object.keys(model.layout?.packages ?? {}).length > 0 ||
             Object.keys(model.layout?.classifiers ?? {}).length > 0 ||
             Object.keys(model.layout?.notes ?? {}).length > 0 ||
-            Object.keys(model.layout?.relations ?? {}).length > 0
+            Object.keys(model.layout?.relations ?? {}).length > 0 ||
+            // 0.9.0 §22.2.4 / AC-317: any relation with a line style written (straight / bend, even
+            // without bend points) can be reset back to automatic.
+            model.relations.some((relation) => relation.lineStyle === "straight" || relation.lineStyle === "bend")
     );
     // ---- v1.10 §20.2–§20.5: use case diagram view state / derived values ----
     const ucEmpty = $derived(!hasUseCaseContent(model.useCase));
@@ -1382,17 +1385,12 @@
                 const waypoints = model.layout?.relations?.[hit.relationId] ?? [];
                 if (hit.index >= 0 && hit.index < waypoints.length) {
                     const remaining = removeRoutePoint(waypoints, hit.index);
-                    if (remaining.length === 0) {
-                        store.update((m) => {
-                            clearRelationRouteOverride(m, hit.relationId);
-                        });
-                        showToast(t("toastRelationRouteReset"));
-                    } else {
-                        store.update((m) => {
-                            setRelationRouteOverride(m, hit.relationId, remaining);
-                        });
-                        showToast(t("toastRoutePointDeleted"));
-                    }
+                    // 0.9.0 §22.2.4 / AC-316: deleting a bend point while others remain keeps / marks
+                    // "bend"; deleting the last one clears the route and returns the relation to "auto".
+                    store.update((m) => {
+                        commitRelationRoutePointDeletion(m, hit.relationId, remaining);
+                    });
+                    showToast(t(remaining.length === 0 ? "toastRelationRouteReset" : "toastRoutePointDeleted"));
                     selection = { type: "relation", id: hit.relationId };
                 }
                 return;
@@ -3522,28 +3520,29 @@
         showToast(t("toastNoteMoved"), 2800);
     }
 
-    /** v1.7 §14.2 / §14.3: route drag / waypoint drag release → persist layout.relations[id] (rounded / clamped in operations) + toast. */
+    /**
+     * v1.7 §14.2 / §14.3: route drag / waypoint drag release → persist layout.relations[id]
+     * (rounded / clamped in operations) + toast. 0.9.0 §22.2.4 / AC-315: the same store.update also
+     * marks the relation `lineStyle: "bend"`, so dragging any line (auto / straight / bend) switches it to polyline.
+     */
     function onCommitRelationRoute(id: string, points: RoutePoint[]): void {
         lastEdgeDown = { t: 0, x: 0, y: 0, id: "" };
         store.update((m) => {
-            setRelationRouteOverride(m, id, points);
+            commitRelationManualRoute(m, id, points);
         });
         showToast(t("toastRelationRouted"), 2800);
     }
 
-    /** v1.7 §14.3: double-click waypoint delete → persist remaining waypoints, or clear the route when none remain. */
+    /**
+     * v1.7 §14.3: double-click waypoint delete → persist remaining waypoints, or clear the route when none remain.
+     * 0.9.0 §22.2.4 / AC-316: remaining > 0 keeps / marks "bend"; the last point clears the route and
+     * resets the line style to automatic (same helper as the capture-phase delete path).
+     */
     function onDeleteRelationRoutePoint(id: string, remaining: RoutePoint[]): void {
-        if (remaining.length === 0) {
-            store.update((m) => {
-                clearRelationRouteOverride(m, id);
-            });
-            showToast(t("toastRelationRouteReset"));
-        } else {
-            store.update((m) => {
-                setRelationRouteOverride(m, id, remaining);
-            });
-            showToast(t("toastRoutePointDeleted"));
-        }
+        store.update((m) => {
+            commitRelationRoutePointDeletion(m, id, remaining);
+        });
+        showToast(t(remaining.length === 0 ? "toastRelationRouteReset" : "toastRoutePointDeleted"));
         selection = { type: "relation", id };
     }
 
