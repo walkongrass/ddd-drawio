@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 describe("0.10.0 §23.4 class batch delete (AC-367–372 core)", () => {
-    it("counts selected by type and cascade = delete union − selected set (package + a member already inside it)", () => {
+    it("counts selected by type and cascade = delete union − selected set (bounded context + a member already inside it)", () => {
         const model = createSampleModel();
         const items = [
             { type: "package" as const, id: "pkg-pay" },
@@ -44,12 +44,12 @@ describe("0.10.0 §23.4 class batch delete (AC-367–372 core)", () => {
 
         const text = formatClassMultiDelete(plan);
         expect(text.title).toBe("删除选中的 2 项");
-        expect(text.selectedLine).toBe("选中：类 1 个、包 1 个。");
+        expect(text.selectedLine).toBe("选中：类 1 个、限界上下文 1 个。");
         expect(text.impactLine).toBe("将一并删除：类 1 个、接口 1 个、关系 3 条。");
         expect(text.lines).toEqual([text.selectedLine, text.impactLine]);
     });
 
-    it("deduplicates overlapping selections (package + descendant package + member) and performs the deletes once", () => {
+    it("deduplicates overlapping selections (bounded context + descendant bounded context + member) and performs the deletes once", () => {
         const model: Model = {
             name: "nested",
             packages: [
@@ -219,7 +219,7 @@ describe("0.10.0 §23.5 batch delete copy (zh / en)", () => {
         ]);
         const text = formatClassMultiDelete(plan);
         expect(text.title).toBe("Delete 2 selected items");
-        expect(text.selectedLine).toBe("Selected: 1 class(es), 1 package(s).");
+        expect(text.selectedLine).toBe("Selected: 1 class(es), 1 bounded context(s).");
         expect(text.impactLine).toBe("Will also delete: 1 class(es), 1 interface(s), 3 relation(s).");
         expect(multiDeletedToast(2)).toBe("Deleted 2 selected items");
         setMessages(zh, "zh-CN");

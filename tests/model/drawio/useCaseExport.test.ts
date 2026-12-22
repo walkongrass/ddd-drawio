@@ -401,7 +401,7 @@ describe("exportProjectDiagram — multi-page rules (AC-276 / AC-277 / AC-279)",
             exportProjectDiagram(empty, { now: NOW });
         } catch (error) {
             expect((error as ProjectExportError).code).toBe("EMPTY_MODEL");
-            expect((error as ProjectExportError).message).toBe("模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
+            expect((error as ProjectExportError).message).toBe("模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界");
         }
         // class diagram empty but use case diagram non-empty is exportable, and vice versa
         expect(exportProjectDiagram(useCaseOnlyModel(), { now: NOW }).pages).toHaveLength(1);

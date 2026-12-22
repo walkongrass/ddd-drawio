@@ -152,8 +152,8 @@ describe("use case right panel — model info (AC-267 / AC-272)", () => {
         await fireEvent.click(byTestId(container, "view-tab-class"));
         await waitFor(() => expect(byTestId(container, "view-tab-class").getAttribute("aria-selected")).toBe("true"));
         const form = formEl(container);
-        expect(form.textContent).toContain("选中一个包 / 类 / 接口 / 关系");
-        expect(byTestId(container, "model-info-stats").textContent).toBe("3 个包 · 5 个类 · 1 个接口 · 5 条关系");
+        expect(form.textContent).toContain("选中一个限界上下文 / 类 / 接口 / 关系");
+        expect(byTestId(container, "model-info-stats").textContent).toBe("3 个限界上下文 · 5 个类 · 1 个接口 · 5 条关系");
     });
 });
 
@@ -717,7 +717,7 @@ describe("clear model & load sample confirm copy covers both diagrams (AC-285)",
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.textContent).toContain("清空模型");
-        expect(dialog.textContent).toContain("类图：包、类、接口、关系与备注");
+        expect(dialog.textContent).toContain("类图：限界上下文、类、接口、关系与备注");
         expect(dialog.textContent).toContain("用例图：参与者、用例、系统边界与关系");
         expect(dialog.textContent).toContain("及手动布局");
         await fireEvent.click(byTestId(container, "confirm-ok"));
@@ -789,7 +789,7 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(labels.every((text) => !/[㐀-鿿]/.test(text))).toBe(true);
     });
 
-    it("zh / en help dialog: v0.7.0 heading, seven entries (incl. compatibility note and package-drag rules) and the v0.8.0 section + helpFoot line, after v0.6.0", async () => {
+    it("zh / en help dialog: v0.7.0 heading, seven entries (incl. compatibility note and bounded context-drag rules) and the v0.8.0 section + helpFoot line, after v0.6.0", async () => {
         const zhMount = await mountPanel({ model: createSampleProjectModel(), lang: "zh_CN" });
         await fireEvent.click(zhMount.container.querySelector("#uml-btn-help") as HTMLElement);
         const zhText = byTestId(zhMount.container, "help-dialog").textContent ?? "";
@@ -799,12 +799,12 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         }
         expect(zhText).toContain("用例图仅 0.7.0 及以上识别；旧版打开并保存含用例图的工程会丢弃用例图数据（类图保留），请升级后再编辑。");
         // #102 (v1.11): v0.7.0 also documents the package-drag rules.
-        expect(zhText).toContain("拖包不重排其它元素：拖动根包或嵌套包（移动 / 改大小）松手后，其它包、类 / 接口保持拖动前的位置不动、不重排");
+        expect(zhText).toContain("拖限界上下文不重排其它元素：拖动根限界上下文或嵌套限界上下文（移动 / 改大小）松手后，其它限界上下文、类 / 接口保持拖动前的位置不动、不重排");
         // 0.8.0: helpFoot6 now carries the v1.12 §21 / Demo v15 line.
         expect(zhText).toContain("0.8.0 新增口径：规格 v1.12 正式版 §21（用例图「＋」处理与「边界处理」），行为参照 Demo v15。");
         // #102: the v6 manual-node note is limited to node drags; v1.2 package notes add the keep-in-place sentence.
         expect(zhText).toContain("拖节点松手后你看到的是：被拖节点稳稳停在落点");
-        expect(zhText).toContain("松手后其它包 / 类 / 接口保持原位不动（见 v0.7.0 说明）");
+        expect(zhText).toContain("松手后其它限界上下文 / 类 / 接口保持原位不动（见 v0.7.0 说明）");
         expect(zhText.indexOf("v0.7.0 用例图")).toBeGreaterThan(zhText.indexOf("v0.6.0 双击连线切换关系类型"));
         expect(zhText.indexOf(zhMessages.helpFoot6)).toBeGreaterThan(zhText.indexOf(zhMessages.helpFoot5));
         expect(zhText).toContain("v0.6.0 双击连线切换关系类型与模型结构树收缩 / 展开");
@@ -819,7 +819,7 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
         expect(enText).toContain("Demo v15");
         expect(enText).toContain(enMessages.helpV07_7);
         expect(enText).toContain("What you see after dragging a node and releasing");
-        expect(enText).toContain("after release every other package / class / interface keeps its position (see the v0.7.0 notes)");
+        expect(enText).toContain("after release every other bounded context / class / interface keeps its position (see the v0.7.0 notes)");
         for (const key of ["helpV07_1", "helpV07_2", "helpV07_3", "helpV07_4", "helpV07_5", "helpV07_6", "helpV07_7"]) {
             expect(enText, key).toContain(enMessages[key]);
         }
@@ -833,8 +833,8 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 describe("D3 i18n keys (zh_CN / en_US)", () => {
     it("zh / en key sets stay aligned (568 keys incl. 0.9.0 line-style, note-pick, help & update keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(598);
-        expect(Object.keys(enMessages).length).toBe(598);
+        expect(Object.keys(zhMessages).length).toBe(604);
+        expect(Object.keys(enMessages).length).toBe(604);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();

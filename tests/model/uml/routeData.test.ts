@@ -100,7 +100,7 @@ describe("normalizeModel — layout.relations (§14.4, AC-155)", () => {
         expect(normalizeModel(raw)).not.toHaveProperty("layout");
     });
 
-    it("serializes layout keys in the fixed order packages → classifiers → notes → relations", () => {
+    it("serializes layout keys in the fixed order bounded contexts → classifiers → notes → relations", () => {
         const m = baseModel();
         m.notes = [{ id: "nt-1", text: "挂线", targetKind: "relation", targetId: "r1" }];
         m.layout = { relations: { r1: [pt(10, 20)] }, notes: { "nt-1": { x: 5, y: 6 } }, classifiers: { c1: { x: 1, y: 2 } }, packages: { p1: { x: 3, y: 4 } } };
@@ -295,7 +295,7 @@ describe("route operations (§14.4, AC-155)", () => {
         expect(m).not.toHaveProperty("layout");
     });
 
-    it("deletePackage clears routes of relations removed in the cascade and keeps surviving ones", () => {
+    it("deleteBounded Context clears routes of relations removed in the cascade and keeps surviving ones", () => {
         const m = baseModel();
         m.classifiers.push(cls("c4", "库存", "class", null));
         m.relations.push(rel("r3", "ASSOCIATION", "c4", "c2"));

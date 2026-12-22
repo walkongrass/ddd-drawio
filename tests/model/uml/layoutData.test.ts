@@ -28,7 +28,7 @@ describe("schema v3 — layout normalization", () => {
         expect(createEmptyModelFile().schemaVersion).toBe(4);
     });
 
-    it("keeps valid package overrides and omits layout when empty or absent", () => {
+    it("keeps valid bounded context overrides and omits layout when empty or absent", () => {
         const normalized = normalizeModel(layoutModel());
         expect(normalized.layout).toEqual({
             packages: {
@@ -45,9 +45,9 @@ describe("schema v3 — layout normalization", () => {
         expect(normalizeModel({ name: "x", layout: { packages: {} } })).toEqual({ name: "x", packages: [], classifiers: [], relations: [] });
     });
 
-    it("drops overrides for missing packages and invalid fields, rounds and clamps", () => {
+    it("drops overrides for missing bounded contexts and invalid fields, rounds and clamps", () => {
         const normalized = normalizeModel({
-            packages: [{ id: "p1", name: "包", parentId: null }],
+            packages: [{ id: "p1", name: "限界上下文", parentId: null }],
             layout: {
                 packages: {
                     missing: { x: 1, y: 2 },
@@ -58,7 +58,7 @@ describe("schema v3 — layout normalization", () => {
         });
         expect(normalized.layout).toEqual({ packages: { p1: { x: 11, y: -20, w: 4000, h: 4 } } });
         const clamped = normalizeModel({
-            packages: [{ id: "p1", name: "包", parentId: null }],
+            packages: [{ id: "p1", name: "限界上下文", parentId: null }],
             layout: { packages: { p1: { x: -999999, y: 999999, w: -5, h: 0 } } }
         });
         expect(clamped.layout).toEqual({ packages: { p1: { x: -100000, y: 100000, w: 1, h: 1 } } });
@@ -66,7 +66,7 @@ describe("schema v3 — layout normalization", () => {
 
     it("keeps w/h-only overrides but drops an incomplete x/y pair", () => {
         const normalized = normalizeModel({
-            packages: [{ id: "p1", name: "包", parentId: null }],
+            packages: [{ id: "p1", name: "限界上下文", parentId: null }],
             layout: { packages: { p1: { x: 12, w: 320, h: 200 } } }
         });
         expect(normalized.layout).toEqual({ packages: { p1: { w: 320, h: 200 } } });
@@ -74,8 +74,8 @@ describe("schema v3 — layout normalization", () => {
 });
 
 describe("schema v3 — layout operations", () => {
-    it("sets, merges and clears overrides through setPackageLayoutOverride", () => {
-        const m = model({ packages: [pkg("p1", "包")] });
+    it("sets, merges and clears overrides through setBounded ContextLayoutOverride", () => {
+        const m = model({ packages: [pkg("p1", "限界上下文")] });
         expect(setPackageLayoutOverride(m, "missing", { x: 1, y: 2 })).toBe(false);
         expect(setPackageLayoutOverride(m, "p1", { x: 10.4, y: -5.6 })).toBe(true);
         expect(m.layout).toEqual({ packages: { p1: { x: 10, y: -6 } } });
@@ -100,14 +100,14 @@ describe("schema v3 — layout operations", () => {
         expect(clearLayoutOverrides(m)).toBe(false);
     });
 
-    it("deletePackage removes overrides of the package and all descendants", () => {
+    it("deleteBounded Context removes overrides of the bounded context and all descendants", () => {
         const m = layoutModel();
         const result = deletePackage(m, "p1");
         expect(result).not.toBeNull();
         expect(m.layout).toEqual({ packages: { p3: { x: -30, y: 20 } } });
     });
 
-    it("movePackage clears the moved package's own override but keeps its descendants' and siblings'", () => {
+    it("moveBounded Context clears the moved bounded context's own override but keeps its descendants' and siblings'", () => {
         const m = layoutModel();
         m.layout = { packages: { p1: { x: 1, y: 2 }, p2: { x: 20, y: 40 }, p3: { x: -30, y: 20 } } };
         expect(movePackage(m, "p1", null)).toBe(true);

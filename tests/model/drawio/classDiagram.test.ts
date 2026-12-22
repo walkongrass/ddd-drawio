@@ -92,7 +92,7 @@ describe("XML skeleton and ordering", () => {
         expect(build.xml).toContain('<mxCell id="1" parent="0" />');
     });
 
-    it("orders cells: packages+tab → classifiers+children → relations+multiplicities", () => {
+    it("orders cells: bounded contexts+tab → classifiers+children → relations+multiplicities", () => {
         const doc = parse(build.xml);
         const ids = cells(doc).map((c) => c.getAttribute("id"));
         expect(ids.slice(0, 8)).toEqual([
@@ -358,7 +358,7 @@ describe("packages", () => {
         ]);
     });
 
-    it("renders the empty package as a minimal 172×50 container with only its tab", () => {
+    it("renders the empty bounded context as a minimal 172×50 container with only its tab", () => {
         const empty = cell(nested, "pkg-p-empty");
         expect([geometry(empty).getAttribute("width"), geometry(empty).getAttribute("height")]).toEqual(["172", "50"]);
         const children = cells(nested).filter((c) => c.getAttribute("parent") === "pkg-p-empty").map((c) => c.getAttribute("id"));

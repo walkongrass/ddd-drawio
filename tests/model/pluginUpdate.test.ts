@@ -34,7 +34,7 @@ import { PLUGIN_VERSION } from "@/version";
 // to this plugin (package ddd-drawio, siyuan-uml-ddd-update-* keys).
 
 describe("update constants and version constant (§22.4.2)", () => {
-    it("uses the ddd-drawio package name, keys and TTL", () => {
+    it("uses the ddd-drawio bounded context name, keys and TTL", () => {
         expect(UPDATE_PACKAGE_NAME).toBe("ddd-drawio");
         expect(UPDATE_CHECK_TTL_MS).toBe(30 * 60 * 1000);
         expect(UPDATE_CACHE_KEY).toBe("siyuan-uml-ddd-update-check-v1");
@@ -55,7 +55,7 @@ describe("update constants and version constant (§22.4.2)", () => {
         expect(viteConfig).toContain('readFileSync(resolve(import.meta.dirname, "package.json")');
         expect(viteConfig).toMatch(/__APP_VERSION__:\s*JSON\.stringify\(pkg\.version\)/);
         const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
-        expect(pkg.version).toBe("0.10.0");
+        expect(pkg.version).toBe("0.11.0");
     });
 });
 
@@ -111,7 +111,7 @@ describe("truncateUpdateReason", () => {
     });
 });
 
-describe("getUpdatedPackage parsing", () => {
+describe("getUpdatedBounded Context parsing", () => {
     const hit = {
         installed: { name: UPDATE_PACKAGE_NAME, version: "0.8.1", disallowUpdate: false },
         available: { name: UPDATE_PACKAGE_NAME, version: "0.9.0", disallowUpdate: false }
@@ -130,7 +130,7 @@ describe("getUpdatedPackage parsing", () => {
         expect(parseUpdatedPackage({ plugins: [blocked] })?.disallowUpdate).toBe(true);
     });
 
-    it("ignores other packages and malformed payloads", () => {
+    it("ignores other bounded contexts and malformed payloads", () => {
         expect(parseUpdatedPackage({ plugins: [] })).toBeNull();
         expect(
             parseUpdatedPackage({ plugins: [{ installed: { name: "other" }, available: { name: "other", version: "2.0.0" } }] })
@@ -146,7 +146,7 @@ describe("getUpdatedPackage parsing", () => {
         expect(parseUpdatedPackage([])).toBeNull();
     });
 
-    it("queries getUpdatedPackage with only the frontend", async () => {
+    it("queries getUpdatedBounded Context with only the frontend", async () => {
         const transport = vi.fn().mockResolvedValue({ plugins: [hit] });
         const detected = await detectAvailableUpdate(transport, "desktop");
         expect(detected).toEqual({ latestVersion: "0.9.0", currentVersion: "0.8.1", disallowUpdate: false });
@@ -155,7 +155,7 @@ describe("getUpdatedPackage parsing", () => {
 });
 
 describe("update transport call", () => {
-    it("sends the exact updateBazaarPackage payload including keyword", async () => {
+    it("sends the exact updateBazaarBounded Context payload including keyword", async () => {
         const transport = vi.fn().mockResolvedValue(null);
         await requestPluginUpdate(transport, "desktop");
         expect(transport).toHaveBeenCalledWith("/api/bazaar/updateBazaarPackage", {
@@ -166,7 +166,7 @@ describe("update transport call", () => {
         });
     });
 
-    it("sends the exact updateBazaarPackage payload for the other desktop frontends", async () => {
+    it("sends the exact updateBazaarBounded Context payload for the other desktop frontends", async () => {
         const transport = vi.fn().mockResolvedValue(null);
         await requestPluginUpdate(transport, "browser-desktop");
         expect(transport).toHaveBeenCalledWith("/api/bazaar/updateBazaarPackage", {
@@ -287,7 +287,7 @@ describe("plugin update controller", () => {
         });
     });
 
-    it("stays idle when the kernel reports no outdated package", async () => {
+    it("stays idle when the kernel reports no outdated bounded context", async () => {
         const controller = createPluginUpdateController({
             currentVersion: "0.9.0",
             frontend: "desktop",
@@ -522,7 +522,7 @@ describe("plugin update controller", () => {
             update: async () => {
                 attempts += 1;
                 if (attempts === 1) {
-                    throw new Error("marketplace package update not allowed");
+                    throw new Error("marketplace bounded context update not allowed");
                 }
                 return null;
             }
@@ -686,11 +686,11 @@ describe("plugin update controller", () => {
         await controller.check();
         expect(get(controller).phase).toBe("available");
 
-        hoisted.fetchSyncPost.mockResolvedValue({ code: 1, msg: "marketplace package update not allowed", data: null });
+        hoisted.fetchSyncPost.mockResolvedValue({ code: 1, msg: "marketplace bounded context update not allowed", data: null });
         expect(await controller.update()).toBe(false);
         const state = get(controller);
         expect(state.phase).toBe("failed");
-        expect(state.error).toBe("marketplace package update not allowed");
+        expect(state.error).toBe("marketplace bounded context update not allowed");
         expect(hoisted.fetchSyncPost).toHaveBeenLastCalledWith("/api/bazaar/updateBazaarPackage", {
             packageType: "plugins",
             packageName: "ddd-drawio",

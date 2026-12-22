@@ -26,8 +26,8 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        // 0.11.0 D2: 598 keys per locale (592 from 0.10.0 + toastUndo/toastRedo + 3 line-style command names + toastLineStyleSet).
-        expect(Object.keys(zh).length).toBe(598);
+        // 0.11.0 D3: 604 keys per locale (598 from D2 + helpH5V11 + helpV11_1..4 + helpFoot9).
+        expect(Object.keys(zh).length).toBe(604);
     });
 
     it("have non-empty strings with matching placeholders", () => {
@@ -135,12 +135,12 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             expect(noun("treeNounInterface", 0)).toBe("interfaces");
             expect(noun("treeNounInterface", 1)).toBe("interface");
             expect(noun("treeNounInterface", 3)).toBe("interfaces");
-            expect(noun("exportNounPackage", 1)).toBe("package");
+            expect(noun("exportNounPackage", 1)).toBe("bounded context");
             expect(noun("exportNounAttribute", 12)).toBe("attributes");
 
             setMessages(zh, "zh_CN");
-            expect(noun("treeNounPackage", 1)).toBe("包");
-            expect(noun("treeNounPackage", 3)).toBe("包");
+            expect(noun("treeNounPackage", 1)).toBe("限界上下文");
+            expect(noun("treeNounPackage", 3)).toBe("限界上下文");
             expect(noun("exportNounInterface", 1)).toBe("个接口");
             expect(noun("exportNounInterface", 2)).toBe("个接口");
         } finally {

@@ -49,7 +49,7 @@ export function avoidMovedList(model: Model, moved: readonly string[]): string[]
         } else if (kind === "pkg") {
             const pkg = model.packages.find((item) => item.id === id);
             if (pkg) {
-                out.push(english ? `package “${packageTreeName(pkg)}”` : `「${packageTreeName(pkg)}」包`);
+                out.push(english ? `bounded context “${packageTreeName(pkg)}”` : `「${packageTreeName(pkg)}」限界上下文`);
             }
         } else if (kind === "actor" || kind === "boundary" || kind === "usecase") {
             // v1.10 §20.5.3: use case shapes report their plain display names (spec toast example:

@@ -58,8 +58,8 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
-    it("drags a root package frame: frozen frame keeps other roots fixed, release commits {x,y} + pins and other roots stay put", async () => {
+describe("bounded context drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
+    it("drags a root bounded context frame: frozen frame keeps other roots fixed, release commits {x,y} + pins and other roots stay put", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -88,7 +88,7 @@ describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
                 "pkg-product": { x: 416, y: 372 }
             }
         });
-        expect(byTestId(container, "toast").textContent).toBe("已移动「商品」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        expect(byTestId(container, "toast").textContent).toBe("已移动「商品」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局）");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
         expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(false);
 
@@ -104,7 +104,7 @@ describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
         expect(xml).toContain('<mxGeometry x="416" y="372" width="217" height="152" as="geometry" />');
     });
 
-    it("moving a root package past the left edge: frozen negative coords, then normalization shift + scroll compensation", async () => {
+    it("moving a root bounded context past the left edge: frozen negative coords, then normalization shift + scroll compensation", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -145,12 +145,12 @@ describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
         expect(stage.style.transform).toBe("");
         // Compensation uses the scroll offset captured before the drag (100), not the snapped 0.
         expect(scroller.scrollLeft).toBe(444);
-        expect(byTestId(container, "toast").textContent).toBe("已移动「订单」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        expect(byTestId(container, "toast").textContent).toBe("已移动「订单」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局）");
         const xml = validatedXml(store);
         expect(xml).toContain('<mxGeometry x="28" y="28" width="332" height="338" as="geometry" />');
     });
 
-    it("cancels a package move with Escape: pending geometry is discarded and nothing is committed", async () => {
+    it("cancels a bounded context move with Escape: pending geometry is discarded and nothing is committed", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -167,7 +167,7 @@ describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
         expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(false);
     });
 
-    it("divides the package drag delta by zoom at 50%", async () => {
+    it("divides the bounded context drag delta by zoom at 50%", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -192,7 +192,7 @@ describe("package drag to move (AC-42, AC-49, AC-44; v1.11 §2.5 pins)", () => {
     });
 });
 
-describe("nested packages (AC-43)", () => {
+describe("nested bounded contexts (AC-43)", () => {
     function nestedPkgModel() {
         return {
             name: "nested",
@@ -208,7 +208,7 @@ describe("nested packages (AC-43)", () => {
         };
     }
 
-    it("drags a nested package past the parent's right / bottom edge: the parent expands in real time (AC-73)", async () => {
+    it("drags a nested bounded context past the parent's right / bottom edge: the parent expands in real time (AC-73)", async () => {
         const model = nestedPkgModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -230,7 +230,7 @@ describe("nested packages (AC-43)", () => {
             packages: { parent: { x: 28, y: 28 }, child: { x: 516, y: 534 } },
             classifiers: { p: { x: 32, y: 158 } }
         });
-        expect(byTestId(container, "toast").textContent).toBe("已移动「子」包（位置已保存、导出同步；「重置布局」可恢复自动布局）");
+        expect(byTestId(container, "toast").textContent).toBe("已移动「子」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局）");
         // Committed layout: the parent's natural size encloses the manual child (516 + 184 + 16 × 534 + 108 + 16).
         const after = computeClassLayout(store.getState().file.model, "zh");
         expect(after.pkgNatural["parent"]).toEqual({ w: 716, h: 658 });
@@ -240,7 +240,7 @@ describe("nested packages (AC-43)", () => {
         validatedXml(store);
     });
 
-    it("resizes a nested package right / down past the parent's old frame: parent expands, left / top stay clamped (AC-74)", async () => {
+    it("resizes a nested bounded context right / down past the parent's old frame: parent expands, left / top stay clamped (AC-74)", async () => {
         const model = nestedPkgModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -265,7 +265,7 @@ describe("nested packages (AC-43)", () => {
             classifiers: { c: { x: 16, y: 34 }, p: { x: 32, y: 230 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
-            "已调整「子」包大小（284 × 188，导出同步；已自动避让重叠：「P」 移到最近空位）"
+            "已调整「子」限界上下文大小（284 × 188，导出同步；已自动避让重叠：「P」 移到最近空位）"
         );
         const after = computeClassLayout(store.getState().file.model, "zh");
         expect(after.pkgNatural["parent"]).toEqual({ w: 316, h: 304 });
@@ -273,7 +273,7 @@ describe("nested packages (AC-43)", () => {
         validatedXml(store);
     });
 
-    it("nested package w handle stops at the parent's inner padding (16) and keeps the right edge", async () => {
+    it("nested bounded context w handle stops at the parent's inner padding (16) and keeps the right edge", async () => {
         const model = nestedPkgModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -295,13 +295,13 @@ describe("nested packages (AC-43)", () => {
             // 0.11.0 §24.3: the w handle clamped at the padding (δ = 0) → c stays at (16, 34).
             classifiers: { c: { x: 16, y: 34 }, p: { x: 32, y: 158 } }
         });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「子」包大小（184 × 108，导出同步）");
+        expect(byTestId(container, "toast").textContent).toBe("已调整「子」限界上下文大小（184 × 108，导出同步）");
         validatedXml(store);
     });
 });
 
-describe("package resize handles (AC-43, AC-49)", () => {
-    it("shows 8 handles with matching cursors for the selected package only and resizes via se", async () => {
+describe("bounded context resize handles (AC-43, AC-49)", () => {
+    it("shows 8 handles with matching cursors for the selected bounded context only and resizes via se", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -345,7 +345,7 @@ describe("package resize handles (AC-43, AC-49)", () => {
             }
         });
         expect(byTestId(container, "toast").textContent).toBe(
-            "已调整「商品」包大小（257 × 182，导出同步；已自动避让重叠：「支付」包 移到最近空位）"
+            "已调整「商品」限界上下文大小（257 × 182，导出同步；已自动避让重叠：「支付」限界上下文 移到最近空位）"
         );
         expect(container.querySelector(".uml-pkg-frame.is-selected")?.getAttribute("data-pkg")).toBe("pkg-product");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
@@ -377,7 +377,7 @@ describe("package resize handles (AC-43, AC-49)", () => {
             // 0.11.0 §24.3 (AC-397): the inner member n-product is pinned at (16, 34).
             classifiers: { "n-product": { x: 16, y: 34 } }
         });
-        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（217 × 152，导出同步）");
+        expect(byTestId(container, "toast").textContent).toBe("已调整「商品」限界上下文大小（217 × 152，导出同步）");
     });
 
     it("nw handle moves the origin and grows both axes (including negative y)", async () => {
@@ -406,7 +406,7 @@ describe("package resize handles (AC-43, AC-49)", () => {
             classifiers: { "n-product": { x: 46, y: 54 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
-            "已调整「商品」包大小（247 × 172，导出同步；已自动避让重叠：「订单」包 移到最近空位）"
+            "已调整「商品」限界上下文大小（247 × 172，导出同步；已自动避让重叠：「订单」限界上下文 移到最近空位）"
         );
         // x = 12 / y = 8 overflow the top-left margin → shift (16, 20), page y of 商品 = 28.
         const after = computeClassLayout(store.getState().file.model, "zh");
@@ -443,7 +443,7 @@ describe("package resize handles (AC-43, AC-49)", () => {
             classifiers: { "n-product": { x: 436, y: 34 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
-            "已调整「商品」包大小（637 × 152，导出同步；已自动避让重叠：「订单」包 移到最近空位）"
+            "已调整「商品」限界上下文大小（637 × 152，导出同步；已自动避让重叠：「订单」限界上下文 移到最近空位）"
         );
         const after = computeClassLayout(store.getState().file.model, "zh");
         expect(after.shift).toEqual({ x: 62, y: 0 });
@@ -492,7 +492,7 @@ describe("reset layout (AC-45)", () => {
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
         );
         expect(byTestId(container, "confirm-ok").textContent?.trim()).toBe("重置布局");
         await fireEvent.click(byTestId(container, "confirm-cancel"));
@@ -512,7 +512,7 @@ describe("reset layout (AC-45)", () => {
     });
 });
 
-describe("nested package move with a growing ancestor (v1.11 §17.4 #2 / §17.7, #102)", () => {
+describe("nested bounded context move with a growing ancestor (v1.11 §17.4 #2 / §17.7, #102)", () => {
     /** R (204×100 @28,28) with nested P (rel 16,34); C (172×50 @258,28). */
     function nestedGrowthModel(): Model {
         return {
@@ -551,7 +551,7 @@ describe("nested package move with a growing ancestor (v1.11 §17.4 #2 / §17.7,
             packages: { R: { x: 28, y: 28 }, C: { x: 258, y: 28 }, P: { x: 32, y: 34 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
-            "已移动「P」包（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「P」包 移到最近空位）"
+            "已移动「P」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「P」限界上下文 移到最近空位）"
         );
         const after = computeClassLayout(store.getState().file.model, "zh");
         expect(after.pkgBoxes.R).toMatchObject({ x: 28, y: 28, w: 220, h: 100 });
@@ -561,7 +561,7 @@ describe("nested package move with a growing ancestor (v1.11 §17.4 #2 / §17.7,
     });
 });
 
-describe("pinned package drag persistence (v1.11 §2.5, #102)", () => {
+describe("pinned bounded context drag persistence (v1.11 §2.5, #102)", () => {
     it("saves the pinned layout and reopens with the same positions (save / reopen consistent)", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");

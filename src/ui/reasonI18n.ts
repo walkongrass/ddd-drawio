@@ -23,9 +23,9 @@ const FIXED: Record<string, string> = {
     "关联类不能是该关系的起点或终点": "The association class cannot be an endpoint of this relation",
     "存在无效的关系": "Invalid relation",
     "存在重复的关系": "Duplicate relation",
-    "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界":
-        "Empty model: add at least 1 class, interface or package, or 1 use case, actor or system boundary",
-    "模型为空：至少添加 1 个类、接口或包": "Empty model: add at least 1 class, interface or package",
+    "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界":
+        "Empty model: add at least 1 class, interface or bounded context, or 1 use case, actor or system boundary",
+    "模型为空：至少添加 1 个类、接口或限界上下文": "Empty model: add at least 1 class, interface or bounded context",
     // ---- Use case diagram (v1.10 §20) ----
     参与者名称不能为空: "Actor name cannot be empty",
     用例名称不能为空: "Use case name cannot be empty",
@@ -39,7 +39,7 @@ const FIXED: Record<string, string> = {
         "“Generalization” can only go from an actor to an actor or from a use case to a use case",
     "这两个元素之间没有可用的关系类型": "No relation type is available between these two elements",
     "关系的起点和终点不能是同一个元素": "Start and end of a relation cannot be the same element",
-    "包名称不能为空": "Package name cannot be empty",
+    "限界上下文名称不能为空": "Bounded context name cannot be empty",
     "类名称不能为空": "Class name cannot be empty",
     "接口名称不能为空": "Interface name cannot be empty",
     "工程名称不能为空": "Project name cannot be empty",
@@ -93,7 +93,7 @@ export function localizeReason(reason: string, english: boolean): string {
     if (tooLong) {
         const map: Record<string, string> = {
             工程名称: "Project name",
-            包名称: "Package name",
+            限界上下文名称: "Bounded context name",
             类名称: "Class name",
             接口名称: "Interface name",
             关系标签: "Relation label",

@@ -14,7 +14,7 @@ describe("ModelPanel — empty state and sample model", () => {
         const { container } = await mountPanel();
         expect(queryByTestId(container, "empty-state")).not.toBeNull();
         expect(queryByTestId(container, "tree-empty")).not.toBeNull();
-        expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("0 限界上下文 · 0 类 · 0 接口");
         expect(byTestId(container, "canvas-caption").textContent).toContain("实时预览 · 类图（与导出 .drawio 同布局）");
         expect(container.querySelector(".uml-diagram")).toBeNull();
         // Model info form: red bar until a name is entered.
@@ -33,7 +33,7 @@ describe("ModelPanel — empty state and sample model", () => {
     it("loads the sample model from the empty state (AC-01)", async () => {
         const { container, store } = await mountPanel();
         await fireEvent.click(byTestId(container, "empty-sample"));
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
         expect(queryByTestId(container, "empty-state")).toBeNull();
         expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
         // v0.2.0 §10.4 作用域: loading the sample replaces only the project's content — the project name is kept ("" here).
@@ -50,7 +50,7 @@ describe("ModelPanel — empty state and sample model", () => {
             expect.arrayContaining(["«package» 订单", "«package» 商品", "«package» 支付", "订单项", "0..*", "1", "发起支付"])
         );
         // Model info form stats.
-        expect(byTestId(container, "model-info-stats").textContent).toBe("3 个包 · 5 个类 · 1 个接口 · 5 条关系");
+        expect(byTestId(container, "model-info-stats").textContent).toBe("3 个限界上下文 · 5 个类 · 1 个接口 · 5 条关系");
     });
 
     it("asks for confirmation before replacing a non-empty model with the sample", async () => {
@@ -67,7 +67,7 @@ describe("ModelPanel — empty state and sample model", () => {
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
         await fireEvent.click(byTestId(container, "confirm-ok"));
         expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
     });
 
     it("clears the model after confirmation", async () => {
@@ -77,14 +77,14 @@ describe("ModelPanel — empty state and sample model", () => {
         await fireEvent.click(byTestId(container, "confirm-ok"));
         expect(byTestId(container, "toast").textContent).toBe("已清空模型");
         expect(queryByTestId(container, "empty-state")).not.toBeNull();
-        expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("0 限界上下文 · 0 类 · 0 接口");
         // Clearing keeps the project name (spec v1.4 §10.4 作用域).
         expect(store.getState().file.model.name).toBe("电商订单系统");
     });
 });
 
-describe("ModelPanel — tree, package and classifier CRUD", () => {
-    it("shows the tree in the spec order and respects the package context for add buttons", async () => {
+describe("ModelPanel — tree, bounded context and classifier CRUD", () => {
+    it("shows the tree in the spec order and respects the bounded context context for add buttons", async () => {
         const { container } = await mountPanel({ model: sample() });
         const rows = Array.from(container.querySelectorAll(".uml-tree [data-sel]")).map((el) => el.getAttribute("data-sel"));
         expect(rows).toEqual([
@@ -113,17 +113,17 @@ describe("ModelPanel — tree, package and classifier CRUD", () => {
         expect(treeRows[productIdx + 1].getAttribute("data-sel")?.startsWith("classifier:")).toBe(true);
     });
 
-    it("creates top-level packages and nested sub-packages, focusing the name input", async () => {
+    it("creates top-level bounded contexts and nested nested contexts, focusing the name input", async () => {
         const { container, store } = await mountPanel();
         await fireEvent.click(byTestId(container, "add-package"));
-        expect(byTestId(container, "form-title").textContent).toBe("新包");
+        expect(byTestId(container, "form-title").textContent).toBe("新限界上下文");
         const pkgInput = container.querySelector('input[data-bind="pkg.name"]') as HTMLInputElement;
         expect(document.activeElement).toBe(pkgInput);
         await fireEvent.input(pkgInput, { target: { value: "订单" } });
         expect(byTestId(container, "form-title").textContent).toBe("订单");
         // Sub-package via the package form.
         await fireEvent.click(container.querySelector('[data-act="add-subpkg"]') as HTMLElement);
-        expect(byTestId(container, "form-title").textContent).toBe("新子包");
+        expect(byTestId(container, "form-title").textContent).toBe("新子限界上下文");
         expect(store.getState().file.model.packages).toHaveLength(2);
         const child = store.getState().file.model.packages[1];
         expect(child.parentId).toBe(store.getState().file.model.packages[0].id);
@@ -133,7 +133,7 @@ describe("ModelPanel — tree, package and classifier CRUD", () => {
         expect(optionValues).toEqual(["", store.getState().file.model.packages[0].id]);
     });
 
-    it("renames packages live in tree and preview, and moves them via the parent select", async () => {
+    it("renames bounded contexts live in tree and preview, and moves them via the parent select", async () => {
         const { container, store } = await mountPanel({ model: sample() });
         await fireEvent.click(container.querySelector('[data-sel="package:pkg-product"]') as HTMLElement);
         const pkgInput = container.querySelector('input[data-bind="pkg.name"]') as HTMLInputElement;
@@ -149,15 +149,15 @@ describe("ModelPanel — tree, package and classifier CRUD", () => {
         expect(row.getAttribute("style")).toContain("padding-left: 34px");
     });
 
-    it("deletes a package after confirmation listing the cascade counts", async () => {
+    it("deletes a bounded context after confirmation listing the cascade counts", async () => {
         const { container, store } = await mountPanel({ model: sample() });
         await fireEvent.click(container.querySelector('[data-sel="package:pkg-pay"]') as HTMLElement);
         await fireEvent.click(container.querySelector('[data-act="del-pkg"]') as HTMLElement);
         const dialog = byTestId(container, "confirm-dialog");
         const lines = within(dialog).getAllByTestId("confirm-line").map((el) => el.textContent);
-        expect(lines).toEqual(["删除包「支付」？", "其下 0 个子包、2 个类、1 个接口、3 条关系将一并删除。"]);
+        expect(lines).toEqual(["删除限界上下文「支付」？", "其下 0 个子限界上下文、2 个类、1 个接口、3 条关系将一并删除。"]);
         await fireEvent.click(byTestId(container, "confirm-ok"));
-        expect(byTestId(container, "toast").textContent).toBe("已删除包");
+        expect(byTestId(container, "toast").textContent).toBe("已删除限界上下文");
         expect(store.getState().file.model.packages.map((p) => p.id)).toEqual(["pkg-order", "pkg-product"]);
         expect(store.getState().file.model.classifiers).toHaveLength(3);
         expect(store.getState().file.model.relations.map((r) => r.id)).toEqual(["e-order-items", "e-item-product"]);
@@ -165,7 +165,7 @@ describe("ModelPanel — tree, package and classifier CRUD", () => {
         expect(queryByTestId(container, "model-name-error")).not.toBeNull();
     });
 
-    it("edits classifier name, package and abstract flag; interfaces have no abstract checkbox", async () => {
+    it("edits classifier name, bounded context and abstract flag; interfaces have no abstract checkbox", async () => {
         const { container, store } = await mountPanel({ model: sample() });
         await fireEvent.click(container.querySelector('[data-sel="classifier:n-product"]') as HTMLElement);
         expect(byTestId(container, "form-title").textContent).toBe("商品 Product");

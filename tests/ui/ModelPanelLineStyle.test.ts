@@ -12,9 +12,9 @@ const TOAST_ROUTED = "已调整连线走线（位置已保存、导出同步；�
 const TOAST_POINT_DELETED = "已删除折点（走线已保存、导出同步）";
 const TOAST_ROUTE_RESET = "已恢复自动走线";
 const ZH_RESET_LINE =
-    "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？";
+    "将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？";
 const EN_RESET_LINE =
-    "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?";
+    "All manually adjusted bounded context positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?";
 
 function cls(id: string, name: string, attributes: string[] = []): Classifier {
     return {

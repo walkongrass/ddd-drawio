@@ -104,13 +104,13 @@ describe("nodeMetrics", () => {
 describe("sample model layout", () => {
     const layout = computeClassLayout(sampleZhModel(), "zh");
 
-    it("matches the frozen page size and package pre-order", () => {
+    it("matches the frozen page size and bounded context pre-order", () => {
         expect(layout.width).toBe(1029);
         expect(layout.height).toBe(394);
         expect(layout.pkgOrder).toEqual(["pkg-order", "pkg-product", "pkg-pay"]);
     });
 
-    it("places the three top-level packages in one row at the page margin", () => {
+    it("places the three top-level bounded contexts in one row at the page margin", () => {
         expect(layout.pkgBoxes["pkg-order"]).toMatchObject({ x: 28, y: 28, w: 332, h: 338 });
         expect(layout.pkgBoxes["pkg-product"]).toMatchObject({ x: 386, y: 28, w: 217, h: 152 });
         expect(layout.pkgBoxes["pkg-pay"]).toMatchObject({ x: 629, y: 28, w: 372, h: 336 });
@@ -119,7 +119,7 @@ describe("sample model layout", () => {
         expect(layout.pkgBoxes["pkg-pay"].x - (layout.pkgBoxes["pkg-product"].x + layout.pkgBoxes["pkg-product"].w)).toBe(26);
     });
 
-    it("stacks classes inside a package, centered, with gaps and padding", () => {
+    it("stacks classes inside a bounded context, centered, with gaps and padding", () => {
         const pkg = layout.pkgBoxes["pkg-order"];
         const a = layout.boxes["n-order-item"];
         const b = layout.boxes["n-order"];
@@ -138,7 +138,7 @@ describe("sample model layout", () => {
         expect(pkg.y + pkg.h - (b.y + b.h)).toBe(CLASS_GEOM.PKG_PAD);
     });
 
-    it("computes every class box inside its package and the page", () => {
+    it("computes every class box inside its bounded context and the page", () => {
         for (const [id, box] of Object.entries(layout.boxes)) {
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.y).toBeGreaterThanOrEqual(0);
@@ -197,7 +197,7 @@ describe("sample model layout", () => {
 });
 
 describe("layout edge cases", () => {
-    it("supports 3-level package nesting with relative containment", () => {
+    it("supports 3-level bounded context nesting with relative containment", () => {
         const layout = computeClassLayout(nestedModel(), "zh");
         const platform = layout.pkgBoxes["p-platform"];
         const order = layout.pkgBoxes["p-order"];
@@ -227,7 +227,7 @@ describe("layout edge cases", () => {
         expect([layout.width, layout.height]).toEqual([380, 240]);
     });
 
-    it("boundary-empty: empty package + member-less class, minimal height 240", () => {
+    it("boundary-empty: empty bounded context + member-less class, minimal height 240", () => {
         const layout = computeClassLayout(boundaryEmptyModel(), "zh");
         expect(layout.pkgBoxes["p-empty"]).toMatchObject({ w: 172, h: 50 });
         expect(layout.metrics["n-empty"]).toMatchObject({ attrH: 14, methH: 14 });

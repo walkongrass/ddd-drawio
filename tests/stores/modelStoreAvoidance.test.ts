@@ -413,8 +413,8 @@ describe("modelStore — §17.9 on-demand opens (switch / legacy migration / cop
     });
 });
 
-describe("modelStore — §17.9 nested sub-package / negative world coordinates / AC-197 on open", () => {
-    it("nested sub-package overlap on open: legalised overrides are written back and the reopened file is idempotent", async () => {
+describe("modelStore — §17.9 nested nested context / negative world coordinates / AC-197 on open", () => {
+    it("nested nested context overlap on open: legalised overrides are written back and the reopened file is idempotent", async () => {
         const packages: PackageNode[] = [
             { id: "outer", parentId: null, name: "外" },
             { id: "inner", parentId: "outer", name: "内" }
@@ -448,7 +448,7 @@ describe("modelStore — §17.9 nested sub-package / negative world coordinates 
     it("negative world coordinates on open: the yielded root node keeps negative coordinates (page shift normalises) and the write-back is idempotent", async () => {
         const model: Model = {
             name: "负坐标",
-            packages: [{ id: "p", parentId: null, name: "包P" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
             classifiers: [cls("r1", "R1"), cls("r2", "R2")],
             relations: [],
             layout: { classifiers: { r1: { x: -200, y: -100 }, r2: { x: -120, y: -100 } } }
@@ -472,10 +472,10 @@ describe("modelStore — §17.9 nested sub-package / negative world coordinates 
         reopened.dispose();
     });
 
-    it("AC-197 on open: manual package p1 + manual node b + auto nodes → only b yields, p1 keeps its override", async () => {
+    it("AC-197 on open: manual bounded context p1 + manual node b + auto nodes → only b yields, p1 keeps its override", async () => {
         const model: Model = {
             name: "AC-197",
-            packages: [{ id: "p1", parentId: null, name: "包P" }],
+            packages: [{ id: "p1", parentId: null, name: "限界上下文P" }],
             classifiers: [cls("a", "订单 Order", "p1"), cls("b", "订单行 OrderItem", "p1"), cls("c", "客户 Customer", "p1")],
             relations: [],
             layout: { packages: { p1: { x: 400, y: 28 } }, classifiers: { b: { x: 16, y: 122 } } }

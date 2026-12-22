@@ -20,12 +20,12 @@ const CASES: GoldenCase[] = [
     { name: "sample-zh (sample model, zh)", file: "tests/golden/sample-zh.drawio", model: sampleZhModel, lang: "zh" },
     { name: "sample-en (sample model, en)", file: "tests/golden/sample-en.drawio", model: sampleZhModel, lang: "en" },
     { name: "special-chars (escaping + fontStyle markers)", file: "tests/golden/special-chars.drawio", model: specialModel, lang: "zh" },
-    { name: "nested (3-level packages, empty pkg, unassigned, 6 kinds)", file: "tests/golden/nested.drawio", model: nestedModel, lang: "zh" },
+    { name: "nested (3-level bounded contexts, empty pkg, unassigned, 6 kinds)", file: "tests/golden/nested.drawio", model: nestedModel, lang: "zh" },
     { name: "boundary-empty (empty pkg + member-less class, min height)", file: "tests/golden/boundary-empty.drawio", model: boundaryEmptyModel, lang: "zh" },
     { name: "overrides (root move + resize, negative x left overflow)", file: "tests/golden/overrides.drawio", model: overridesModel, lang: "zh" },
-    { name: "node-overrides (in-package manual node + root-level negative x/y)", file: "tests/golden/node-overrides.drawio", model: nodeOverridesModel, lang: "zh" },
+    { name: "node-overrides (in-bounded context manual node + root-level negative x/y)", file: "tests/golden/node-overrides.drawio", model: nodeOverridesModel, lang: "zh" },
     { name: "directed-association (7th kind + association class)", file: "tests/golden/directed-association.drawio", model: directedAssociationModel, lang: "zh" },
-    { name: "notes (class / package / relation + association class + manual position + shift)", file: "tests/golden/notes.drawio", model: notesModel, lang: "zh" },
+    { name: "notes (class / bounded context / relation + association class + manual position + shift)", file: "tests/golden/notes.drawio", model: notesModel, lang: "zh" },
     { name: "manual-route (manual waypoints, negative shift, association class + note)", file: "tests/golden/manual-route.drawio", model: manualRouteModel, lang: "zh" }
 ];
 

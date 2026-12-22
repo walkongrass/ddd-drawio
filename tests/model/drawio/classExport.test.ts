@@ -119,13 +119,13 @@ describe("checkExportGate (spec §6.1)", () => {
 
         const empty = createEmptyModel("有名字");
         const gate2 = checkExportGate(empty);
-        expect(gate2.toast).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
+        expect(gate2.toast).toBe("无法导出：模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界");
         expect(gate2.first?.code).toBe("model.empty");
     });
 
-    it("blocks unnamed packages, classes and interfaces and locates them", () => {
+    it("blocks unnamed bounded contexts, classes and interfaces and locates them", () => {
         const pkgGate = checkExportGate(model({ packages: [pkg("p1", " ")] }));
-        expect(pkgGate.toast).toBe("无法导出：包名称不能为空");
+        expect(pkgGate.toast).toBe("无法导出：限界上下文名称不能为空");
         expect(pkgGate.first).toMatchObject({ ownerKind: "package", ownerId: "p1" });
 
         const classGate = checkExportGate(model({ classifiers: [cls("c1", "")] }));

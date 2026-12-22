@@ -50,7 +50,7 @@ describe("help dialog v0.6.0 entries & foot (AC-216 / AC-236)", () => {
         expect(text).toContain("模型结构树收缩 / 展开");
         expect(text).toContain("点箭头只切换折叠，不改变选中");
         expect(text).toContain("折叠状态为纯视图而不持久化");
-        expect(text).toContain("手动折叠含当前选中项的包时保持折叠（画布 / 右栏仍高亮，树中无高亮行）");
+        expect(text).toContain("手动折叠含当前选中项的限界上下文时保持折叠（画布 / 右栏仍高亮，树中无高亮行）");
         // Foot names the frozen spec v1.9 and Demo v12.
         expect(text).toContain(ZH.foot);
         expect(text).toContain("规格 v1.9 正式版 §18（双击连线切换关系类型）/ §19（模型结构树收缩 / 展开）");

@@ -57,22 +57,22 @@ function makeModel(packages: PackageNode[], classifiers: Classifier[]): Model {
 /** p-one with c-one; two unassigned nodes (u-one class, u-two interface) → group row present. */
 function groupModel(): Model {
     return makeModel(
-        [pkg("p-one", "包一")],
-        [cls("c-one", "包内类", "class", "p-one"), cls("u-one", "游离类一", "class", null), cls("u-two", "游离接口", "interface", null)]
+        [pkg("p-one", "限界上下文一")],
+        [cls("c-one", "上下文内类", "class", "p-one"), cls("u-one", "游离类一", "class", null), cls("u-two", "游离接口", "interface", null)]
     );
 }
 
 /** p-root → p-child → p-grand nested; plus a leaf package p-empty. n-root / n-child / n-grand under the chain. */
 function nestedModel(): Model {
     return makeModel(
-        [pkg("p-root", "根包"), pkg("p-child", "子包", "p-root"), pkg("p-grand", "孙包", "p-child"), pkg("p-empty", "空包")],
+        [pkg("p-root", "根限界上下文"), pkg("p-child", "子限界上下文", "p-root"), pkg("p-grand", "孙限界上下文", "p-child"), pkg("p-empty", "空限界上下文")],
         [cls("n-root", "根类", "class", "p-root"), cls("n-child", "子类", "class", "p-child"), cls("n-grand", "孙类", "class", "p-grand")]
     );
 }
 
 /** p-one with a single child n-one. */
 function singleChildModel(): Model {
-    return makeModel([pkg("p-one", "单包")], [cls("n-one", "唯一类", "class", "p-one")]);
+    return makeModel([pkg("p-one", "单限界上下文")], [cls("n-one", "唯一类", "class", "p-one")]);
 }
 
 function mockSvgRect(svg: SVGSVGElement, width = 2000, height = 1600): void {
@@ -208,10 +208,10 @@ function modelJson(store: { getState(): { file: { model: Model } } }): string {
 // ---- AC-218 (T1): initial all expanded & structure -----------------------------------------
 
 describe("AC-218 initial state: all expanded, arrows / placeholders / aria / indent (T1)", () => {
-    it("sample model shows 9 rows, collapsible package rows with a 24×24 fold arrow and leaf rows with an equal placeholder", async () => {
+    it("sample model shows 9 rows, collapsible bounded context rows with a 24×24 fold arrow and leaf rows with an equal placeholder", async () => {
         const { container } = await setup(createSampleModel());
         expect(treeRowKeys(container)).toEqual(SAMPLE_ROWS);
-        expect(countsText(container)).toBe("3 包 · 5 类 · 1 接口");
+        expect(countsText(container)).toBe("3 限界上下文 · 5 类 · 1 接口");
 
         // Package rows under the 类图 category (v1.10 §20.3.2: level +1): aria-level=2, indent 20px.
         for (const [id, name] of [
@@ -235,7 +235,7 @@ describe("AC-218 initial state: all expanded, arrows / placeholders / aria / ind
             expect(arrow.classList.contains("is-collapsed")).toBe(false);
             expect(arrow.classList.contains("is-leaf")).toBe(false);
             expect(arrow.getAttribute("title")).toBe("折叠");
-            expect(arrow.getAttribute("aria-label")).toBe(`折叠「${name}」包`);
+            expect(arrow.getAttribute("aria-label")).toBe(`折叠「${name}」限界上下文`);
             // Glyph comes from CSS pseudo-elements — never part of the row's text content.
             expect(arrow.textContent).toBe("");
             expect(row.textContent ?? "").not.toMatch(/[▾▸]/);
@@ -279,7 +279,7 @@ describe("AC-218 initial state: all expanded, arrows / placeholders / aria / ind
 // ---- AC-219 / AC-220 (T2 / T3): arrow collapse / expand ------------------------------------
 
 describe("AC-219 / AC-220 clicking the arrow collapses and expands without touching selection (T2 / T3)", () => {
-    it("clicking a package arrow collapses it (even with a selected child): rows hidden, selection kept, tree has no highlighted row", async () => {
+    it("clicking a bounded context arrow collapses it (even with a selected child): rows hidden, selection kept, tree has no highlighted row", async () => {
         const { container, store } = await setup(createSampleModel());
         await clickTreeRow(container, "classifier:n-order");
         expect(onRows(container)).toEqual(["classifier:n-order"]);
@@ -302,14 +302,14 @@ describe("AC-219 / AC-220 clicking the arrow collapses and expands without touch
         const arrow = arrowOf(container, "pkg:pkg-order");
         expect(arrow.classList.contains("is-collapsed")).toBe(true);
         expect(arrow.getAttribute("title")).toBe("展开");
-        expect(arrow.getAttribute("aria-label")).toBe("展开「订单」包");
+        expect(arrow.getAttribute("aria-label")).toBe("展开「订单」限界上下文");
 
         // Selection is unchanged: canvas + right panel still highlight the object; the tree shows no highlighted row.
         expect(onRows(container)).toEqual([]);
         expect(canvasNode(container, "n-order").classList.contains("is-selected")).toBe(true);
         expect(byTestId(container, "form-title").textContent).toBe("订单 Order");
         // Counts keep the full model totals.
-        expect(countsText(container)).toBe("3 包 · 5 类 · 1 接口");
+        expect(countsText(container)).toBe("3 限界上下文 · 5 类 · 1 接口");
         // No model / save change.
         expect(modelJson(store)).toBe(JSON.stringify(createSampleModel()));
     });
@@ -335,7 +335,7 @@ describe("AC-219 / AC-220 clicking the arrow collapses and expands without touch
 
 // ---- AC-221 (T4): nested sub-packages ------------------------------------------------------
 
-describe("AC-221 nested sub-packages: parent hides the whole subtree; each package keeps its own state (T4)", () => {
+describe("AC-221 nested nested contexts: parent hides the whole subtree; each bounded context keeps its own state (T4)", () => {
     it("levels / indent, whole-subtree hiding, preserved child collapse state", async () => {
         const { container } = await setup(nestedModel());
         expect(treeRowKeys(container)).toEqual([
@@ -418,8 +418,8 @@ describe("AC-221 nested sub-packages: parent hides the whole subtree; each packa
 
 // ---- AC-222 (T5): whole-row double-click ---------------------------------------------------
 
-describe("AC-222 double-clicking a collapsible package row toggles it; node rows / leaf packages only select (T5)", () => {
-    it("double-click package row collapses (and selects that package, row highlighted); double-click again expands", async () => {
+describe("AC-222 double-clicking a collapsible bounded context row toggles it; node rows / leaf bounded contexts only select (T5)", () => {
+    it("double-click bounded context row collapses (and selects that bounded context, row highlighted); double-click again expands", async () => {
         const { container } = await setup(createSampleModel());
         await dblClickTreeRow(container, "package:pkg-order");
         await waitFor(() => expect(rowCount(container)).toBe(7));
@@ -455,7 +455,7 @@ describe("AC-222 double-clicking a collapsible package row toggles it; node rows
         expect(treeRowKeys(container)).toEqual(SAMPLE_ROWS);
     });
 
-    it("double-clicking a leaf package row only selects it (no aria-expanded, no toggle, nothing hidden)", async () => {
+    it("double-clicking a leaf bounded context row only selects it (no aria-expanded, no toggle, nothing hidden)", async () => {
         const { container } = await setup(nestedModel());
         await dblClickTreeRow(container, "package:p-empty");
         expect(rowCount(container)).toBe(7);
@@ -490,11 +490,11 @@ describe("AC-222 double-clicking a collapsible package row toggles it; node rows
 
 // ---- AC-223 (T6): 「未分包」group collapsible ----------------------------------------------
 
-describe("AC-223 the 「未分包」group row is collapsible and its nodes indent one level (T6)", () => {
+describe("AC-223 the 「未归属」group row is collapsible and its nodes indent one level (T6)", () => {
     it("group row attributes / text / arrow; unassigned nodes aria-level=2 + 20px; collapse hides them and keeps counts", async () => {
         const { container } = await setup(groupModel());
         expect(treeRowKeys(container)).toEqual(["package:p-one", "classifier:c-one", "classifier:u-one", "classifier:u-two"]);
-        expect(countsText(container)).toBe("1 包 · 2 类 · 1 接口");
+        expect(countsText(container)).toBe("1 限界上下文 · 2 类 · 1 接口");
 
         const group = groupRow(container);
         expect(group.getAttribute("role")).toBe("treeitem");
@@ -505,11 +505,11 @@ describe("AC-223 the 「未分包」group row is collapsible and its nodes inden
         expect(group.getAttribute("data-testid")).toBe("tree-section");
         expect(group.getAttribute("style")).toContain("padding-left: 20px");
         // Text stays strictly 「未分包」 (arrow glyph comes from CSS and adds no text).
-        expect(group.textContent).toBe("未分包");
-        expect(group.querySelector(".uml-t-section-text")?.textContent).toBe("未分包");
+        expect(group.textContent).toBe("未归属");
+        expect(group.querySelector(".uml-t-section-text")?.textContent).toBe("未归属");
         const arrow = arrowOf(container, "group:__unassigned__");
         expect(arrow.getAttribute("title")).toBe("折叠");
-        expect(arrow.getAttribute("aria-label")).toBe("折叠未分包分组");
+        expect(arrow.getAttribute("aria-label")).toBe("折叠未归属分组");
         expect(arrow.parentElement).toBe(group);
 
         // v1.10 §20.3.2: unassigned nodes sit at level 3 (indent 34px), aligned with package children.
@@ -525,9 +525,9 @@ describe("AC-223 the 「未分包」group row is collapsible and its nodes inden
         expect(group.getAttribute("aria-expanded")).toBe("false");
         expect(arrow.classList.contains("is-collapsed")).toBe(true);
         expect(arrow.getAttribute("title")).toBe("展开");
-        expect(arrow.getAttribute("aria-label")).toBe("展开未分包分组");
+        expect(arrow.getAttribute("aria-label")).toBe("展开未归属分组");
         // Counts keep the full model totals.
-        expect(countsText(container)).toBe("1 包 · 2 类 · 1 接口");
+        expect(countsText(container)).toBe("1 限界上下文 · 2 类 · 1 接口");
         // The package subtree is unaffected.
         expect(expanded(rowEl(container, "package:p-one"))).toBe("true");
 
@@ -540,7 +540,7 @@ describe("AC-223 the 「未分包」group row is collapsible and its nodes inden
 
 // ---- AC-223 / §19.3: group row double-click -------------------------------------------------
 
-describe("「未分包」group row double-click toggles it; single clicks do nothing", () => {
+describe("「未归属」group row double-click toggles it; single clicks do nothing", () => {
     it("single clicks do not toggle; two clicks within 450ms collapse / expand", async () => {
         const { container } = await setup(groupModel());
         clock += 10000;
@@ -608,7 +608,7 @@ describe("AC-224 group row keyboard: ← collapses / → expands / Enter / Space
 
 // ---- AC-225 (T8): reveal · canvas click ----------------------------------------------------
 
-describe("AC-225 selection reveal · canvas click on a node inside a collapsed package (T8)", () => {
+describe("AC-225 selection reveal · canvas click on a node inside a collapsed bounded context (T8)", () => {
     it("collapsing 支付 hides 3 rows; clicking 支付渠道 on the canvas auto-expands 支付 and highlights the row", async () => {
         const { container } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-pay");
@@ -638,8 +638,8 @@ describe("AC-225 selection reveal · canvas click on a node inside a collapsed p
 
 // ---- AC-226 (T9): reveal · tree toolbar + create into a collapsed package -----------------
 
-describe("AC-226 selection reveal · tree toolbar ＋ 新建 into a collapsed package (T9)", () => {
-    it("collapsed package stays collapsed while selected; ＋ 类 creates inside it, selects the new class and expands the package", async () => {
+describe("AC-226 selection reveal · tree toolbar ＋ 新建 into a collapsed bounded context (T9)", () => {
+    it("collapsed bounded context stays collapsed while selected; ＋ 类 creates inside it, selects the new class and expands the bounded context", async () => {
         const { container, store } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-order");
         await waitFor(() => expect(rowCount(container)).toBe(7));
@@ -686,13 +686,13 @@ describe("AC-226 selection reveal · tree toolbar ＋ 新建 into a collapsed pa
         clock += 10000;
         await fireEvent.click(container.querySelector('[data-act="add-subpkg"]') as HTMLElement);
         await waitFor(() => expect(expanded(rowEl(container, "package:pkg-order"))).toBe("true"));
-        const sub = store.getState().file.model.packages.find((p) => p.name === "新子包");
+        const sub = store.getState().file.model.packages.find((p) => p.name === "新子限界上下文");
         expect(sub?.parentId).toBe("pkg-order");
         expect(onRows(container)).toEqual([`package:${sub!.id}`]);
         expect(rowEl(container, `package:${sub!.id}`).getAttribute("aria-level")).toBe("3");
     });
 
-    it("collapsed package's ancestors are expanded as well when creating inside a nested collapsed package", async () => {
+    it("collapsed bounded context's ancestors are expanded as well when creating inside a nested collapsed bounded context", async () => {
         const { container, store } = await setup(nestedModel());
         // Collapse p-root first, then p-child is hidden; expand p-root and collapse p-child, select p-child, add class.
         await clickTreeArrow(container, "pkg:p-child");
@@ -716,8 +716,8 @@ describe("AC-226 selection reveal · tree toolbar ＋ 新建 into a collapsed pa
 
 // ---- AC-227 (T10): reveal · canvas double-click create into a collapsed package ------------
 
-describe("AC-227 selection reveal · canvas double-click create inside a collapsed package (T10)", () => {
-    it("double-clicking blank canvas inside the collapsed 商品 package creates a class there, selects it and expands 商品", async () => {
+describe("AC-227 selection reveal · canvas double-click create inside a collapsed bounded context (T10)", () => {
+    it("double-clicking blank canvas inside the collapsed 商品 bounded context creates a class there, selects it and expands 商品", async () => {
         const { container, store, svg } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-product");
         await waitFor(() => expect(rowCount(container)).toBe(8));
@@ -729,7 +729,7 @@ describe("AC-227 selection reveal · canvas double-click create inside a collaps
         expect(box).toBeDefined();
         await dblClick(svg as Element, box.x + box.w / 2, box.y + box.h / 2);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).not.toBeNull());
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「商品」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「商品」限界上下文内新建");
         await fireEvent.click(container.querySelector('[data-create="class"]') as Element);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).toBeNull());
 
@@ -748,8 +748,8 @@ describe("AC-227 selection reveal · canvas double-click create inside a collaps
 
 // ---- AC-228 (T11): reveal · right-panel ownership changes ----------------------------------
 
-describe("AC-228 selection reveal · right-panel package change moves a selected object into a collapsed package / under a collapsed parent (T11)", () => {
-    it("changing 所属包 of 商品 Product to the collapsed 支付 package expands 支付 and highlights 商品", async () => {
+describe("AC-228 selection reveal · right-panel bounded context change moves a selected object into a collapsed bounded context / under a collapsed parent (T11)", () => {
+    it("changing 所属限界上下文 of 商品 Product to the collapsed 支付 bounded context expands 支付 and highlights 商品", async () => {
         const { container, store } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-pay");
         await waitFor(() => expect(rowCount(container)).toBe(6));
@@ -768,9 +768,9 @@ describe("AC-228 selection reveal · right-panel package change moves a selected
         expect(byTestId(container, "form-title").textContent).toBe("商品 Product");
     });
 
-    it("changing 上级包 of a selected package into a collapsed package expands the new parent chain and highlights the package", async () => {
+    it("changing 上级限界上下文 of a selected bounded context into a collapsed bounded context expands the new parent chain and highlights the bounded context", async () => {
         const model = makeModel(
-            [pkg("p-a", "甲包"), pkg("p-b", "乙包"), pkg("p-c", "丙包", "p-b")],
+            [pkg("p-a", "甲限界上下文"), pkg("p-b", "乙限界上下文"), pkg("p-c", "丙限界上下文", "p-b")],
             [cls("n-c", "丙类", "class", "p-c")]
         );
         const { container, store } = await setup(model);
@@ -793,8 +793,8 @@ describe("AC-228 selection reveal · right-panel package change moves a selected
 
 // ---- AC-229 (T12): manual collapse stays; unrelated edits don't disturb --------------------
 
-describe("AC-229 manual collapse of a package containing the selection stays; unrelated edits don't re-expand; re-clicking the object reveals (T12)", () => {
-    it("rename of the hidden selected node keeps the package collapsed; clicking it on the canvas again reveals it", async () => {
+describe("AC-229 manual collapse of a bounded context containing the selection stays; unrelated edits don't re-expand; re-clicking the object reveals (T12)", () => {
+    it("rename of the hidden selected node keeps the bounded context collapsed; clicking it on the canvas again reveals it", async () => {
         const { container, store } = await setup(createSampleModel());
         await clickTreeRow(container, "classifier:n-order");
         await clickTreeArrow(container, "pkg:pkg-order");
@@ -824,7 +824,7 @@ describe("AC-229 manual collapse of a package containing the selection stays; un
         expect(rowEl(container, "classifier:n-order").querySelector(".uml-t-name")?.textContent).toBe("订单单");
     });
 
-    it("renaming a collapsed package row updates the row's name in place without expanding it", async () => {
+    it("renaming a collapsed bounded context row updates the row's name in place without expanding it", async () => {
         const { container } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-order");
         await waitFor(() => expect(rowCount(container)).toBe(7));
@@ -835,7 +835,7 @@ describe("AC-229 manual collapse of a package containing the selection stays; un
         expect(rowCount(container)).toBe(7);
         expect(expanded(rowEl(container, "package:pkg-order"))).toBe("false");
         expect(rowEl(container, "package:pkg-order").querySelector(".uml-t-name")?.textContent).toBe("订单目录");
-        expect(arrowOf(container, "pkg:pkg-order").getAttribute("aria-label")).toBe("展开「订单目录」包");
+        expect(arrowOf(container, "pkg:pkg-order").getAttribute("aria-label")).toBe("展开「订单目录」限界上下文");
         // Its selected row stays highlighted even while collapsed (the package row itself is the selection).
         expect(onRows(container)).toEqual(["package:pkg-order"]);
     });
@@ -905,7 +905,7 @@ describe("AC-230 collapse state is pure view state: never persisted; reset point
 
         await fireEvent.click(byTestId(container, "project-toggle"));
         await fireEvent.click(byTestId(container, "project-new"));
-        await waitFor(() => expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口"));
+        await waitFor(() => expect(byTestId(container, "tree-counts").textContent).toBe("0 限界上下文 · 0 类 · 0 接口"));
         expect(queryByTestId(container, "tree-empty")).not.toBeNull();
         expect(container.querySelectorAll(".uml-tree [data-tree-toggle]")).toHaveLength(0);
 
@@ -984,7 +984,7 @@ describe("AC-230 collapse state is pure view state: never persisted; reset point
 // ---- AC-231 (T14): hidden pane / fullscreen keep state ------------------------------------
 
 describe("AC-231 hiding the left pane and entering / leaving canvas fullscreen keep the collapse state (T14)", () => {
-    it("◧ 左栏 hide → show keeps 商品 collapsed; fullscreen enter → Esc keeps both collapsed packages", async () => {
+    it("◧ 左栏 hide → show keeps 商品 collapsed; fullscreen enter → Esc keeps both collapsed bounded contexts", async () => {
         const { container } = await setup(createSampleModel());
         await clickTreeArrow(container, "pkg:pkg-product");
         await waitFor(() => expect(rowCount(container)).toBe(8));
@@ -1018,8 +1018,8 @@ describe("AC-231 hiding the left pane and entering / leaving canvas fullscreen k
 
 // ---- AC-232 (T15): row keyboard ------------------------------------------------------------
 
-describe("AC-232 row keyboard: ← collapses / → expands on collapsible rows, Enter selects nodes, Space selects packages (T15)", () => {
-    it("package row keyboard: collapse, no-op repeats, expand, focus stays", async () => {
+describe("AC-232 row keyboard: ← collapses / → expands on collapsible rows, Enter selects nodes, Space selects bounded contexts (T15)", () => {
+    it("bounded context row keyboard: collapse, no-op repeats, expand, focus stays", async () => {
         const { container } = await setup(createSampleModel());
         const row = rowEl(container, "package:pkg-order");
         row.focus();
@@ -1044,7 +1044,7 @@ describe("AC-232 row keyboard: ← collapses / → expands on collapsible rows, 
         expect(document.activeElement).toBe(rowEl(container, "package:pkg-order"));
     });
 
-    it("Enter on a node row selects it; Space on a package row selects it without collapsing; focus stays", async () => {
+    it("Enter on a node row selects it; Space on a bounded context row selects it without collapsing; focus stays", async () => {
         const { container } = await setup(createSampleModel());
         const nodeRow = rowEl(container, "classifier:n-product");
         nodeRow.focus();
@@ -1064,7 +1064,7 @@ describe("AC-232 row keyboard: ← collapses / → expands on collapsible rows, 
         expect(byTestId(container, "form-title").textContent).toBe("订单");
     });
 
-    it("leaf package rows and classifier rows: no aria-expanded, arrow keys do nothing", async () => {
+    it("leaf bounded context rows and classifier rows: no aria-expanded, arrow keys do nothing", async () => {
         const { container } = await setup(nestedModel());
         const empty = rowEl(container, "package:p-empty");
         empty.focus();
@@ -1084,7 +1084,7 @@ describe("AC-232 row keyboard: ← collapses / → expands on collapsible rows, 
 
 // ---- AC-233 (T16): deleting the only child turns the package back into a leaf -------------
 
-describe("AC-233 deleting a collapsed package's only child: row becomes a leaf (no arrow / aria-expanded); creating inside expands it (T16)", () => {
+describe("AC-233 deleting a collapsed bounded context's only child: row becomes a leaf (no arrow / aria-expanded); creating inside expands it (T16)", () => {
     it("delete its only child while collapsed → leaf placeholder; then ＋ 类 creates inside and auto-expands", async () => {
         const { container, store } = await setup(singleChildModel());
         expect(treeRowKeys(container)).toEqual(["package:p-one", "classifier:n-one"]);
@@ -1183,14 +1183,14 @@ describe("AC-235 English copy, theme variables and narrow viewport (T17 / K16)",
         const titleOf = (key: string) => arrowOf(container, key).getAttribute("title");
         const ariaOf = (key: string) => arrowOf(container, key).getAttribute("aria-label");
         expect(titleOf("pkg:p-one")).toBe("Collapse");
-        expect(ariaOf("pkg:p-one")).toBe("Collapse package “包一”");
+        expect(ariaOf("pkg:p-one")).toBe("Collapse bounded context “限界上下文一”");
         expect(titleOf("group:__unassigned__")).toBe("Collapse");
         expect(ariaOf("group:__unassigned__")).toBe("Collapse unassigned group");
 
         await clickTreeArrow(container, "pkg:p-one");
         await waitFor(() => expect(rowCount(container)).toBe(3));
         expect(titleOf("pkg:p-one")).toBe("Expand");
-        expect(ariaOf("pkg:p-one")).toBe("Expand package “包一”");
+        expect(ariaOf("pkg:p-one")).toBe("Expand bounded context “限界上下文一”");
         expect(arrowOf(container, "group:__unassigned__").getAttribute("aria-label")).toBe("Collapse unassigned group");
         await clickTreeArrow(container, "group:__unassigned__");
         await waitFor(() => expect(rowCount(container)).toBe(1));
@@ -1203,13 +1203,13 @@ describe("AC-235 English copy, theme variables and narrow viewport (T17 / K16)",
         expect(enMessages.treeCollapse).toBe("Collapse");
         expect(zhMessages.treeExpand).toBe("展开");
         expect(enMessages.treeExpand).toBe("Expand");
-        expect(zhMessages.treeToggleAria).toBe("折叠「{name}」包");
-        expect(enMessages.treeToggleAria).toBe("Collapse package “{name}”");
-        expect(zhMessages.treeToggleAriaExpand).toBe("展开「{name}」包");
-        expect(enMessages.treeToggleAriaExpand).toBe("Expand package “{name}”");
-        expect(zhMessages.treeToggleGroupAria).toBe("折叠未分包分组");
+        expect(zhMessages.treeToggleAria).toBe("折叠「{name}」限界上下文");
+        expect(enMessages.treeToggleAria).toBe("Collapse bounded context “{name}”");
+        expect(zhMessages.treeToggleAriaExpand).toBe("展开「{name}」限界上下文");
+        expect(enMessages.treeToggleAriaExpand).toBe("Expand bounded context “{name}”");
+        expect(zhMessages.treeToggleGroupAria).toBe("折叠未归属分组");
         expect(enMessages.treeToggleGroupAria).toBe("Collapse unassigned group");
-        expect(zhMessages.treeToggleGroupAriaExpand).toBe("展开未分包分组");
+        expect(zhMessages.treeToggleGroupAriaExpand).toBe("展开未归属分组");
         expect(enMessages.treeToggleGroupAriaExpand).toBe("Expand unassigned group");
     });
 
@@ -1241,7 +1241,7 @@ describe("AC-235 English copy, theme variables and narrow viewport (T17 / K16)",
 // ---- large model / regression helpers ------------------------------------------------------
 
 describe("large nested model: only visible rows are rendered, toggle stays O(visible)", () => {
-    it("30 nested packages with classes: collapsing the root renders a single row; expanding brings the visible tree back", async () => {
+    it("30 nested bounded contexts with classes: collapsing the root renders a single row; expanding brings the visible tree back", async () => {
         const packages: PackageNode[] = [];
         const classifiers: Classifier[] = [];
         for (let i = 0; i < 30; i += 1) {

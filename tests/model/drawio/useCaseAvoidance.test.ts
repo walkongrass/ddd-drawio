@@ -575,7 +575,7 @@ describe("use case avoidance — manual boundaries & whole-boundary yields (v1.1
         expect(useCaseLayoutConflicts(result.useCase)).toEqual([]);
     });
 
-    it("push mode (boundary resize release): the active boundary keeps its new size; pressed use cases move to the nearest spot and pressed boundaries yield as a whole package", () => {
+    it("push mode (boundary resize release): the active boundary keeps its new size; pressed use cases move to the nearest spot and pressed boundaries yield as a whole bounded context", () => {
         const diagram = uc({
             boundaries: [
                 { id: "A", name: "主动" },

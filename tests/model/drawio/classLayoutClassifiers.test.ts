@@ -11,7 +11,7 @@ function cls(id: string, name: string, packageId: string | null): Classifier {
 function onePkgThree(): Model {
     return {
         name: "one",
-        packages: [{ id: "p", parentId: null, name: "包" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文" }],
         classifiers: [cls("a", "A", "p"), cls("b", "B", "p"), cls("c", "C", "p")],
         relations: []
     };
@@ -22,8 +22,8 @@ function twoPkgs(): Model {
     return {
         name: "two",
         packages: [
-            { id: "p1", parentId: null, name: "包一" },
-            { id: "p2", parentId: null, name: "包二" }
+            { id: "p1", parentId: null, name: "限界上下文一" },
+            { id: "p2", parentId: null, name: "限界上下文二" }
         ],
         classifiers: [cls("a", "A", "p1"), cls("b", "B", "p1"), cls("c", "C", "p2")],
         relations: []
@@ -34,7 +34,7 @@ function twoPkgs(): Model {
 function pkgAndUnassigned(): Model {
     return {
         name: "u",
-        packages: [{ id: "p", parentId: null, name: "包" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文" }],
         classifiers: [cls("a", "A", "p"), cls("u", "U", null)],
         relations: []
     };
@@ -61,7 +61,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(layout.pkgNatural.p).toEqual({ w: 184, h: 284 });
     });
 
-    it("in-package manual node floats out of the auto flow and expands the package natural size", () => {
+    it("in-bounded context manual node floats out of the auto flow and expands the bounded context natural size", () => {
         const model = onePkgThree();
         model.layout = { classifiers: { b: { x: 300, y: 200 } } };
         const layout = computeClassLayout(model, "zh");
@@ -77,7 +77,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect([layout.width, layout.height]).toEqual([524, 330]);
     });
 
-    it("clamps in-package manual nodes inside the package frame (low and high overrides)", () => {
+    it("clamps in-bounded context manual nodes inside the bounded context frame (low and high overrides)", () => {
         const low = onePkgThree();
         low.layout = { classifiers: { b: { x: -50, y: 0 } } };
         const l1 = computeClassLayout(low, "zh");
@@ -98,7 +98,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(l2.boxes.b.y + l2.boxes.b.h).toBe(l2.pkgBoxes.p.y + l2.pkgBoxes.p.h - 16);
     });
 
-    it("package size override cannot shrink below the natural size that includes manual nodes", () => {
+    it("bounded context size override cannot shrink below the natural size that includes manual nodes", () => {
         const model = onePkgThree();
         model.layout = {
             packages: { p: { x: 28, y: 28, w: 600, h: 300 } },
@@ -117,7 +117,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(shrunk.boxes.b).toMatchObject({ x: 328, y: 228 });
     });
 
-    it("moving / resizing a package keeps its manual nodes at the same relative coordinates", () => {
+    it("moving / resizing a bounded context keeps its manual nodes at the same relative coordinates", () => {
         const model = onePkgThree();
         model.layout = {
             packages: { p: { x: 500, y: 120 } },
@@ -138,7 +138,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(resized.boxes.b.y - resized.pkgBoxes.p.y).toBe(200);
     });
 
-    it("nested packages grow step by step to enclose a manual node", () => {
+    it("nested bounded contexts grow step by step to enclose a manual node", () => {
         const model: Model = {
             name: "nested",
             packages: [
@@ -196,7 +196,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
     it("mixed auto and manual unassigned nodes: only auto nodes join the unassigned column", () => {
         const model: Model = {
             name: "mix",
-            packages: [{ id: "p", parentId: null, name: "包" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文" }],
             classifiers: [cls("a", "A", "p"), cls("u1", "U1", null), cls("u2", "U2", null)],
             relations: [],
             layout: { classifiers: { u2: { x: 400, y: 28 } } }
@@ -210,7 +210,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect([layout.width, layout.height]).toEqual([580, 240]);
     });
 
-    it("transient nodeOverrides win over committed overrides and can move a node into another package", () => {
+    it("transient nodeOverrides win over committed overrides and can move a node into another bounded context", () => {
         // Base: p1 (×2 classes) 184×196 at (28,28), p2 184×108 at (238,28), page 450×252.
         const base = computeClassLayout(twoPkgs(), "zh");
         expect(base.pkgBoxes.p1).toMatchObject({ x: 28, y: 28, w: 184, h: 196 });
@@ -260,7 +260,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(layout.height).toBe(386);
     });
 
-    it("full-scene frozen frame (v1.3 node drag): other nodes and package frames stay at the drag-start snapshot", () => {
+    it("full-scene frozen frame (v1.3 node drag): other nodes and bounded context frames stay at the drag-start snapshot", () => {
         const base = computeClassLayout(onePkgThree(), "zh");
         const frozen: FrozenLayoutFrame = {
             roots: { p: { x: 28, y: 28, w: 184, h: 284 } },
@@ -299,7 +299,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect([out.width, out.height]).toEqual([380, 386]);
     });
 
-    it("full-scene frozen frame freezes nested package frames and their auto nodes too", () => {
+    it("full-scene frozen frame freezes nested bounded context frames and their auto nodes too", () => {
         const model: Model = {
             name: "nested",
             packages: [
@@ -340,7 +340,7 @@ describe("class layout — manual classifier positions (spec v1.3 §5.7)", () =>
         expect(layout.boxes.x.y).toBe(base.pkgBoxes.child.y + 120);
     });
 
-    it("locks the seventh golden fixture geometry (in-package manual node + root negative x/y)", () => {
+    it("locks the seventh golden fixture geometry (in-bounded context manual node + root negative x/y)", () => {
         const layout = computeClassLayout(nodeOverridesModel(), "zh");
         // Root manual node at world (-60,-40) drives dx=88, dy=68; its page cell is non-negative.
         expect(layout.shift).toEqual({ x: 88, y: 68 });

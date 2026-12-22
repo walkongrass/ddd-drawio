@@ -16,8 +16,8 @@ import {
 import { byTestId, enMessages, mountPanel, queryByTestId, wait, zhMessages } from "./helpers";
 
 const scss = readFileSync("src/index.scss", "utf8");
-const NOTE_PICK_HINT_ZH = "点击要挂备注的类 / 接口 / 包 / 连线（Esc 取消）";
-const NOTE_PICK_HINT_EN = "Click a class / interface / package / relation to attach the note (Esc to cancel)";
+const NOTE_PICK_HINT_ZH = "点击要挂备注的类 / 接口 / 限界上下文 / 连线（Esc 取消）";
+const NOTE_PICK_HINT_EN = "Click a class / interface / bounded context / relation to attach the note (Esc to cancel)";
 const NOTE_LIMIT_ZH = "每个工程最多 100 条备注";
 const NOTE_LIMIT_EN = "At most 100 notes per project";
 
@@ -90,8 +90,8 @@ function menuFixture(notes?: Note[]): Model {
 /** Two nested packages: p1 (outer, manual 420×260) containing p1a (inner, manual relative 200, 80). */
 function nestedPkgFixture(): Model {
     return {
-        name: "嵌套包画布",
-        packages: [pkg("p1", "订单"), pkg("p1a", "子包", "p1")],
+        name: "嵌套限界上下文画布",
+        packages: [pkg("p1", "订单"), pkg("p1a", "子限界上下文", "p1")],
         classifiers: [],
         relations: [],
         layout: { packages: { p1: { x: 100, y: 100, w: 420, h: 260 }, p1a: { x: 200, y: 80 } } }
@@ -365,12 +365,12 @@ describe("B1 relation kind picker「＋ 添加备注」(§22.3.2, AC-322)", () =
 // B2 — package blank double-click create menu (§22.3.3, AC-324)
 // ============================================================================================
 
-describe("B2 package create menu「＋ 添加备注」(§22.3.3, AC-324)", () => {
-    it("adds a separator + 4th item; clicking attaches a default note to that package without creating anything", async () => {
+describe("B2 bounded context create menu「＋ 添加备注」(§22.3.3, AC-324)", () => {
+    it("adds a separator + 4th item; clicking attaches a default note to that bounded context without creating anything", async () => {
         const { container, store, plugin } = await setup(menuFixture());
         const before = structuredClone(modelOf(store));
         await openPkgCreateMenu(container, computeClassLayout(modelOf(store), "zh"));
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「订单」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「订单」限界上下文内新建");
 
         const menu = byTestId(container, "create-menu");
         const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".uml-create-item"));
@@ -391,7 +391,7 @@ describe("B2 package create menu「＋ 添加备注」(§22.3.3, AC-324)", () =>
         expect(notes).toHaveLength(1);
         const created = notes[0];
         expect(created).toMatchObject({ text: "新备注", targetKind: "package", targetId: "p1" });
-        assertNoteFormFocused(container, "包 · 订单");
+        assertNoteFormFocused(container, "限界上下文 · 订单");
         assertCanvasNote(container, created.id);
         expect(toastText(container)).toBe("");
         expect(isPicking(container)).toBe(false);
@@ -406,7 +406,7 @@ describe("B2 package create menu「＋ 添加备注」(§22.3.3, AC-324)", () =>
         expect(saved.model.notes?.[0]).toMatchObject({ text: "新备注", targetKind: "package", targetId: "p1" });
     });
 
-    it("keyboard: the 4th item joins ↑ ↓ and Enter attaches the note to the package", async () => {
+    it("keyboard: the 4th item joins ↑ ↓ and Enter attaches the note to the bounded context", async () => {
         const { container, store, layout } = await setup(menuFixture());
         const before = structuredClone(modelOf(store));
         await openPkgCreateMenu(container, layout);
@@ -425,7 +425,7 @@ describe("B2 package create menu「＋ 添加备注」(§22.3.3, AC-324)", () =>
         expect(modelOf(store).packages).toEqual(before.packages);
         expect(modelOf(store).classifiers).toEqual(before.classifiers);
         expect(modelOf(store).layout).toEqual(before.layout);
-        assertNoteFormFocused(container, "包 · 订单");
+        assertNoteFormFocused(container, "限界上下文 · 订单");
     });
 });
 
@@ -543,14 +543,14 @@ describe("B3 click-to-attach hits (§22.3.4, AC-326)", () => {
         expect(edgeGroup(container, "r1").querySelector(".uml-assoc-halo")).not.toBeNull();
     });
 
-    it("clicking a package frame attaches to the innermost package (frame blank or title band); nested package wins", async () => {
+    it("clicking a bounded context frame attaches to the innermost bounded context (frame blank or title band); nested bounded context wins", async () => {
         const { layout } = await setup(nestedPkgFixture());
         expect(layout.pkgBoxes.p1a).toMatchObject({ x: 300, y: 180 });
         const cases: [string, string, string][] = [
-            ['.uml-pkg-frame[data-pkg="p1a"] .uml-pkg-box', "p1a", "包 · 子包"],
-            ['.uml-pkg-frame[data-pkg="p1a"] .uml-pkg-tab', "p1a", "包 · 子包"],
-            ['.uml-pkg-frame[data-pkg="p1"] .uml-pkg-box', "p1", "包 · 订单"],
-            ['.uml-pkg-frame[data-pkg="p1"] .uml-pkg-tab', "p1", "包 · 订单"]
+            ['.uml-pkg-frame[data-pkg="p1a"] .uml-pkg-box', "p1a", "限界上下文 · 子限界上下文"],
+            ['.uml-pkg-frame[data-pkg="p1a"] .uml-pkg-tab', "p1a", "限界上下文 · 子限界上下文"],
+            ['.uml-pkg-frame[data-pkg="p1"] .uml-pkg-box', "p1", "限界上下文 · 订单"],
+            ['.uml-pkg-frame[data-pkg="p1"] .uml-pkg-tab', "p1", "限界上下文 · 订单"]
         ];
         for (const [selector, pkgId, label] of cases) {
             const mount = await setup(structuredClone(nestedPkgFixture()));
@@ -609,7 +609,7 @@ describe("B3 cancelling the pick state (§22.3.4, AC-327)", () => {
         }
     });
 
-    it("clicking a node or package resize handle cancels the pick state without attaching a note or moving anything", async () => {
+    it("clicking a node or bounded context resize handle cancels the pick state without attaching a note or moving anything", async () => {
         // Node handles: select the node from the tree while picking (tree clicks keep the pick state).
         const nodeMount = await setup(menuFixture());
         await enterPickFromTopMenu(nodeMount.container, nodeMount.svg);
@@ -784,7 +784,7 @@ describe("B4 100-note limit greys out all three menu entries (§22.3.5, AC-329)"
         expect(addButton.title).toBe(NOTE_LIMIT_ZH);
     });
 
-    it("package + top-level create menus: greyed 4th item, keyboard skips it, click does not attach / enter the pick state", async () => {
+    it("bounded context + top-level create menus: greyed 4th item, keyboard skips it, click does not attach / enter the pick state", async () => {
         const model = menuFixture(fullNotes());
         const { container, store, svg, layout } = await setup(model);
         const before = JSON.stringify(modelOf(store));
@@ -945,13 +945,13 @@ describe("B4 100-note limit greys out all three menu entries (§22.3.5, AC-329)"
 describe("0.9.0 help dialog and i18n keys (§22.6.1–§22.6.2, AC-337)", () => {
     const V09_ZH = [
         "连线样式：选中关系 → 右栏「连线样式」选 自动（默认）/ 直线 / 折线（任意弯折）。直线 = 两框之间强制画直线（可穿过其它图形）；折线 = 按住连线拖动任意弯折（拖动即记折线，折点手柄单拖、双击删，最多 32 个）；切回自动 / 直线会清空该连线的折点；「恢复自动走线」与「重置布局」一并恢复线型。",
-        "添加备注菜单：双击类图关系连线 →「切换关系类型」菜单底部「＋ 添加备注」；在包框内空白双击 →「在「包名」包内新建」菜单底部「＋ 添加备注」挂给该包；顶层空白双击 →「未分包（顶层）新建」菜单底部「＋ 添加备注」→ 再点选要挂的类 / 接口 / 包 / 连线（Esc 取消）。每个工程最多 100 条，满额置灰。",
+        "添加备注菜单：双击类图关系连线 →「切换关系类型」菜单底部「＋ 添加备注」；在上下文框内空白双击 →「在「限界上下文名」限界上下文内新建」菜单底部「＋ 添加备注」挂给该限界上下文；顶层空白双击 →「未归属（顶层）新建」菜单底部「＋ 添加备注」→ 再点选要挂的类 / 接口 / 限界上下文 / 连线（Esc 取消）。每个工程最多 100 条，满额置灰。",
         "更新提醒：打开面板时静默检查（30 分钟内复用缓存）；集市有新版本时顶栏「说明与口径」左侧出现「⬆ 更新到 vX.Y.Z」，点击先保存当前编辑再更新，成功后插件自动重载并提示一次；失败变「重试更新」并显示原因；无更新 / 离线不提示；全屏画布下顶栏隐藏时不可见。",
         "兼容提示：连线样式仅 0.9.0 及以上识别；0.8.1 及更早版本打开并保存含连线样式的工程会丢弃「直线」设置（折线与折点、布局、备注等其余内容保留），建议所有设备升级后再编辑。"
     ];
 
-    it("defines the 7 new zh / en keys with the exact §22.6.1 copy and aligned key sets (598 keys incl. 0.10.0 §23.5 keys)", () => {
-        expect(Object.keys(zhMessages)).toHaveLength(598);
+    it("defines the 7 new zh / en keys with the exact §22.6.1 copy and aligned key sets (604 keys incl. 0.10.0 §23.5 keys)", () => {
+        expect(Object.keys(zhMessages)).toHaveLength(604);
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
         expect(zhMessages.notePickHint).toBe(NOTE_PICK_HINT_ZH);
         expect(enMessages.notePickHint).toBe(NOTE_PICK_HINT_EN);

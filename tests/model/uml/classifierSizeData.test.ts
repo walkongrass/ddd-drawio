@@ -14,7 +14,7 @@ import { cls, model, pkg } from "./fixtures";
 
 function sizedModel(): Model {
     return model({
-        packages: [pkg("p1", "包一")],
+        packages: [pkg("p1", "限界上下文一")],
         classifiers: [cls("c1", "C1", "class", "p1"), cls("c2", "C2", "class", "p1")]
     });
 }
@@ -29,7 +29,7 @@ describe("classifier size override (w / h) normalization — v0.2.0 §10.10", ()
         expect(Object.keys(normalized.layout!.classifiers!.c1)).toEqual(["x", "y", "w", "h"]);
     });
 
-    it("clamps w / h: below 1 → 1, above 100000 → 100000 (independent of the package 4000 cap)", () => {
+    it("clamps w / h: below 1 → 1, above 100000 → 100000 (independent of the bounded context 4000 cap)", () => {
         const normalized = normalizeModel({
             classifiers: [
                 { id: "c1", packageId: null, name: "C1" },
@@ -116,7 +116,7 @@ describe("classifier size override (w / h) operations — v0.2.0 §10.10", () =>
         expect("w" in m.layout!.classifiers!.c2).toBe(false);
     });
 
-    it("preserves package overrides and cleanup paths remove the size override with the entry", () => {
+    it("preserves bounded context overrides and cleanup paths remove the size override with the entry", () => {
         const m = sizedModel();
         setPackageLayoutOverride(m, "p1", { x: 1, y: 2, w: 300, h: 200 });
         setClassifierLayoutOverride(m, "c1", { x: 10, y: 20, w: 320, h: 180 });

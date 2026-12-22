@@ -25,7 +25,7 @@ function mockSvgRect(svg: SVGSVGElement, width: number, height: number): void {
 function pkgOnlyModel(): Model {
     return {
         name: "pkg-only",
-        packages: [{ id: "p", parentId: null, name: "包" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文" }],
         classifiers: [],
         relations: []
     };
@@ -125,12 +125,12 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
         const menu = await openMenu(container, svg, 500, 250);
         expect(menu.getAttribute("role")).toBe("menu");
         expect(menu.getAttribute("aria-label")).toBe("新建元素");
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未归属（顶层）新建");
         const items = menuItems(container);
         // 0.9.0 §22.3.4 (B3): the class create menu gains a 4th item「＋ 添加备注」after a separator.
         expect(items.map((el) => el.getAttribute("data-create"))).toEqual(["class", "interface", "pkg", "note"]);
         expect(items.map((el) => el.getAttribute("role"))).toEqual(["menuitem", "menuitem", "menuitem", "menuitem"]);
-        expect(items.slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["类", "接口", "包"]);
+        expect(items.slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["类", "接口", "限界上下文"]);
         expect((items[3].textContent ?? "").replace(/^✎/, "").trim()).toBe("＋ 添加备注");
         expect(items[3].getAttribute("data-testid")).toBe("create-note-item");
         expect(items[3].previousElementSibling?.classList.contains("uml-create-sep")).toBe(true);
@@ -170,12 +170,12 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
         const state = store.getState().file.model;
         expect(state.packages).toHaveLength(4);
         const created = state.packages[3];
-        expect(created).toMatchObject({ parentId: null, name: "新包" });
+        expect(created).toMatchObject({ parentId: null, name: "新限界上下文" });
         expect(state.layout?.packages?.[created.id]).toEqual({ x: 414, y: 225 });
         expect(state.classifiers).toHaveLength(6);
         await waitFor(() => expect(pkgNums(container, created.id)).toEqual({ x: 414, y: 225, w: 172, h: 50 }));
         await waitFor(() => expect(document.activeElement).toBe(container.querySelector('[data-bind="pkg.name"]')));
-        expect(byTestId(container, "form-title").textContent).toBe("新包");
+        expect(byTestId(container, "form-title").textContent).toBe("新限界上下文");
 
         // Escape closes a fresh menu without touching the model.
         const menu2 = await openMenu(container, svg, 500, 250);
@@ -236,7 +236,7 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
 
         // Blank canvas (stage) at client (300, 200) → view point (286, 186).
         const menu = await openMenu(container, stage, 300, 200);
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未归属（顶层）新建");
         expect(menuItems(container)).toHaveLength(4);
         await fireEvent.click(menuItems(container)[0]);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).toBeNull());
@@ -254,7 +254,7 @@ describe("double-click on blank canvas → create menu (v0.2.0 §10.1 / AC-57, A
 });
 
 describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
-    it("inside a package: class joins the innermost package with a relative override at the clamped ideal spot; package grows", async () => {
+    it("inside a package: class joins the innermost bounded context with a relative override at the clamped ideal spot; bounded context grows", async () => {
         const model = pkgOnlyModel();
         const layout = computeClassLayout(model, "zh");
         expect(layout.pkgBoxes.p).toMatchObject({ x: 28, y: 28, w: 172, h: 50 });
@@ -264,7 +264,7 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
 
         // Double-click inside the package near its origin (60, 62) → clamped to padding (44, 62).
         const menu = await openMenu(container, pkgBox, 60, 62);
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「包」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「限界上下文」限界上下文内新建");
         await fireEvent.click(menu.querySelector('[data-create="class"]') as Element);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).toBeNull());
 
@@ -282,7 +282,7 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         await waitFor(() => expect(document.activeElement).toBe(container.querySelector('[data-bind="node.name"]')));
     });
 
-    it("outside packages: interface and top-level package get root-level world overrides", async () => {
+    it("outside bounded contexts: interface and top-level bounded context get root-level world overrides", async () => {
         const model = pkgOnlyModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -305,19 +305,19 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         mockSvgRect(second.container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
         const svg2 = second.container.querySelector(".uml-diagram") as Element;
         await openMenu(second.container, svg2, 300, 150);
-        expect(byTestId(second.container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(second.container, "create-target").textContent?.trim()).toBe("未归属（顶层）新建");
         await fireEvent.click(menuItems(second.container)[2]);
         await waitFor(() => expect(second.store.getState().file.model.packages).toHaveLength(2));
         const state2 = second.store.getState().file.model;
         const pkg = state2.packages[1];
-        expect(pkg).toMatchObject({ parentId: null, name: "新包" });
+        expect(pkg).toMatchObject({ parentId: null, name: "新限界上下文" });
         expect(state2.layout?.packages?.[pkg.id]).toEqual({ x: 214, y: 125 });
         await waitFor(() => expect(pkgNums(second.container, pkg.id)).toEqual({ x: 214, y: 125, w: 172, h: 50 }));
-        expect(byTestId(second.container, "form-title").textContent).toBe("新包");
+        expect(byTestId(second.container, "form-title").textContent).toBe("新限界上下文");
         await waitFor(() => expect(document.activeElement).toBe(second.container.querySelector('[data-bind="pkg.name"]')));
     });
 
-    it("choosing 包 inside a package creates a nested sub-package with a relative override", async () => {
+    it("choosing 限界上下文 inside a bounded context creates a nested nested context with a relative override", async () => {
         const model = pkgOnlyModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -325,17 +325,17 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         const pkgBox = pkgEl(container, "p").querySelector(".uml-pkg-box") as Element;
 
         const menu = await openMenu(container, pkgBox, 60, 62);
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「包」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「限界上下文」限界上下文内新建");
         await fireEvent.click(menu.querySelector('[data-create="pkg"]') as Element);
         await waitFor(() => expect(store.getState().file.model.packages).toHaveLength(2));
         const state = store.getState().file.model;
         const child = state.packages[1];
-        expect(child).toMatchObject({ parentId: "p", name: "新包" });
+        expect(child).toMatchObject({ parentId: "p", name: "新限界上下文" });
         expect(state.layout?.packages?.[child.id]).toEqual({ x: 16, y: 34 });
         // Parent expands to enclose the nested package: 16 + 172 + 16 × 34 + 50 + 16 = 204 × 100.
         await waitFor(() => expect(pkgNums(container, child.id)).toEqual({ x: 44, y: 62, w: 172, h: 50 }));
         expect(pkgNums(container, "p")).toEqual({ x: 28, y: 28, w: 204, h: 100 });
-        expect(byTestId(container, "form-title").textContent).toBe("新包");
+        expect(byTestId(container, "form-title").textContent).toBe("新限界上下文");
         await waitFor(() => expect(document.activeElement).toBe(container.querySelector('[data-bind="pkg.name"]')));
     });
 
@@ -354,7 +354,7 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         // Package grew to 184 × 108 (28..212, 28..136); (170, 130) is blank below the new class.
         await waitFor(() => expect(pkgNums(container, "p")).toEqual({ x: 28, y: 28, w: 184, h: 108 }));
         const menu2 = await openMenu(container, pkgBox(), 170, 130);
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「包」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「限界上下文」限界上下文内新建");
         await fireEvent.click(menu2.querySelector('[data-create="class"]') as Element);
         await waitFor(() => expect(store.getState().file.model.classifiers).toHaveLength(2));
 
@@ -386,7 +386,7 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
 
         // Client (30, 31) ÷ 0.5 = view (60, 62) → inside package p.
         const menu = await openMenu(container, svg, 30, 31);
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「包」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「限界上下文」限界上下文内新建");
         await fireEvent.click(menu.querySelector('[data-create="class"]') as Element);
         await waitFor(() => expect(store.getState().file.model.classifiers).toHaveLength(1));
         const state = store.getState().file.model;
@@ -404,8 +404,8 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
         const box = pkgEl(container, "p").querySelector(".uml-pkg-box") as Element;
         const menu = await openMenu(container, box, 60, 62);
         expect(menu.getAttribute("aria-label")).toBe("Create element");
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("Create inside package “包”");
-        expect(menuItems(container).slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["Class", "Interface", "Package"]);
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("Create inside bounded context “限界上下文”");
+        expect(menuItems(container).slice(0, 3).map((el) => (el.textContent ?? "").replace(/^[CIP]/, "").trim())).toEqual(["Class", "Interface", "Bounded Context"]);
         expect((menuItems(container)[3].textContent ?? "").replace(/^✎/, "").trim()).toBe("+ Add note");
         await fireEvent.click(menu.querySelector('[data-create="interface"]') as Element);
         await waitFor(() => expect(store.getState().file.model.classifiers).toHaveLength(1));
@@ -422,7 +422,7 @@ describe("placement from the create menu (AC-58, AC-59, AC-60)", () => {
 });
 
 describe("double-click exclusions and thresholds (AC-57 implementation notes)", () => {
-    it("never opens on existing nodes, relations, package tab / text, package handles or node handles", async () => {
+    it("never opens on existing nodes, relations, bounded context tab / text, bounded context handles or node handles", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });

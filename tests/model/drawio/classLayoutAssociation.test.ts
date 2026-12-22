@@ -97,7 +97,7 @@ describe("association class anchoring (§10.8 / AC-77)", () => {
         expect(layout.assocEdges.r1).toEqual({ ax: 104, ay: 101, sx: 104, sy: 101, ex: 300, ey: 98 });
     });
 
-    it("keeps a packaged association class in its package (no anchoring, dashed line still computed)", () => {
+    it("keeps a bounded contextd association class in its bounded context (no anchoring, dashed line still computed)", () => {
         const model: Model = {
             name: "M",
             packages: [{ id: "p1", parentId: null, name: "P1" }],

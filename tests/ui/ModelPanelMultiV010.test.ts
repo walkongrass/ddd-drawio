@@ -120,7 +120,7 @@ describe("0.10.0 §23.2 class diagram: Shift multi-select, hint bar, Esc, F2, pl
         expect(container.querySelector('[data-node-handles="n-order-item"]')).not.toBeNull();
     });
 
-    it("multi-selects packages and notes too; Shift+click on a relation or blank canvas is ignored (AC-339 / AC-340)", async () => {
+    it("multi-selects bounded contexts and notes too; Shift+click on a relation or blank canvas is ignored (AC-339 / AC-340)", async () => {
         const model: Model = createSampleModel();
         model.notes = [
             { id: "nt1", targetKind: "classifier", targetId: "n-order", text: "备注一" },
@@ -341,7 +341,7 @@ describe("0.10.0 §23.3.1–§23.3.3 quick create (class diagram ＋ on blank ca
         const menu = byTestId(container, "quick-create-menu");
         expect(menu.getAttribute("data-mode")).toBe("quick");
         expect(byTestId(container, "quick-create-target").textContent).toContain("新建并关联到「银行卡支付 CardPayment」");
-        expect(byTestId(container, "quick-create-sub").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(container, "quick-create-sub").textContent?.trim()).toBe("未归属（顶层）新建");
         expect(byTestId(container, "quick-create-class").textContent).toContain("类");
         expect(byTestId(container, "quick-create-interface").textContent).toContain("接口");
         // Exactly two items (no package, no note).
@@ -404,14 +404,14 @@ describe("0.10.0 §23.3.1–§23.3.3 quick create (class diagram ＋ on blank ca
         expect(store.getState().file.model.classifiers).toHaveLength(6);
     });
 
-    it("inside a package the quick menu shows the package hint line and the new object belongs to that package", async () => {
+    it("inside a bounded context the quick menu shows the bounded context hint line and the new object belongs to that bounded context", async () => {
         const { container, store } = await mountPanel({ model: createSampleModel() });
         const layout = computeClassLayout(store.getState().file.model, "zh");
         const pkgBox = layout.pkgBoxes["pkg-product"];
         const release = { x: Math.round(pkgBox.x + pkgBox.w - 12), y: Math.round(pkgBox.y + pkgBox.h - 8) };
         await openQuickMenu(container, store, release);
         await waitFor(() => expect(queryByTestId(container, "quick-create-menu")).not.toBeNull());
-        expect(byTestId(container, "quick-create-sub").textContent?.trim()).toBe("在「商品」包内新建");
+        expect(byTestId(container, "quick-create-sub").textContent?.trim()).toBe("在「商品」限界上下文内新建");
         await fireEvent.click(byTestId(container, "quick-create-interface"));
         await waitFor(() => expect(queryByTestId(container, "quick-create-menu")).toBeNull());
         const model = store.getState().file.model;

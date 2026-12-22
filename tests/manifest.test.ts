@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.10.0)", () => {
-    it("plugin.json and package.json are version 0.10.0", () => {
-        expect(plugin.version).toBe("0.10.0");
-        expect(pkg.version).toBe("0.10.0");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.11.0)", () => {
+    it("plugin.json and bounded context.json are version 0.11.0", () => {
+        expect(plugin.version).toBe("0.11.0");
+        expect(pkg.version).toBe("0.11.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.10.0 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.11.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -39,16 +39,18 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.10.0)", () =
         expect(createHash("sha256").update(readFileSync(path)).digest("hex")).toBe(REWARD_SHA256);
     });
 
-    it("vite copies images/wechat-reward.png into the package as images/wechat-reward.png (dest keeps the images/ folder)", () => {
+    it("vite copies images/wechat-reward.png into the bounded context as images/wechat-reward.png (dest keeps the images/ folder)", () => {
         // vite-plugin-static-copy keeps the src path under dest → dest "./" produces dist/images/wechat-reward.png
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.10.0, pin every image (incl. the reward QR) to @0.10.0 and state the 0.9.0 / 0.10.0 notes", () => {
-        expect(readmeZh).toContain("版本 0.10.0");
-        expect(readmeEn).toContain("Version 0.10.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png)`);
+    it("both READMEs are version 0.11.0, pin every image (incl. the reward QR) to @0.11.0 and state the 0.9.0 / 0.10.0 / 0.11.0 notes", () => {
+        expect(readmeZh).toContain("版本 0.11.0");
+        expect(readmeEn).toContain("Version 0.11.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.10.0/images/");
+        expect(readmeEn).not.toContain("@0.10.0/images/");
         expect(readmeZh).not.toContain("@0.9.0/images/");
         expect(readmeEn).not.toContain("@0.9.0/images/");
         expect(readmeZh).not.toContain("@0.8.1/images/");
@@ -85,6 +87,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.10.0)", () =
         expect(readmeEn).toContain('a "Create and link to" menu opens in place');
         expect(readmeZh).toContain("不做框选，无撤销 / 重做");
         expect(readmeEn).toContain("No marquee selection and no undo / redo");
+        // 0.11.0: undo / redo + resize keeps inner shapes + bounded-context naming + line-style shortcuts (spec v1.16 §24.8)
+        expect(readmeZh).toContain("0.11.0 撤销 / 重做、调整包大小内部不动、「限界上下文」称呼与连线样式快捷键");
+        expect(readmeEn).toContain('0.11.0 undo / redo, resize keeps inner shapes, "bounded context" naming');
+        expect(readmeZh).toContain("兼容说明（0.11.0）");
+        expect(readmeEn).toContain("Compatibility (0.11.0)");
+        expect(readmeZh).toContain("设置 → 快捷键");
+        expect(readmeEn).toContain("Settings → Keymaps");
     });
 
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {

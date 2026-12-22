@@ -22,7 +22,7 @@ function tinyModel(): Model {
     return {
         name: "小模型",
         packages: [
-            { id: "p1", parentId: null, name: "订单包" },
+            { id: "p1", parentId: null, name: "订单限界上下文" },
             { id: "p2", parentId: null, name: "  " }
         ],
         classifiers: [
@@ -35,35 +35,35 @@ function tinyModel(): Model {
 }
 
 describe("avoid toast helpers (spec v1.8 §17.10 / §17.13)", () => {
-    it("zh: formats moved names with 「」, package suffix 包, dedupes by key and keeps the move order", () => {
+    it("zh: formats moved names with 「」, bounded context suffix 限界上下文, dedupes by key and keeps the move order", () => {
         useZh();
         const model = createSampleModel();
         const moved = ["node:n-order-item", "pkg:pkg-product", "node:n-order-item", "pkg:pkg-pay", "pkg:pkg-product"];
-        expect(avoidMovedList(model, moved)).toEqual(["「订单行 OrderItem」", "「商品」包", "「支付」包"]);
-        expect(avoidNamesText(model, moved)).toBe("「订单行 OrderItem」、「商品」包、「支付」包");
-        expect(avoidSuffixText(model, moved)).toBe("；已自动避让重叠：「订单行 OrderItem」、「商品」包、「支付」包 移到最近空位");
+        expect(avoidMovedList(model, moved)).toEqual(["「订单行 OrderItem」", "「商品」限界上下文", "「支付」限界上下文"]);
+        expect(avoidNamesText(model, moved)).toBe("「订单行 OrderItem」、「商品」限界上下文、「支付」限界上下文");
+        expect(avoidSuffixText(model, moved)).toBe("；已自动避让重叠：「订单行 OrderItem」、「商品」限界上下文、「支付」限界上下文 移到最近空位");
         expect(avoidToastText(model, moved)).toBe(
-            "已自动避让重叠：「订单行 OrderItem」、「商品」包、「支付」包 移到最近空位（位置已保存、导出同步；「重置布局」可恢复自动布局）"
+            "已自动避让重叠：「订单行 OrderItem」、「商品」限界上下文、「支付」限界上下文 移到最近空位（位置已保存、导出同步；「重置布局」可恢复自动布局）"
         );
     });
 
-    it("zh: unnamed nodes use 未命名类 / 未命名接口 and unnamed packages use 未命名包", () => {
+    it("zh: unnamed nodes use 未命名类 / 未命名接口 and unnamed bounded contexts use 未命名限界上下文", () => {
         useZh();
         const model = tinyModel();
-        expect(avoidMovedList(model, ["node:n2", "node:n3", "pkg:p2"])).toEqual(["「未命名类」", "「未命名接口」", "「未命名包」包"]);
+        expect(avoidMovedList(model, ["node:n2", "node:n3", "pkg:p2"])).toEqual(["「未命名类」", "「未命名接口」", "「未命名限界上下文」限界上下文"]);
     });
 
-    it("en: formats names with “”, package prefix, comma separator and the en suffix / toast templates", () => {
+    it("en: formats names with “”, bounded context prefix, comma separator and the en suffix / toast templates", () => {
         useEn();
         const model = createSampleModel();
         const moved = ["node:n-order-item", "pkg:pkg-product", "pkg:pkg-pay"];
-        expect(avoidMovedList(model, moved)).toEqual(["“订单行 OrderItem”", "package “商品”", "package “支付”"]);
-        expect(avoidNamesText(model, moved)).toBe("“订单行 OrderItem”, package “商品”, package “支付”");
+        expect(avoidMovedList(model, moved)).toEqual(["“订单行 OrderItem”", "bounded context “商品”", "bounded context “支付”"]);
+        expect(avoidNamesText(model, moved)).toBe("“订单行 OrderItem”, bounded context “商品”, bounded context “支付”");
         expect(avoidSuffixText(model, moved)).toBe(
-            "; auto-avoided overlap: “订单行 OrderItem”, package “商品”, package “支付” moved to the nearest free spot"
+            "; auto-avoided overlap: “订单行 OrderItem”, bounded context “商品”, bounded context “支付” moved to the nearest free spot"
         );
         expect(avoidToastText(model, moved)).toBe(
-            'Auto-avoided overlap: “订单行 OrderItem”, package “商品”, package “支付” moved to the nearest free spot (saved and exported; "Reset layout" restores automatic layout)'
+            'Auto-avoided overlap: “订单行 OrderItem”, bounded context “商品”, bounded context “支付” moved to the nearest free spot (saved and exported; "Reset layout" restores automatic layout)'
         );
     });
 
@@ -80,8 +80,8 @@ describe("avoid toast helpers (spec v1.8 §17.10 / §17.13)", () => {
         expect(appendAvoidSuffix("已移动「订单 Order」（位置已保存、导出同步；「重置布局」可恢复自动布局）", "；已自动避让重叠：「订单行 OrderItem」 移到最近空位")).toBe(
             "已移动「订单 Order」（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「订单行 OrderItem」 移到最近空位）"
         );
-        expect(appendAvoidSuffix("已将「订单行 OrderItem」移入「订单」包（停在落点，位置已保存）", "；已自动避让重叠：「订单 Order」 移到最近空位")).toBe(
-            "已将「订单行 OrderItem」移入「订单」包（停在落点，位置已保存；已自动避让重叠：「订单 Order」 移到最近空位）"
+        expect(appendAvoidSuffix("已将「订单行 OrderItem」移入「订单」限界上下文（停在落点，位置已保存）", "；已自动避让重叠：「订单 Order」 移到最近空位")).toBe(
+            "已将「订单行 OrderItem」移入「订单」限界上下文（停在落点，位置已保存；已自动避让重叠：「订单 Order」 移到最近空位）"
         );
         expect(appendAvoidSuffix("Resized “订单 Order” (300 × 156, export in sync; “Reset layout” restores)", "; auto-avoided overlap: “X” moved to the nearest free spot")).toBe(
             "Resized “订单 Order” (300 × 156, export in sync; “Reset layout” restores; auto-avoided overlap: “X” moved to the nearest free spot)"
@@ -96,7 +96,7 @@ describe("avoid toast helpers (spec v1.8 §17.10 / §17.13)", () => {
 });
 
 describe("AvoidCommit type", () => {
-    it("carries extra classifier / package overrides plus the moved keys", () => {
+    it("carries extra classifier / bounded context overrides plus the moved keys", () => {
         const commit: AvoidCommit = { classifiers: { a: { x: 1, y: 2 } }, packages: { p: { x: 3, y: 4 } }, moved: ["node:a"] };
         expect(commit.moved).toEqual(["node:a"]);
     });

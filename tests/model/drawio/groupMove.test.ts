@@ -41,7 +41,7 @@ function threePackages(): Model {
 }
 
 describe("0.10.0 §23.2.3 class group move kernel (AC-345 / 348 / 349 / 351)", () => {
-    it("moves a package + selected members without double displacement; nested subpackage follows; outside shapes are pinned", () => {
+    it("moves a bounded context + selected members without double displacement; nested subbounded context follows; outside shapes are pinned", () => {
         const model = threePackages();
         const startLayout = computeClassLayout(model, "zh");
         const start = snapshotClassGroupMove(model, startLayout);
@@ -85,7 +85,7 @@ describe("0.10.0 §23.2.3 class group move kernel (AC-345 / 348 / 349 / 351)", (
         expect(endLayout.boxes.m).toEqual(startLayout.boxes.m);
     });
 
-    it("changes membership of moved classifiers by centre-hit against the drag-start frozen package frames", () => {
+    it("changes membership of moved classifiers by centre-hit against the drag-start frozen bounded context frames", () => {
         // Q is a large manual (empty) target package: landing at its centre is conflict-free (no yield).
         const model: Model = {
             name: "group",

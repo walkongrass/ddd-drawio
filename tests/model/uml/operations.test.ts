@@ -67,14 +67,14 @@ describe("sample model", () => {
     });
 });
 
-describe("package operations", () => {
-    it("adds top-level and child packages with generated ids", () => {
+describe("bounded context operations", () => {
+    it("adds top-level and child bounded contexts with generated ids", () => {
         const m = model();
-        const top = addPackage(m, null, "新包");
+        const top = addPackage(m, null, "新限界上下文");
         expect(top).not.toBeNull();
         expect(top!.id).toMatch(/^pkg-/);
         expect(top!.parentId).toBeNull();
-        const child = addPackage(m, top!.id, "新子包");
+        const child = addPackage(m, top!.id, "新子限界上下文");
         expect(child!.parentId).toBe(top!.id);
         expect(addPackage(m, "missing")).toBeNull();
         expect(m.packages).toHaveLength(2);
@@ -104,7 +104,7 @@ describe("package operations", () => {
         expect(listPackageOptions(m, "b").map((o) => o.id)).toEqual(["a", "d"]);
     });
 
-    it("moves packages and refuses self / descendant / missing targets", () => {
+    it("moves bounded contexts and refuses self / descendant / missing targets", () => {
         const m = model({ packages: [pkg("a", "A"), pkg("b", "B", "a"), pkg("c", "C", "b"), pkg("d", "D")] });
         expect(movePackage(m, "a", "c")).toBe(false);
         expect(movePackage(m, "a", "a")).toBe(false);
@@ -117,7 +117,7 @@ describe("package operations", () => {
         expect(findPackage(m, "c")!.parentId).toBeNull();
     });
 
-    it("computes package stats including descendants", () => {
+    it("computes bounded context stats including descendants", () => {
         const m = model({
             packages: [pkg("a", "A"), pkg("b", "B", "a"), pkg("c", "C", "b"), pkg("d", "D")],
             classifiers: [
@@ -138,7 +138,7 @@ describe("package operations", () => {
         expect(packageStats(m, "d")).toEqual({ packages: 0, classes: 1, interfaces: 0, relations: 2 });
     });
 
-    it("deletes a package with cascade and reports counts", () => {
+    it("deletes a bounded context with cascade and reports counts", () => {
         const m = model({
             packages: [pkg("a", "A"), pkg("b", "B", "a"), pkg("d", "D")],
             classifiers: [cls("k1", "K1", "class", "a"), cls("k2", "K2", "class", "b"), cls("k4", "K4", "class", "d")],
@@ -196,7 +196,7 @@ describe("classifier operations", () => {
         expect(duplicateClassifier(m, "missing")).toBeNull();
     });
 
-    it("moves classifiers between packages and to root", () => {
+    it("moves classifiers between bounded contexts and to root", () => {
         const m = createSampleModel();
         expect(moveClassifier(m, "n-order", "pkg-pay")).toBe(true);
         expect(findClassifier(m, "n-order")!.packageId).toBe("pkg-pay");
@@ -358,7 +358,7 @@ describe("member line operations", () => {
 });
 
 describe("selection context helpers", () => {
-    it("resolves the context package for the add buttons", () => {
+    it("resolves the context bounded context for the add buttons", () => {
         const m = createSampleModel();
         expect(contextPackageId(m, { type: "package", id: "pkg-pay" })).toBe("pkg-pay");
         expect(contextPackageId(m, { type: "classifier", id: "n-card" })).toBe("pkg-pay");

@@ -77,7 +77,7 @@ describe("English UI (AC-27)", () => {
     it("renders English chrome, form labels and toasts", async () => {
         const { container } = await mountPanel({ model: sample(), lang: "en_US" });
         expect(container.querySelector(".uml-brand-name")?.textContent).toBe("UML-DDD");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 packages · 5 classes · 1 interface");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 bounded contexts · 5 classes · 1 interface");
         expect(container.querySelector("#uml-model-name")?.getAttribute("placeholder")).toBe("Untitled project");
         const tabs = container.querySelectorAll('[role="tab"]');
         expect(tabs[0].textContent).toBe("Class Diagram");

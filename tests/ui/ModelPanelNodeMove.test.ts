@@ -105,8 +105,8 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-50/51/52)", () => {
-    it("cross-package: the node itself follows the pointer 1:1, other elements stay frozen; release commits packageId + relative override", async () => {
+describe("node body drag: free positioning + bounded context membership (v1.3 §2.9, AC-50/51/52)", () => {
+    it("cross-package: the node itself follows the pointer 1:1, other elements stay frozen; release commits bounded contextId + relative override", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -132,7 +132,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(nodePos(container, "n-product")).toEqual({ x: pay.x + expectedRel.x, y: pay.y + expectedRel.y });
         expect(queryByTestId(container, "node-ghost")).toBeNull();
         const c = chip(container)!;
-        expect(c).toEqual({ kind: "in", text: "移入「支付」包", bg: "#2563eb" });
+        expect(c).toEqual({ kind: "in", text: "移入「支付」限界上下文", bg: "#2563eb" });
         expect(dropOk(container)).toEqual(["pkg-pay"]);
         expect(container.querySelector(".uml-canvas-scroll")?.classList.contains("is-pkg-drag")).toBe(true);
         // Frozen frame: other nodes / package frames / page are untouched during the drag.
@@ -152,7 +152,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const state = store.getState().file.model;
         expect(state.classifiers.find((c2) => c2.id === "n-product")!.packageId).toBe("pkg-pay");
         expect(state.layout).toEqual({ classifiers: { "n-product": expectedRel } });
-        expect(byTestId(container, "toast").textContent).toBe("已将「商品 Product」移入「支付」包（停在落点，位置已保存）");
+        expect(byTestId(container, "toast").textContent).toBe("已将「商品 Product」移入「支付」限界上下文（停在落点，位置已保存）");
         expect(byTestId(container, "form-title").textContent).toBe("商品 Product");
         expect((container.querySelector('select[data-bind-change="node.packageId"]') as HTMLSelectElement).value).toBe("pkg-pay");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
@@ -168,7 +168,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(xml).toContain(`x="${expectedRel.x}" y="${expectedRel.y}" width="185" height="102"`);
     });
 
-    it("same package: live 1:1 movement, chip '在「订单」包内移动', frame + siblings stay frozen; release saves the manual position", async () => {
+    it("same package: live 1:1 movement, chip '在「订单」上下文内移动', frame + siblings stay frozen; release saves the manual position", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store, plugin } = await mountPanel({ model });
@@ -185,7 +185,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(nodePos(container, "n-order")).toEqual({ x: 44, y: 174 });
 
         const c = chip(container)!;
-        expect(c).toEqual({ kind: "inside", text: "在「订单」包内移动", bg: "#2563eb" });
+        expect(c).toEqual({ kind: "inside", text: "在「订单」上下文内移动", bg: "#2563eb" });
         expect(dropOk(container)).toEqual([]);
         // Frozen frame: the dragged node floats out of the auto flow only in the preview; the package
         // frame and the sibling node keep their drag-start boxes (no re-center / no compaction yet).
@@ -232,7 +232,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         await dragNode(container, "n-order", src, dst);
         // Node follows to the blank spot; page grows downward for the out-of-page node.
         expect(nodePos(container, "n-order")).toEqual(topLeft);
-        expect(chip(container)).toEqual({ kind: "out", text: "移到包外（未分包）", bg: "#b45309" });
+        expect(chip(container)).toEqual({ kind: "out", text: "移到未归属", bg: "#b45309" });
         expect(dropOk(container)).toEqual([]);
         expect((container.querySelector(".uml-diagram") as SVGSVGElement).getAttribute("height")).toBe("638");
         // Frozen frame: other packages stay put during the drag.
@@ -243,7 +243,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const state = store.getState().file.model;
         expect(state.classifiers.find((c2) => c2.id === "n-order")!.packageId).toBeNull();
         expect(state.layout).toEqual({ classifiers: { "n-order": { x: topLeft.x, y: topLeft.y } } });
-        expect(byTestId(container, "toast").textContent).toBe("已将「订单 Order」移到包外（未分包，停在落点，位置已保存）");
+        expect(byTestId(container, "toast").textContent).toBe("已将「订单 Order」移到未归属（停在落点，位置已保存）");
         expect((container.querySelector('select[data-bind-change="node.packageId"]') as HTMLSelectElement).value).toBe("");
         expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(false);
 
@@ -256,10 +256,10 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(xml).toContain(`x="${topLeft.x}" y="${topLeft.y}" width="300" height="156"`);
     });
 
-    it("unassigned node: dragging over blank shows the grey 'free' chip and saves a root-level position; dragging into a package assigns it there", async () => {
+    it("unassigned node: dragging over blank shows the grey 'free' chip and saves a root-level position; dragging into a bounded context assigns it there", async () => {
         const base: Model = {
-            name: "未分包",
-            packages: [{ id: "p1", parentId: null, name: "包" }],
+            name: "未归属",
+            packages: [{ id: "p1", parentId: null, name: "限界上下文" }],
             classifiers: [freeClass()],
             relations: []
         };
@@ -273,7 +273,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         // the landing spot must stay ≥ 8px below it: top-left (38, 88) (p1 spans 28..78, gap 10).
         await dragNode(container, "n-free", { x: 40, y: 40 }, { x: 50, y: 100 });
         expect(nodePos(container, "n-free")).toEqual({ x: 38, y: 88 });
-        expect(chip(container)).toEqual({ kind: "free", text: "在包外自由移动（未分包）", bg: "#475569" });
+        expect(chip(container)).toEqual({ kind: "free", text: "在限界上下文外自由移动（未归属）", bg: "#475569" });
         expect(dropOk(container)).toEqual([]);
         await fireEvent.pointerUp(window, { clientX: 50, clientY: 100 });
         let state = store.getState().file.model;
@@ -290,7 +290,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         mockSvgRect(c2.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
         await dragNode(c2, "n-free", { x: 40, y: 40 }, { x: 300, y: 55 });
         const pkg = layout.pkgBoxes["p1"];
-        expect(chip(c2)).toEqual({ kind: "in", text: "移入「包」包", bg: "#2563eb" });
+        expect(chip(c2)).toEqual({ kind: "in", text: "移入「限界上下文」限界上下文", bg: "#2563eb" });
         expect(dropOk(c2)).toEqual(["p1"]);
         expect(nodePos(c2, "n-free")).toEqual({ x: pkg.x + 82, y: pkg.y + 34 });
         expect(pkgNums(c2, "p1")).toEqual({ x: pkg.x, y: pkg.y, w: 250, h: 108 });
@@ -298,7 +298,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         state = s2.getState().file.model;
         expect(state.classifiers[0].packageId).toBe("p1");
         expect(state.layout).toEqual({ classifiers: { "n-free": { x: 82, y: 34 } } });
-        expect(byTestId(c2, "toast").textContent).toBe("已将「自由类」移入「包」包（停在落点，位置已保存）");
+        expect(byTestId(c2, "toast").textContent).toBe("已将「自由类」移入「限界上下文」限界上下文（停在落点，位置已保存）");
         // The target package naturally grows to enclose the manual node: max(172, 82+152+16) × max(50, 34+58+16).
         const after = computeClassLayout(state, "zh");
         expect(after.pkgNatural["p1"]).toEqual({ w: 250, h: 108 });
@@ -353,13 +353,13 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         expect(store.getState().file.model.layout).toBeUndefined();
     });
 
-    it("divides the drag delta and hit point by zoom (50%) and clamps inside the target package", async () => {
+    it("divides the drag delta and hit point by zoom (50%) and clamps inside the target bounded context", async () => {
         // v1.8 §17 (0.5.0): a sample-model drop into 商品 / 支付 would overlap their auto nodes and be
         // pushed away by avoidance; use an empty package + unassigned node so the (16, 34) clamp lands
         // in a conflict-free spot (same layout as the old unassigned-node fixture: p1 at 206..378 × 28..78).
         const model: Model = {
             name: "缩放",
-            packages: [{ id: "p1", parentId: null, name: "包" }],
+            packages: [{ id: "p1", parentId: null, name: "限界上下文" }],
             classifiers: [freeClass()],
             relations: []
         };
@@ -378,7 +378,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const srcScreen = { x: 25, y: 25 };
         const dstScreen = { x: 120, y: 25 };
         await dragNode(container, "n-free", srcScreen, dstScreen);
-        expect(chip(container)).toEqual({ kind: "in", text: "移入「包」包", bg: "#2563eb" });
+        expect(chip(container)).toEqual({ kind: "in", text: "移入「限界上下文」限界上下文", bg: "#2563eb" });
         expect(dropOk(container)).toEqual(["p1"]);
         expect(nodePos(container, "n-free")).toEqual({ x: pkg.x + 16, y: pkg.y + 34 });
 
@@ -386,10 +386,10 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const state = store.getState().file.model;
         expect(state.classifiers.find((c) => c.id === "n-free")!.packageId).toBe("p1");
         expect(state.layout).toEqual({ classifiers: { "n-free": { x: 16, y: 34 } } });
-        expect(byTestId(container, "toast").textContent).toBe("已将「自由类」移入「包」包（停在落点，位置已保存）");
+        expect(byTestId(container, "toast").textContent).toBe("已将「自由类」移入「限界上下文」限界上下文（停在落点，位置已保存）");
     });
 
-    it("hits the innermost package when nested packages both contain the drop point", async () => {
+    it("hits the innermost bounded context when nested bounded contexts both contain the drop point", async () => {
         const model = nestedModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -411,7 +411,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
 
         await dragNode(container, "n-entity", src, dst);
         const c = chip(container)!;
-        expect(c.text).toBe("移入「聚合」包");
+        expect(c.text).toBe("移入「聚合」限界上下文");
         expect(c.kind).toBe("in");
         expect(dropOk(container)).toEqual(["p-aggregate"]);
         expect(nodePos(container, "n-entity")).toEqual({ x: agg.x + expectedRel.x, y: agg.y + expectedRel.y });
@@ -430,7 +430,7 @@ describe("node body drag: free positioning + package membership (v1.3 §2.9, AC-
         const state = store.getState().file.model;
         expect(state.classifiers.find((x) => x.id === "n-entity")!.packageId).toBe("p-aggregate");
         expect(state.layout).toEqual({ classifiers: { "n-entity": expectedRel } });
-        expect(byTestId(container, "toast").textContent).toBe("已将「抽象实体 Entity」移入「聚合」包（停在落点，位置已保存）");
+        expect(byTestId(container, "toast").textContent).toBe("已将「抽象实体 Entity」移入「聚合」限界上下文（停在落点，位置已保存）");
         expect(validateClassXml(buildClassDiagramXml(state, { lang: "zh", modified: NOW }).xml)).toEqual([]);
     });
 });
@@ -439,7 +439,7 @@ describe("node drag past the left edge + zoom + scroll compensation (AC-54, R4 r
     it("drags an unassigned node to negative world x at 150% with scrollLeft > 0: normalization shift compensates scroll × zoom", async () => {
         const model: Model = {
             name: "越界",
-            packages: [{ id: "p", parentId: null, name: "包" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文" }],
             classifiers: [freeClass()],
             relations: []
         };
@@ -489,7 +489,7 @@ describe("node drag past the left edge + zoom + scroll compensation (AC-54, R4 r
 });
 
 describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-56)", () => {
-    it("reset layout is enabled for a classifier-only override, shows the v1.3 confirm copy and clears packages + classifiers", async () => {
+    it("reset layout is enabled for a classifier-only override, shows the v1.3 confirm copy and clears bounded contexts + classifiers", async () => {
         const model = createSampleModel();
         // v0.5.0 §17.9: legal manual position (y 150 keeps a 14px gap to the auto sibling above) so
         // opening the project leaves the override untouched; earlier fixtures used y 126 (overlap).
@@ -497,14 +497,14 @@ describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-5
         const { container, store } = await mountPanel({ model });
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.disabled).toBe(false);
-        expect(resetBtn.title).toBe("重置布局：清除手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
+        expect(resetBtn.title).toBe("重置布局：清除手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
         expect(nodePos(container, "n-order")).toEqual({ x: 44, y: 178 });
 
         await fireEvent.click(resetBtn);
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("#uml-confirm-title")?.textContent).toBe("重置布局");
         expect(dialog.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(store.getState().file.model.layout).toBeDefined();
@@ -518,7 +518,7 @@ describe("cleanup / reset / export with classifier overrides (AC-45, AC-55, AC-5
         await waitFor(() => expect((container.querySelector("#uml-reset-layout") as HTMLButtonElement).disabled).toBe(true));
     });
 
-    it("changing the package dropdown clears that node's manual position (back to the auto layout)", async () => {
+    it("changing the bounded context dropdown clears that node's manual position (back to the auto layout)", async () => {
         const model = createSampleModel();
         model.layout = { classifiers: { "n-product": { x: 40, y: 50 } } };
         const { container, store } = await mountPanel({ model });
@@ -563,7 +563,7 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
     it("updates the canvas hint and adds the two 'v6 改需口径' help items", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击连线切换类型 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做"
+            "拖节点自由移动（落上下文内归入该限界上下文）· 拖 ＋ 把手连线 · 拖上下文框移动 · 选中限界上下文 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 限界上下文 · 双击连线切换类型 · 双击类 / 接口名称或上下文标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做"
         );
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
@@ -572,8 +572,8 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
         expect(text).toContain("框本身实时跟随指针");
         expect(text).toContain("被拖节点稳稳停在落点");
         expect(text).toContain("自动布局行为，不是位置跳动");
-        expect(text).toContain("包的自然尺寸包含包内手动节点");
-        expect(text).not.toContain("除包的位置 / 大小外不做自由画布摆位");
+        expect(text).toContain("限界上下文的自然尺寸包含上下文内手动节点");
+        expect(text).not.toContain("除限界上下文的位置 / 大小外不做自由画布摆位");
     });
 
     it("renders the English v6 copy (hint, help, reset confirm)", async () => {
@@ -581,13 +581,13 @@ describe("v6 copy: canvas hint, help dialog and English alignment (AC-48 v1.3)",
         model.layout = { classifiers: { "n-order": { x: 16, y: 126 } } };
         const { container } = await mountPanel({ model, lang: "en_US" });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo"
+            "Drag a node to move it freely (drop inside a bounded context to assign it) · drag the ＋ handle to link · drag a bounded context frame to move it · select a bounded context / class / interface and drag its handles to resize · double-click blank to create a class / interface / bounded context · double-click a relation to switch its type · double-click a class / interface name or bounded context tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo"
         );
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
-        expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
+        expect(resetBtn.title).toBe("Reset layout: clear manual bounded context positions / sizes and class / interface positions / sizes and restore the auto layout");
         await fireEvent.click(resetBtn);
         expect(container.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
+            "All manually adjusted bounded context positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);

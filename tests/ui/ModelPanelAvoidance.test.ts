@@ -148,7 +148,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         );
     });
 
-    it("package drag onto another package: the whole dragged package yields above the pinned 支付 to (629,-132) with its subtree and the toast gets the suffix", async () => {
+    it("bounded context drag onto another package: the whole dragged bounded context yields above the pinned 支付 to (629,-132) with its subtree and the toast gets the suffix", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store, plugin } = await mountPanel({ model, debounceMs: 5 });
@@ -177,7 +177,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         expect(updateSpy).toHaveBeenCalledTimes(1);
         await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { rev: number }).rev).toBe(revBefore + 1));
         expect(byTestId(container, "toast").textContent).toBe(
-            "已移动「商品」包（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「商品」包 移到最近空位）"
+            "已移动「商品」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局；已自动避让重叠：「商品」限界上下文 移到最近空位）"
         );
         // The package moved as a whole: its child keeps the in-package offset (16, 34); the pinned
         // 支付 keeps its world position (page y = 28 + shift 160 = 188).
@@ -255,7 +255,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         expect(byTestId(container, "form-title").textContent).toBe("订单行 OrderItem");
     });
 
-    it("package resize (push): 商品 keeps 257×182, pinned 支付 yields to (653,28); the toast gets the suffix and rev is +1", async () => {
+    it("bounded context resize (push): 商品 keeps 257×182, pinned 支付 yields to (653,28); the toast gets the suffix and rev is +1", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store, plugin } = await mountPanel({ model, debounceMs: 5 });
@@ -285,7 +285,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         expect(updateSpy).toHaveBeenCalledTimes(1);
         await waitFor(() => expect((plugin.files["projects/prj-legacy.json"] as { rev: number }).rev).toBe(revBefore + 1));
         expect(byTestId(container, "toast").textContent).toBe(
-            "已调整「商品」包大小（257 × 182，导出同步；已自动避让重叠：「支付」包 移到最近空位）"
+            "已调整「商品」限界上下文大小（257 × 182，导出同步；已自动避让重叠：「支付」限界上下文 移到最近空位）"
         );
         expect(pkgNums(container, "pkg-product")).toEqual({ x: 386, y: 28, w: 257, h: 182 });
         expect(pkgNums(container, "pkg-pay")).toEqual({ x: 653, y: 28, w: 372, h: 336 });
@@ -321,7 +321,7 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
         // left to x = −137 (ring 4) before the shift is computed for scroll compensation.
         const model: Model = {
             name: "越界避让",
-            packages: [{ id: "p", parentId: null, name: "包" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文" }],
             classifiers: [{ id: "n-free", kind: "class", packageId: null, name: "自由类", abstract: false, attributes: [], methods: [] }],
             relations: []
         };

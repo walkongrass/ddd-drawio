@@ -30,8 +30,8 @@ describe("0.10.0 §23.5 i18n keys (AC-374 / AC-378)", () => {
         const pairs: Array<[string, string, string]> = [
             ["delCountClass", "类 {n} 个", "{n} class(es)"],
             ["delCountInterface", "接口 {n} 个", "{n} interface(s)"],
-            ["delCountPackage", "包 {n} 个", "{n} package(s)"],
-            ["delCountSubpackage", "子包 {n} 个", "{n} subpackage(s)"],
+            ["delCountPackage", "限界上下文 {n} 个", "{n} bounded context(s)"],
+            ["delCountSubpackage", "子限界上下文 {n} 个", "{n} subbounded context(s)"],
             ["delCountNote", "备注 {n} 条", "{n} note(s)"],
             ["delCountRelation", "关系 {n} 条", "{n} relation(s)"],
             ["delCountActor", "参与者 {n} 个", "{n} actor(s)"],
@@ -58,8 +58,8 @@ describe("0.10.0 §23.5 i18n keys (AC-374 / AC-378)", () => {
         expect(zh.ucCanvasHint.startsWith("双击空白新建")).toBe(true);
     });
 
-    it("keeps zh / en key sets aligned (598 keys per locale)", () => {
+    it("keeps zh / en key sets aligned (604 keys per locale)", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        expect(Object.keys(zh)).toHaveLength(598);
+        expect(Object.keys(zh)).toHaveLength(604);
     });
 });

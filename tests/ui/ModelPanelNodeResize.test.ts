@@ -80,7 +80,7 @@ function validatedXml(store: { getState: () => { file: { model: Model } } }): st
 function spacedModel(): Model {
     const model: Model = {
         name: "spaced",
-        packages: [{ id: "p", parentId: null, name: "包" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文" }],
         classifiers: [{ id: "a", kind: "class", packageId: "p", name: "A", abstract: false, attributes: [], methods: [] }],
         relations: []
     };
@@ -93,7 +93,7 @@ afterEach(() => {
 });
 
 describe("class / interface resize handles (v0.2.0 §10.10 / AC-92, AC-96)", () => {
-    it("shows 8 handles for a selected class only, none when unselected; selecting a package shows only package handles", async () => {
+    it("shows 8 handles for a selected class only, none when unselected; selecting a bounded context shows only bounded context handles", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container } = await mountPanel({ model });
@@ -161,7 +161,7 @@ describe("class / interface resize handles (v0.2.0 §10.10 / AC-92, AC-96)", () 
 });
 
 describe("class / interface resize drag (AC-92 – AC-97)", () => {
-    it("se resize of an auto-layout node freezes its position, expands the parent package live, commits {x,y,w,h} and exports", async () => {
+    it("se resize of an auto-layout node freezes its position, expands the parent bounded context live, commits {x,y,w,h} and exports", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const { container, store } = await mountPanel({ model });
@@ -352,7 +352,7 @@ describe("class / interface resize drag (AC-92 – AC-97)", () => {
         expect(JSON.stringify(store.getState().file.model)).toBe(before);
     });
 
-    it("moving a resized node keeps w / h (same package and into another package), only x / y change (AC-95 保留规则)", async () => {
+    it("moving a resized node keeps w / h (same bounded context and into another bounded context), only x / y change (AC-95 保留规则)", async () => {
         // Same package: n-product manually sized 225 × 142 at relative (16, 34) inside pkg-product.
         const resized = createSampleModel();
         resized.layout = { classifiers: { "n-product": { x: 16, y: 34, w: 225, h: 142 } } };
@@ -388,7 +388,7 @@ describe("class / interface resize drag (AC-92 – AC-97)", () => {
         const state = b.store.getState().file.model;
         expect(state.classifiers.find((c) => c.id === "n-product")!.packageId).toBe("pkg-pay");
         expect(state.layout).toEqual({ classifiers: { "n-product": { x: 16, y: 328, w: 225, h: 142 } } });
-        expect(byTestId(b.container, "toast").textContent).toBe("已将「商品 Product」移入「支付」包（停在落点，位置已保存）");
+        expect(byTestId(b.container, "toast").textContent).toBe("已将「商品 Product」移入「支付」限界上下文（停在落点，位置已保存）");
         // pkg-product is now empty (172 wide), pkg-pay shifts to x = 584 and grows 16px taller than the
         // dropped node's bottom; the node sits at 584 + 16 = 600.
         const afterB = computeClassLayout(state, "zh");
@@ -444,11 +444,11 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         expect(nodeNums(container, "n-product")).toEqual({ x: 402, y: 62, w: 225, h: 142 });
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(resetBtn.disabled).toBe(false);
-        expect(resetBtn.title).toBe("重置布局：清除手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
+        expect(resetBtn.title).toBe("重置布局：清除手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局");
 
         await fireEvent.click(resetBtn);
         expect(container.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
         );
         await fireEvent.click(byTestId(container, "confirm-ok"));
         expect(store.getState().file.model.layout).toBeUndefined();
@@ -458,10 +458,10 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         expect(byTestId(container, "toast").textContent).toBe("已重置为自动布局");
     });
 
-    it("canvas hint and help dialog document class / interface resize, automatic package growth and the ＋ handle move (zh)", async () => {
+    it("canvas hint and help dialog document class / interface resize, automatic bounded context growth and the ＋ handle move (zh)", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击连线切换类型 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做"
+            "拖节点自由移动（落上下文内归入该限界上下文）· 拖 ＋ 把手连线 · 拖上下文框移动 · 选中限界上下文 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 限界上下文 · 双击连线切换类型 · 双击类 / 接口名称或上下文标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做"
         );
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
@@ -470,9 +470,9 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         expect(text).toContain("选中类 / 接口后拖 8 个手柄改大小");
         expect(text).toContain("≥ 自然尺寸");
         expect(text).toContain("layout.classifiers[id].w/h");
-        expect(text).toContain("外层包");
+        expect(text).toContain("外层限界上下文");
         expect(text).toContain("右缘标题带中线");
-        expect(text).toContain("父包右 / 下边界按「内容 + 16」实时扩充");
+        expect(text).toContain("父限界上下文右 / 下边界按「内容 + 16」实时扩充");
         expect(text).toContain("按拖动起点快照判定");
     });
 
@@ -481,13 +481,13 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         model.layout = { classifiers: { "n-product": { x: 16, y: 34, w: 225, h: 142 } } };
         const { container } = await mountPanel({ model, lang: "en_US" });
         expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(
-            "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo"
+            "Drag a node to move it freely (drop inside a bounded context to assign it) · drag the ＋ handle to link · drag a bounded context frame to move it · select a bounded context / class / interface and drag its handles to resize · double-click blank to create a class / interface / bounded context · double-click a relation to switch its type · double-click a class / interface name or bounded context tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo"
         );
         const resetBtn = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
-        expect(resetBtn.title).toBe("Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout");
+        expect(resetBtn.title).toBe("Reset layout: clear manual bounded context positions / sizes and class / interface positions / sizes and restore the auto layout");
         await fireEvent.click(resetBtn);
         expect(container.querySelector('[data-testid="confirm-line"]')?.textContent).toBe(
-            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
+            "All manually adjusted bounded context positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
         );
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
@@ -496,6 +496,6 @@ describe("reset layout and copy (AC-95, AC-97)", () => {
         expect(text).toContain("select a class / interface and drag its 8 handles to resize");
         expect(text).toContain("layout.classifiers[id].w/h");
         expect(text).toContain("title-band center line");
-        expect(text).toContain("Automatic package boundary growth");
+        expect(text).toContain("Automatic bounded context boundary growth");
     });
 });

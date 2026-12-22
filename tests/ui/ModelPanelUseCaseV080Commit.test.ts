@@ -218,7 +218,7 @@ describe("boundary move commit — pins + override in ONE store.update (v1.12 §
         await waitFor(() => expect(toastOf(container)).toBe("已移动「电商订单系统」边界（位置已保存、导出同步；「重置布局」可恢复自动布局）"));
     });
 
-    it("dropping the boundary onto another boundary makes the dragged boundary yield whole-package (manual member follows), toast carries the avoidance suffix", async () => {
+    it("dropping the boundary onto another boundary makes the dragged boundary yield whole-bounded context (manual member follows), toast carries the avoidance suffix", async () => {
         const { container, store, plugin } = await mountUc(twoBoundaryYieldModel());
         expect(bndRect(container, "b1")).toEqual({ x: 28, y: 28, w: 220, h: 124 });
         expect(bndRect(container, "b2")).toEqual({ x: 292, y: 28, w: 220, h: 124 });
@@ -387,7 +387,7 @@ describe("boundary resize commit — new {x, y, w, h} + pins + push avoidance in
         await waitFor(() => expect(toastOf(container)).toBe("已调整「电商订单系统」边界大小（460 × 480，导出同步）"));
     });
 
-    it("push mode: the active boundary keeps its new size; a pressed pinned automatic boundary yields whole-package to the nearest free spot", async () => {
+    it("push mode: the active boundary keeps its new size; a pressed pinned automatic boundary yields whole-bounded context to the nearest free spot", async () => {
         const { container, store, plugin } = await mountUc(twoBoundaryModel());
         const revBefore = store.getState().file.rev;
         expect(bndRect(container, "b1")).toEqual({ x: 28, y: 28, w: 220, h: 124 });

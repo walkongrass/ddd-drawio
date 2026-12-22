@@ -80,7 +80,7 @@ describe("validateClassXml", () => {
         expect(codes(bad)).toContain("edge.point.invalid");
     });
 
-    it("accumulates nested relative coordinates correctly (deep node inside 3-level packages)", () => {
+    it("accumulates nested relative coordinates correctly (deep node inside 3-level bounded contexts)", () => {
         const xml = xmlOf(nestedModel());
         // Sanity: the file has nested parents and still validates clean.
         expect(validateClassXml(xml)).toEqual([]);

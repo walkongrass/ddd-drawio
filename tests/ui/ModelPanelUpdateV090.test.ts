@@ -283,7 +283,7 @@ describe("ModelPanel update wiring — click, flush-before-update & states", () 
             updateImpl: async () => {
                 attempts += 1;
                 if (attempts === 1) {
-                    throw new Error("marketplace package update not allowed");
+                    throw new Error("marketplace bounded context update not allowed");
                 }
                 return null;
             }
@@ -300,7 +300,7 @@ describe("ModelPanel update wiring — click, flush-before-update & states", () 
         expect(retry.getAttribute("aria-label")).toBe("重试更新到 v0.9.1");
         expect(retry.title).toBe("重试更新到 v0.9.1");
         expect(retry.disabled).toBe(false);
-        await waitFor(() => expect(toastText(container)).toBe("更新到 v0.9.1 失败：marketplace package update not allowed"));
+        await waitFor(() => expect(toastText(container)).toBe("更新到 v0.9.1 失败：marketplace bounded context update not allowed"));
         expect(toastEl(container).getAttribute("role")).toBe("status");
         expect(flushSpy).toHaveBeenCalledTimes(1);
 
@@ -386,7 +386,7 @@ describe("0.9.0 D4 i18n — 9 update keys with the exact §22.6.1 copy (AC-336)"
             expect(zhMessages[key], `zh ${key}`).toBe(zh[key]);
             expect(enMessages[key], `en ${key}`).toBe(en[key]);
         }
-        expect(Object.keys(zhMessages)).toHaveLength(598);
-        expect(Object.keys(enMessages)).toHaveLength(598);
+        expect(Object.keys(zhMessages)).toHaveLength(604);
+        expect(Object.keys(enMessages)).toHaveLength(604);
     });
 });

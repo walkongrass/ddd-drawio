@@ -214,7 +214,7 @@ export function contextPackageId(model: Model, selection: Selection | null): str
 // ---- Packages ----
 
 /** Creates a package (appended to `packages`; sibling order = array order). */
-export function addPackage(model: Model, parentId: string | null = null, name = "新包", id?: string): PackageNode | null {
+export function addPackage(model: Model, parentId: string | null = null, name = "新限界上下文", id?: string): PackageNode | null {
     if (parentId !== null && !findPackage(model, parentId)) {
         return null;
     }

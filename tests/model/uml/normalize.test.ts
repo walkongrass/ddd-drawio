@@ -20,11 +20,11 @@ describe("normalizeModel — baseline", () => {
 
     it("fills every field and coerces missing values", () => {
         const normalized = normalizeModel({
-            packages: [{ id: "p1", name: "包" }],
+            packages: [{ id: "p1", name: "限界上下文" }],
             classifiers: [{ id: "c1", name: "类" }]
         });
         expect(normalized.name).toBe("");
-        expect(normalized.packages[0]).toEqual({ id: "p1", parentId: null, name: "包" });
+        expect(normalized.packages[0]).toEqual({ id: "p1", parentId: null, name: "限界上下文" });
         expect(normalized.classifiers[0]).toEqual({
             id: "c1",
             kind: "class",
@@ -37,7 +37,7 @@ describe("normalizeModel — baseline", () => {
     });
 });
 
-describe("normalizeModel — packages", () => {
+describe("normalizeModel — bounded contexts", () => {
     it("drops invalid entries and duplicate ids", () => {
         const normalized = normalizeModel({
             packages: [null, {}, { id: "" }, { id: "p1", name: "A" }, { id: "p1", name: "dup" }, { id: "p2", name: "B" }]
@@ -84,7 +84,7 @@ describe("normalizeModel — packages", () => {
 });
 
 describe("normalizeModel — classifiers and members", () => {
-    it("clears dangling packageId and forces interface abstract to false", () => {
+    it("clears dangling bounded contextId and forces interface abstract to false", () => {
         const normalized = normalizeModel({
             classifiers: [
                 { id: "c1", kind: "class", packageId: "missing", name: "A", abstract: true },

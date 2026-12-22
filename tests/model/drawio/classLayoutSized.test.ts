@@ -12,11 +12,11 @@ function pkg(id: string, name: string, parentId: string | null = null): PackageN
 
 /** Root package `p` with one member-less class `a` (natural 152×58). Base: p at (28,28) 184×108, a at (44,62). */
 function onePkgOneClass(): Model {
-    return { name: "sized", packages: [pkg("p", "包")], classifiers: [cls("a", "A", "p")], relations: [] };
+    return { name: "sized", packages: [pkg("p", "限界上下文")], classifiers: [cls("a", "A", "p")], relations: [] };
 }
 
 describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () => {
-    it("effective box = max(natural, w/h); metrics.maxInner and the package natural size follow", () => {
+    it("effective box = max(natural, w/h); metrics.maxInner and the bounded context natural size follow", () => {
         const model = onePkgOneClass();
         model.layout = { classifiers: { a: { x: 20, y: 40, w: 260, h: 140 } } };
         const layout = computeClassLayout(model, "zh");
@@ -39,7 +39,7 @@ describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () 
     it("a w / h override below the natural content size is ignored (the floor is always the natural size)", () => {
         const model: Model = {
             name: "floor",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [cls("a", "A", "p", { attributes: [{ id: "m1", text: "- id: UUID" }], methods: [{ id: "m2", text: "+ f(): void" }] })],
             relations: []
         };
@@ -68,7 +68,7 @@ describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () 
         expect(tall.metrics.a.maxInner).toBe(152 - 24);
     });
 
-    it("nested package chain: a sized manual node expands its package and every ancestor (+16 padding per level)", () => {
+    it("nested bounded context chain: a sized manual node expands its bounded context and every ancestor (+16 padding per level)", () => {
         const model: Model = {
             name: "chain",
             packages: [pkg("p", "外层"), pkg("q", "内层", "p")],
@@ -108,7 +108,7 @@ describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () 
         expect(layout.metrics.a.maxInner).toBe(276);
     });
 
-    it("frozen node drag into a package expands the target and ancestors live; other elements stay frozen (§10.6 / AC-71)", () => {
+    it("frozen node drag into a bounded context expands the target and ancestors live; other elements stay frozen (§10.6 / AC-71)", () => {
         const model: Model = {
             name: "frozen-expand",
             packages: [pkg("p", "外层"), pkg("q", "内层", "p")],
@@ -162,7 +162,7 @@ describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () 
         expect(out.height).toBe(Math.max(240, base.height, Math.ceil(p.y + pH + 28)));
     });
 
-    it("a node-move transient override without w/h keeps the committed size override and expands the package with it (§10.10 保留规则)", () => {
+    it("a node-move transient override without w/h keeps the committed size override and expands the bounded context with it (§10.10 保留规则)", () => {
         const model = onePkgOneClass();
         model.layout = {
             packages: { p: { x: 100, y: 28 } },
@@ -184,7 +184,7 @@ describe("class layout — classifier w / h size override (v0.2.0 §10.10)", () 
     it("absolute (non-transient) size override on an auto node: manual override floats out of the auto column", () => {
         const model: Model = {
             name: "auto-col",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [cls("a", "A", "p"), cls("b", "B", "p")],
             relations: []
         };

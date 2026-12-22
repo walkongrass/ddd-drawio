@@ -95,10 +95,10 @@ describe("legalizeLoadedModel — §17.9 load-time default-mode legalisation", (
         expect(layoutConflicts(second.model)).toEqual([]);
     });
 
-    it("AC-197 load old data: in a manual package P with manual b and auto a/c, only b yields (1 step); P keeps its override", () => {
+    it("AC-197 load old data: in a manual bounded context P with manual b and auto a/c, only b yields (1 step); P keeps its override", () => {
         const model: Model = {
             name: "旧数据",
-            packages: [{ id: "p1", parentId: null, name: "包P" }],
+            packages: [{ id: "p1", parentId: null, name: "限界上下文P" }],
             classifiers: [cls("a", "订单 Order", "p1"), cls("b", "订单行 OrderItem", "p1"), cls("c", "客户 Customer", "p1")],
             relations: [],
             // Legacy conflict: b's manual spot (16,122) sits on top of the auto node c.
@@ -118,7 +118,7 @@ describe("legalizeLoadedModel — §17.9 load-time default-mode legalisation", (
         expect(legalizeLoadedModel(res.model, "zh").changed).toBe(false);
     });
 
-    it("nested sub-package overrides: iterated to 0 conflicts, existing package overrides / w / h preserved", () => {
+    it("nested nested context overrides: iterated to 0 conflicts, existing bounded context overrides / w / h preserved", () => {
         const packages: PackageNode[] = [
             { id: "outer", parentId: null, name: "外" },
             { id: "inner", parentId: "outer", name: "内" }
@@ -147,7 +147,7 @@ describe("legalizeLoadedModel — §17.9 load-time default-mode legalisation", (
         // Both root-level nodes are manual (world coordinates, may be negative); document order → r2 yields.
         const model: Model = {
             name: "负坐标",
-            packages: [{ id: "p", parentId: null, name: "包P" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
             classifiers: [cls("r1", "R1"), cls("r2", "R2")],
             relations: [],
             layout: { classifiers: { r1: { x: -200, y: -100 }, r2: { x: -120, y: -100 } } }
@@ -171,7 +171,7 @@ describe("legalizeLoadedModel — §17.9 load-time default-mode legalisation", (
     it("AC-188 data: only existing layout override keys are written — integers within ±100000, no new fields, w/h kept", () => {
         const model: Model = {
             name: "字段",
-            packages: [{ id: "p", parentId: null, name: "包P" }],
+            packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
             classifiers: [cls("b", "B", "p"), cls("c", "C", "p")],
             relations: [],
             // b and c both manual with sizes; c overlaps b (legacy) → c (later in document order) yields and keeps its w/h.

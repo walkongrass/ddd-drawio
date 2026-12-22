@@ -24,13 +24,13 @@ describe("validateModel — baseline", () => {
     it("reports the empty model and helpers", () => {
         const empty = createEmptyModel("空模型");
         expect(validateModel(empty).map((i) => [i.code, i.message])).toEqual([
-            ["model.empty", "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界"]
+            ["model.empty", "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界"]
         ]);
         expect(canExport(empty)).toBe(false);
-        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
+        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界");
     });
 
-    it("orders issues: model name → packages → classifiers → empty model → relations", () => {
+    it("orders issues: model name → bounded contexts → classifiers → empty model → relations", () => {
         const m = model({
             name: " ",
             packages: [pkg("p1", " ")],
@@ -62,18 +62,18 @@ describe("validateModel — names and limits", () => {
         expect(validateModel(model({ name: "名".repeat(60), packages: [pkg("p1", "P")] }))).toEqual([]);
     });
 
-    it("rejects empty package names and points at the package", () => {
+    it("rejects empty bounded context names and points at the bounded context", () => {
         const issues = validateModel(model({ packages: [pkg("p1", "  ")] }));
         expect(issues).toHaveLength(1);
         expect(issues[0]).toMatchObject({
             code: "package.name.required",
-            message: "包名称不能为空",
+            message: "限界上下文名称不能为空",
             ownerKind: "package",
             ownerId: "p1"
         });
-        expect(validateModel(model({ packages: [pkg("p1", "包".repeat(41))] }))[0]).toMatchObject({
+        expect(validateModel(model({ packages: [pkg("p1", "限界上下文".repeat(41))] }))[0]).toMatchObject({
             code: "package.name.tooLong",
-            message: "包名称不能超过 40 个字符"
+            message: "限界上下文名称不能超过 40 个字符"
         });
     });
 
@@ -95,7 +95,7 @@ describe("validateModel — names and limits", () => {
         expect(validateModel(m).map((i) => i.message)).toEqual(["类名称不能超过 40 个字符", "接口名称不能超过 40 个字符"]);
     });
 
-    it("flags dangling package references and parent cycles", () => {
+    it("flags dangling bounded context references and parent cycles", () => {
         const m = model({
             packages: [pkg("p1", "A", "missing"), pkg("p2", "B", "p3"), pkg("p3", "C", "p2")],
             classifiers: [cls("c1", "X", "class", "missing")]

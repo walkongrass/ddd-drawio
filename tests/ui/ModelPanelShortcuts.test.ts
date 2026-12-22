@@ -15,7 +15,7 @@ function notesModel(): Model {
     const model = createSampleModel();
     const notes: Note[] = [
         { id: "nt-cls", text: "类备注", targetKind: "classifier", targetId: "n-order" },
-        { id: "nt-pkg", text: "包备注", targetKind: "package", targetId: "pkg-product" },
+        { id: "nt-pkg", text: "限界上下文备注", targetKind: "package", targetId: "pkg-product" },
         { id: "nt-rel", text: "关系备注", targetKind: "relation", targetId: "e-card-channel" },
         { id: "nt-manual", text: "手动备注", targetKind: "classifier", targetId: "n-product" }
     ];
@@ -568,7 +568,7 @@ describe("keyboard delete — five object kinds via the right-panel delete path 
         expect(toastText(container)).toBe("已删除接口");
     });
 
-    it("package (Delete / Backspace): confirm「删除包」with descendant counts + toast「已删除包」", async () => {
+    it("bounded context (Delete / Backspace): confirm「删除限界上下文」with descendant counts + toast「已删除限界上下文」", async () => {
         // Delete on pkg-pay
         {
             const { container, store } = await mountPanel({ model: createSampleModel() });
@@ -576,8 +576,8 @@ describe("keyboard delete — five object kinds via the right-panel delete path 
             expect(byTestId(container, "form-title").textContent).toBe("支付");
             const ev = keydown(window, "Delete");
             expect(ev.defaultPrevented).toBe(true);
-            expect(confirmTitle(container)).toBe("删除包");
-            expect(confirmLines(container)).toEqual(["删除包「支付」？", "其下 0 个子包、2 个类、1 个接口、3 条关系将一并删除。"]);
+            expect(confirmTitle(container)).toBe("删除限界上下文");
+            expect(confirmLines(container)).toEqual(["删除限界上下文「支付」？", "其下 0 个子限界上下文、2 个类、1 个接口、3 条关系将一并删除。"]);
             expect(confirmOkText(container)).toBe("删除");
             await fireEvent.click(byTestId(container, "confirm-cancel"));
             expect(modelOf(store).packages).toHaveLength(3);
@@ -591,7 +591,7 @@ describe("keyboard delete — five object kinds via the right-panel delete path 
             expect(state.relations.map((r) => r.id)).toEqual(["e-order-items", "e-item-product"]);
             expect(confirmDialog(container)).toBeNull();
             expect(queryByTestId(container, "model-name-error")).not.toBeNull();
-            expect(toastText(container)).toBe("已删除包");
+            expect(toastText(container)).toBe("已删除限界上下文");
         }
         // Backspace on pkg-order
         {
@@ -599,14 +599,14 @@ describe("keyboard delete — five object kinds via the right-panel delete path 
             await selectTree(container, "package:pkg-order");
             const ev = keydown(window, "Backspace");
             expect(ev.defaultPrevented).toBe(true);
-            expect(confirmTitle(container)).toBe("删除包");
-            expect(confirmLines(container)).toEqual(["删除包「订单」？", "其下 0 个子包、2 个类、0 个接口、3 条关系将一并删除。"]);
+            expect(confirmTitle(container)).toBe("删除限界上下文");
+            expect(confirmLines(container)).toEqual(["删除限界上下文「订单」？", "其下 0 个子限界上下文、2 个类、0 个接口、3 条关系将一并删除。"]);
             await fireEvent.click(byTestId(container, "confirm-ok"));
             const state = modelOf(store);
             expect(state.packages.map((p) => p.id)).toEqual(["pkg-product", "pkg-pay"]);
             expect(state.classifiers.map((c) => c.id)).toEqual(["n-product", "n-channel", "n-card", "n-alipay"]);
             expect(state.relations.map((r) => r.id)).toEqual(["e-card-channel", "e-alipay-channel"]);
-            expect(toastText(container)).toBe("已删除包");
+            expect(toastText(container)).toBe("已删除限界上下文");
         }
     });
 
@@ -695,7 +695,7 @@ describe("keyboard delete — five object kinds via the right-panel delete path 
             expect(toastText(container)).toBe("已删除备注");
         }
     });
-    it("Delete and Backspace are equivalent for every object kind (class / interface / package / relation / note)", async () => {
+    it("Delete and Backspace are equivalent for every object kind (class / interface / bounded context / relation / note)", async () => {
         interface Kind {
             name: string;
             model: () => Model;
@@ -886,7 +886,7 @@ describe("keyboard delete — dialogs, scenarios, priority & a11y (§15.4–15.5
             const state = modelOf(store);
             expect(state.packages.some((p) => p.id === "pkg-order")).toBe(false);
             expect(state.layout).toBeUndefined();
-            expect(toastText(container)).toBe("已删除包");
+            expect(toastText(container)).toBe("已删除限界上下文");
             expect(toastText(container)).not.toContain("已自动避让");
         }
     });
@@ -937,8 +937,8 @@ describe("keyboard delete — dialogs, scenarios, priority & a11y (§15.4–15.5
         // Package
         const pkg = await compare(createSampleModel, (c) => selectTree(c, "package:pkg-pay"), "del-pkg");
         expect(pkg.dialog).toBe(true);
-        expect(pkg.title).toBe("删除包");
-        expect(pkg.lines).toEqual(["删除包「支付」？", "其下 0 个子包、2 个类、1 个接口、3 条关系将一并删除。"]);
+        expect(pkg.title).toBe("删除限界上下文");
+        expect(pkg.lines).toEqual(["删除限界上下文「支付」？", "其下 0 个子限界上下文、2 个类、1 个接口、3 条关系将一并删除。"]);
         // Relation
         const rel = await compare(routeModel, (c) => selectRelation(c, "e-order-pay"), "del-edge");
         expect(rel.dialog).toBe(true);

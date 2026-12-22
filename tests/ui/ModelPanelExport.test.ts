@@ -65,7 +65,7 @@ describe("Export dialog (AC-20)", () => {
         expect(dialog.querySelector("h4")?.textContent).toBe("导出 .drawio");
         expect(dialog.textContent).toContain("将导出以下页面");
         expect(dialog.querySelector(".uml-export-rowtext b")?.textContent).toBe("类图");
-        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 个包 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系");
+        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 个限界上下文 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系");
         expect(byTestId(container, "export-file-name").textContent).toBe("电商订单系统.drawio");
         expect(byTestId(container, "export-page-size").textContent).toBe("1029 × 394");
         expect(dialog.textContent).toContain("系统『另存为』对话框");
@@ -109,7 +109,7 @@ describe("Export dialog (AC-20)", () => {
         await fireEvent.click(container.querySelector('[data-sel="package:pkg-pay"]') as HTMLElement);
         await fireEvent.click(container.querySelector('[data-act="add-subpkg"]') as HTMLElement);
         await openExport(container);
-        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("4 个包 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系");
+        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("4 个限界上下文 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系");
         expect(byTestId(container, "export-page-size").textContent).not.toBe("1029 × 394");
     });
 
@@ -128,11 +128,11 @@ describe("Export dialog (AC-20)", () => {
         });
         const { container } = await mountPanel({ model: singular, lang: "en_US" });
         expect(byTestId(container, "tree-counts").textContent).toBe(
-            "1 package · 1 class · 1 interface"
+            "1 bounded context · 1 class · 1 interface"
         );
         await openExport(container);
         expect(byTestId(container, "export-counts").textContent?.trim()).toBe(
-            "1 package · 1 class · 1 interface · 1 attribute · 1 method · 1 relation"
+            "1 bounded context · 1 class · 1 interface · 1 attribute · 1 method · 1 relation"
         );
     });
 });
@@ -157,7 +157,7 @@ describe("Export save flow (AC-20, AC-24, AC-25)", () => {
         const dialog = byTestId(container, "export-dialog");
         expect(dialog.querySelector("h4")?.textContent).toBe("Export .drawio");
         expect(dialog.textContent).toContain("The following page will be exported");
-        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 packages · 5 classes · 1 interface · 12 attributes · 9 methods · 5 relations");
+        expect(byTestId(container, "export-counts").textContent?.trim()).toBe("3 bounded contexts · 5 classes · 1 interface · 12 attributes · 9 methods · 5 relations");
         expect(dialog.textContent).toContain("System “Save As” dialog");
         await fireEvent.click(byTestId(container, "export-confirm"));
         await waitFor(() => expect(records).toHaveLength(1));
@@ -278,16 +278,16 @@ describe("Export gate (AC-04, AC-12, AC-25)", () => {
         const named = await mountPanel({ model: createEmptyModel("空模型") });
         await openExport(named.container);
         expect(queryByTestId(named.container, "export-dialog")).toBeNull();
-        expect(byTestId(named.container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界");
+        expect(byTestId(named.container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界");
     });
 
-    it("blocks unnamed packages / classes / interfaces, shows the reason and locates the object", async () => {
+    it("blocks unnamed bounded contexts / classes / interfaces, shows the reason and locates the object", async () => {
         const pkgModel = makeModel({ packages: [pkg("p1", "   "), pkg("p2", "订单")] });
         const p1 = await mountPanel({ model: pkgModel });
         await openExport(p1.container);
         expect(queryByTestId(p1.container, "export-dialog")).toBeNull();
-        expect(byTestId(p1.container, "toast").textContent).toBe("无法导出：包名称不能为空");
-        expect(byTestId(p1.container, "form-title").textContent).toBe("未命名包");
+        expect(byTestId(p1.container, "toast").textContent).toBe("无法导出：限界上下文名称不能为空");
+        expect(byTestId(p1.container, "form-title").textContent).toBe("未命名限界上下文");
         expect(p1.container.querySelector(".uml-tree .uml-t-row.on")?.getAttribute("data-sel")).toBe("package:p1");
 
         const classModel = makeModel({ classifiers: [cls("c1", " "), cls("c2", "正常")] });
@@ -327,8 +327,8 @@ describe("Export gate (AC-04, AC-12, AC-25)", () => {
         });
         const { container } = await mountPanel({ model: bad });
         await openExport(container);
-        expect(byTestId(container, "toast").textContent).toBe("无法导出：包名称不能为空");
-        expect(byTestId(container, "form-title").textContent).toBe("未命名包");
+        expect(byTestId(container, "toast").textContent).toBe("无法导出：限界上下文名称不能为空");
+        expect(byTestId(container, "form-title").textContent).toBe("未命名限界上下文");
     });
 
     it("localizes the gate toast in English", async () => {
@@ -350,7 +350,7 @@ describe("Export command bus", () => {
     it("gate applies to command-triggered exports too", async () => {
         const { container } = await mountPanel({ model: createEmptyModel("空模型") });
         requestExport();
-        await waitFor(() => expect(byTestId(container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界"));
+        await waitFor(() => expect(byTestId(container, "toast").textContent).toBe("无法导出：模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界"));
         expect(queryByTestId(container, "export-dialog")).toBeNull();
     });
 

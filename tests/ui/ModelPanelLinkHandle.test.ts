@@ -405,7 +405,7 @@ describe("judgement set = node box ∪ ＋ hit circle r 12 (AC-135)", () => {
 });
 
 describe("selected-state priority and layer order (AC-137)", () => {
-    it("orders SVG layers: packages → edges → nodes → package handles → node handles → ＋ hit layer → notes", async () => {
+    it("orders SVG layers: bounded contexts → edges → nodes → bounded context handles → node handles → ＋ hit layer → notes", async () => {
         const model = createSampleModel();
         addNote(model, "classifier", "n-order", "备注一");
         const { container } = await mountPanel({ model });

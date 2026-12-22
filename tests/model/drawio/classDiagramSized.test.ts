@@ -17,7 +17,7 @@ function sizedModel(): Model {
     };
     return {
         name: "sized",
-        packages: [{ id: "p", parentId: null, name: "包" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文" }],
         classifiers: [a],
         relations: []
     };

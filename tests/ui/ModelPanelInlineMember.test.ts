@@ -139,7 +139,7 @@ describe("member heat zones and inline input (v0.2.0 §10.11 / AC-98, AC-102)", 
         expect(memberInput(container)).toBeNull();
     });
 
-    it("double-clicking the attribute section opens #inline-member on the new trailing placeholder row; the box and parent package grow live (+18px); nothing is saved until close", async () => {
+    it("double-clicking the attribute section opens #inline-member on the new trailing placeholder row; the box and parent bounded context grow live (+18px); nothing is saved until close", async () => {
         const { container, store, plugin } = await mountPanel({ model: createSampleModel(), debounceMs: 5 });
         const input = await openMember(container, "node:n-product|attributes");
 
@@ -212,7 +212,7 @@ describe("member heat zones and inline input (v0.2.0 §10.11 / AC-98, AC-102)", 
         expect(store.getState().file.model.classifiers.find((c) => c.id === "n-channel")!.attributes).toHaveLength(0);
     });
 
-    it("nested packages: the new placeholder row grows every ancestor package live", async () => {
+    it("nested bounded contexts: the new placeholder row grows every ancestor bounded context live", async () => {
         const model = nestedModel();
         const { container } = await mountPanel({ model });
         expect(nodeBox(container, "n-order").h).toBe(102);
@@ -375,7 +375,7 @@ describe("inline member entry flow (AC-99, AC-100)", () => {
 });
 
 describe("inline member isolation and interop (AC-98, AC-101, AC-103)", () => {
-    it("double-clicking the attribute vs method section opens only that section's input; blank inside a package still opens the create menu; body / divider / relation never open inline editors", async () => {
+    it("double-clicking the attribute vs method section opens only that section's input; blank inside a bounded context still opens the create menu; body / divider / relation never open inline editors", async () => {
         const model = createSampleModel();
         const { container, store } = await mountPanel({ model });
         mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, 1029, 394);
@@ -417,7 +417,7 @@ describe("inline member isolation and interop (AC-98, AC-101, AC-103)", () => {
         clock += 10000;
         await dblClick(pkgRect, 420, 172);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).not.toBeNull());
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「商品」包内新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("在「商品」限界上下文内新建");
         expect(store.getState().file.model.classifiers).toHaveLength(6);
     });
 
@@ -472,7 +472,7 @@ describe("inline member isolation and interop (AC-98, AC-101, AC-103)", () => {
         clock += 100;
         await press(svg2, 500, 250);
         await waitFor(() => expect(queryByTestId(second.container, "create-menu")).not.toBeNull());
-        expect(byTestId(second.container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(second.container, "create-target").textContent?.trim()).toBe("未归属（顶层）新建");
         expect(second.store.getState().file.model.classifiers.find((c) => c.id === "n-product")!.attributes).toHaveLength(3);
         void svg;
     });

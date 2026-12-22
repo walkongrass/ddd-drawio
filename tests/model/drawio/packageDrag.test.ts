@@ -81,8 +81,8 @@ function worldBoxes(model: Model): { pkgs: Record<string, string>; nodes: Record
 // Root package drag
 // ---------------------------------------------------------------------------
 
-describe("freezePackageDrag — root package (v1.11 §2.5 / §5.7 / §17.3, #102)", () => {
-    it("pins every other automatic root package and automatic unassigned node at snapshot world coordinates", () => {
+describe("freezeBounded ContextDrag — root bounded context (v1.11 §2.5 / §5.7 / §17.3, #102)", () => {
+    it("pins every other automatic root bounded context and automatic unassigned node at snapshot world coordinates", () => {
         const model = complexModel();
         const lay = computeClassLayout(model);
         const res = freezePackageDrag(model, lay, "p");
@@ -137,7 +137,7 @@ describe("freezePackageDrag — root package (v1.11 §2.5 / §5.7 / §17.3, #102
 // Nested package drag
 // ---------------------------------------------------------------------------
 
-describe("freezePackageDrag — nested package (v1.11 §2.5 / §5.7, #102)", () => {
+describe("freezeBounded ContextDrag — nested bounded context (v1.11 §2.5 / §5.7, #102)", () => {
     it("freezes the ancestor chain without w/h, pins automatic siblings and own nodes parent-relative", () => {
         const model = complexModel();
         const lay = computeClassLayout(model);
@@ -259,8 +259,8 @@ describe("freezePackageDrag — nested package (v1.11 §2.5 / §5.7, #102)", () 
 // Manual shapes, anchored association classes
 // ---------------------------------------------------------------------------
 
-describe("freezePackageDrag — manual shapes, committed size, anchored association classes", () => {
-    it("skips manual packages / nodes; ancestors keep their committed w/h in the frozen frame", () => {
+describe("freezeBounded ContextDrag — manual shapes, committed size, anchored association classes", () => {
+    it("skips manual bounded contexts / nodes; ancestors keep their committed w/h in the frozen frame", () => {
         const model = complexModel();
         // p is manual with a stored size; c2 is a manual child (placed clear of the auto row); q stays automatic.
         model.layout = { packages: { p: { x: 206, y: 28, w: 800, h: 400 }, c2: { x: 500, y: 34 } } };
@@ -278,7 +278,7 @@ describe("freezePackageDrag — manual shapes, committed size, anchored associat
         expect(res.pins.classifiers.u1).toEqual({ x: 28, y: 28 });
     });
 
-    it("root drag of a manual package does not pin already-manual roots; automatic ones are pinned", () => {
+    it("root drag of a manual bounded context does not pin already-manual roots; automatic ones are pinned", () => {
         const model = complexModel();
         model.layout = { packages: { q: { x: 900, y: 100 } } };
         const lay = computeClassLayout(model);

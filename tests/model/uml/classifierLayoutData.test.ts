@@ -17,13 +17,13 @@ import { cls, model, pkg } from "./fixtures";
 
 function twoClassModel(): Model {
     return model({
-        packages: [pkg("p1", "包一"), pkg("p2", "包二")],
+        packages: [pkg("p1", "限界上下文一"), pkg("p2", "限界上下文二")],
         classifiers: [cls("c1", "C1", "class", "p1"), cls("c2", "C2", "class", "p2")]
     });
 }
 
 describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
-    it("keeps a classifiers-only layout (layout survives when packages is absent)", () => {
+    it("keeps a classifiers-only layout (layout survives when bounded contexts is absent)", () => {
         const normalized = normalizeModel({
             classifiers: [{ id: "c1", packageId: null, name: "C1" }],
             layout: { classifiers: { c1: { x: 10.6, y: -20.4 } } }
@@ -32,9 +32,9 @@ describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
         expect("packages" in normalized.layout!).toBe(false);
     });
 
-    it("keeps both keys when packages and classifiers overrides are present", () => {
+    it("keeps both keys when bounded contexts and classifiers overrides are present", () => {
         const normalized = normalizeModel({
-            packages: [{ id: "p1", parentId: null, name: "包" }],
+            packages: [{ id: "p1", parentId: null, name: "限界上下文" }],
             classifiers: [{ id: "c1", packageId: "p1", name: "C1" }],
             layout: {
                 packages: { p1: { x: 40, y: 60 } },
@@ -103,8 +103,8 @@ describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
         expect(migrated.file.model.layout).toEqual({ classifiers: { c1: { x: 5, y: 6 } } });
     });
 
-    it("reads an old v3 file that only has packages overrides unchanged", () => {
-        const m = model({ packages: [pkg("p1", "包")], classifiers: [cls("c1", "C1", "class", "p1")] });
+    it("reads an old v3 file that only has bounded contexts overrides unchanged", () => {
+        const m = model({ packages: [pkg("p1", "限界上下文")], classifiers: [cls("c1", "C1", "class", "p1")] });
         m.layout = { packages: { p1: { x: 10, y: 20, w: 300, h: 200 } } };
         const parsed = parseModelFile({ schemaVersion: 3, rev: 7, updatedAt: "", model: m });
         expect(parsed.status).toBe("loaded");
@@ -115,8 +115,8 @@ describe("schema v3 — classifier layout normalization (v1.3 §5.7)", () => {
 });
 
 describe("schema v3 — classifier layout operations (v1.3 §2.9 / §5.7)", () => {
-    it("setClassifierLayoutOverride sets, rounds, clamps and preserves package overrides", () => {
-        const m = model({ packages: [pkg("p1", "包")], classifiers: [cls("c1", "C1", "class", "p1")] });
+    it("setClassifierLayoutOverride sets, rounds, clamps and preserves bounded context overrides", () => {
+        const m = model({ packages: [pkg("p1", "限界上下文")], classifiers: [cls("c1", "C1", "class", "p1")] });
         expect(setClassifierLayoutOverride(m, "missing", { x: 1, y: 2 })).toBe(false);
         expect(setClassifierLayoutOverride(m, "c1", { x: 10.6, y: -20.4 })).toBe(true);
         expect(m.layout).toEqual({ classifiers: { c1: { x: 11, y: -20 } } });
@@ -168,7 +168,7 @@ describe("schema v3 — classifier layout operations (v1.3 §2.9 / §5.7)", () =
         expect(m2.layout).toEqual({ classifiers: { c2: { x: 3, y: 4 } } });
     });
 
-    it("deletePackage cascades to overrides of classifiers inside the package and its descendants", () => {
+    it("deleteBounded Context cascades to overrides of classifiers inside the bounded context and its descendants", () => {
         const m = model({
             packages: [pkg("p1", "外"), pkg("p1a", "子", "p1"), pkg("p2", "旁")],
             classifiers: [
@@ -191,7 +191,7 @@ describe("schema v3 — classifier layout operations (v1.3 §2.9 / §5.7)", () =
         expect(only.layout).toBeUndefined();
     });
 
-    it("clearLayoutOverrides (reset layout) clears packages and classifiers together", () => {
+    it("clearLayoutOverrides (reset layout) clears bounded contexts and classifiers together", () => {
         const m = twoClassModel();
         m.layout = { packages: { p1: { x: 10, y: 20 } }, classifiers: { c1: { x: 1, y: 2 } } };
         expect(clearLayoutOverrides(m)).toBe(true);
@@ -202,7 +202,7 @@ describe("schema v3 — classifier layout operations (v1.3 §2.9 / §5.7)", () =
         expect(onlyNodes.layout).toBeUndefined();
     });
 
-    it("movePackage clears the moved package's own override but keeps descendant package and node overrides", () => {
+    it("moveBounded Context clears the moved bounded context's own override but keeps descendant bounded context and node overrides", () => {
         const m = model({
             packages: [pkg("p1", "外"), pkg("p1a", "子", "p1"), pkg("p2", "旁")],
             classifiers: [cls("c1", "C1", "class", "p1a")]

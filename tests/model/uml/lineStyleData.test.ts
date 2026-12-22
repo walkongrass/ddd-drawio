@@ -261,7 +261,7 @@ describe("clearLayoutOverrides — reset layout also resets line styles (§22.2.
 
     it("kind / label / multiplicity edits keep lineStyle; deleted relations leave no dangling lineStyle data", () => {
         const m = baseModel();
-        m.packages.push(pkg("p1", "包"));
+        m.packages.push(pkg("p1", "限界上下文"));
         m.classifiers[0].packageId = "p1";
         m.relations[0].lineStyle = "straight";
         m.relations[1].lineStyle = "bend";
@@ -283,7 +283,7 @@ describe("clearLayoutOverrides — reset layout also resets line styles (§22.2.
 
         // deletePackage cascade: removing the package removes its classifiers and their relations.
         const p = baseModel();
-        p.packages.push(pkg("p1", "包"));
+        p.packages.push(pkg("p1", "限界上下文"));
         p.classifiers[0].packageId = "p1";
         p.relations[0].lineStyle = "straight";
         p.relations[1].lineStyle = "bend";

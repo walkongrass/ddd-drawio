@@ -16,7 +16,7 @@ import {
 import { hasUseCaseContent, useCaseKindAllowed } from "./useCase";
 
 /** Empty-model gate text (spec v1.10 §20.8.4: triggered only when BOTH diagrams are empty). */
-export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或包，或 1 个用例、参与者或系统边界";
+export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界";
 
 export type IssueSeverity = "error";
 
@@ -68,7 +68,7 @@ export function classifierDisplayName(classifier: Pick<Classifier, "name" | "kin
 
 export function packageDisplayName(pkg: { name: string } | null | undefined): string {
     const trimmed = (pkg?.name ?? "").trim();
-    return trimmed !== "" ? trimmed : "未命名包";
+    return trimmed !== "" ? trimmed : "未命名限界上下文";
 }
 
 /**
@@ -171,14 +171,14 @@ export function validateModel(model: Model): ValidationIssue[] {
     model.packages.forEach((pkg, index) => {
         const path = `packages[${index}]`;
         if ((pkg.name ?? "").trim() === "") {
-            error("package.name.required", `${path}.name`, "包名称不能为空", "package", pkg.id);
+            error("package.name.required", `${path}.name`, "限界上下文名称不能为空", "package", pkg.id);
         } else if (charLength(pkg.name.trim()) > LIMITS.packageName) {
-            error("package.name.tooLong", `${path}.name`, `包名称不能超过 ${LIMITS.packageName} 个字符`, "package", pkg.id);
+            error("package.name.tooLong", `${path}.name`, `限界上下文名称不能超过 ${LIMITS.packageName} 个字符`, "package", pkg.id);
         }
         if (pkg.parentId !== null) {
             const parent = packageById.get(pkg.parentId);
             if (!parent) {
-                error("package.parent.invalid", `${path}.parentId`, "包的上级包不存在", "package", pkg.id);
+                error("package.parent.invalid", `${path}.parentId`, "限界上下文的上级限界上下文不存在", "package", pkg.id);
             } else {
                 // Walk up from this package's parent: reaching this package means a cycle.
                 const guard = new Set<string>();
@@ -193,7 +193,7 @@ export function validateModel(model: Model): ValidationIssue[] {
                     cursorId = packageById.get(cursorId)?.parentId ?? null;
                 }
                 if (isDescendant) {
-                    error("package.parent.cycle", `${path}.parentId`, "包的上级不能是它自己或它的子包", "package", pkg.id);
+                    error("package.parent.cycle", `${path}.parentId`, "限界上下文的上级不能是它自己或它的子限界上下文", "package", pkg.id);
                 }
             }
         }
@@ -216,7 +216,7 @@ export function validateModel(model: Model): ValidationIssue[] {
             );
         }
         if (classifier.packageId !== null && !packageById.has(classifier.packageId)) {
-            error("classifier.package.invalid", `${path}.packageId`, "所属包不存在", "classifier", classifier.id);
+            error("classifier.package.invalid", `${path}.packageId`, "所属限界上下文不存在", "classifier", classifier.id);
         }
     });
 

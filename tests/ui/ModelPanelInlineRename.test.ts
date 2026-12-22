@@ -88,7 +88,7 @@ function validatedXml(model: Model): string {
 }
 
 describe("inline rename heat zones and overlay (v0.2.0 §10.9 / AC-84, AC-88)", () => {
-    it("renders transparent name-hit zones over class / interface headers and package tabs, below the ＋ handle", async () => {
+    it("renders transparent name-hit zones over class / interface headers and bounded context tabs, below the ＋ handle", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
         // Class n-product: box 185×102, header 30 → rect x 1.5, y 1.5, w 182, h 30.
         const cls = nameHit(container, "node:n-product");
@@ -141,7 +141,7 @@ describe("inline rename heat zones and overlay (v0.2.0 §10.9 / AC-84, AC-88)", 
         expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")!.name).toBe("商品 Product");
     });
 
-    it("interface header and package tab open the overlay at their own geometry / aria labels", async () => {
+    it("interface header and bounded context tab open the overlay at their own geometry / aria labels", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
 
         // Interface n-channel: box (645, 62, 340×94), header 44 → width 332, left 645+170−166=649, top 62+22.5=84.5.
@@ -165,7 +165,7 @@ describe("inline rename heat zones and overlay (v0.2.0 §10.9 / AC-84, AC-88)", 
         expect(input.style.fontSize).toBe("11.5px");
         expect(input.getAttribute("data-rename-type")).toBe("pkg");
         expect(input.getAttribute("data-rename-id")).toBe("pkg-product");
-        expect(input.getAttribute("aria-label")).toBe("重命名包");
+        expect(input.getAttribute("aria-label")).toBe("重命名限界上下文");
         expect(input.value).toBe("商品");
         await fireEvent.keyDown(input, { key: "Escape" });
         expect(renameInput(container)).toBeNull();
@@ -193,7 +193,7 @@ describe("inline rename heat zones and overlay (v0.2.0 §10.9 / AC-84, AC-88)", 
 });
 
 describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
-    it("Enter commits trim() to the model, syncs tree / form / preview / export, keeps id / packageId / relations / layout", async () => {
+    it("Enter commits trim() to the model, syncs tree / form / preview / export, keeps id / bounded contextId / relations / layout", async () => {
         const model = createSampleModel();
         // v0.5.0 §17.9: a legal manual layout (far right/bottom of the auto row, gap ≥ 8px) so opening
         // the project keeps it untouched; the long rename only widens the package in place.
@@ -358,7 +358,7 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
         expect(store.getState().file.model.classifiers.find((c) => c.id === "n-product")!.name).toBe("拼音改名");
     });
 
-    it("renaming a package updates tab / tree / form; children and relations are untouched", async () => {
+    it("renaming a bounded context updates tab / tree / form; children and relations are untouched", async () => {
         const model = createSampleModel();
         // v0.5.0 §17.9: legal manual layout so opening the project keeps it untouched.
         model.layout = { packages: { "pkg-product": { x: 900, y: 420, w: 240 } } };
@@ -387,7 +387,7 @@ describe("inline rename commit / cancel / validation (AC-85–AC-87)", () => {
 });
 
 describe("inline rename triggers: F2, isolation, double-click interop (AC-84, AC-86, AC-91)", () => {
-    it("F2 with a selected class / package opens rename; unselected F2 and F2 inside a form input do nothing; F2 while editing selects all", async () => {
+    it("F2 with a selected class / bounded context opens rename; unselected F2 and F2 inside a form input do nothing; F2 while editing selects all", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
 
         // No selection → nothing.
@@ -479,7 +479,7 @@ describe("inline rename triggers: F2, isolation, double-click interop (AC-84, AC
         clock += 100;
         await press(svg, 500, 250);
         await waitFor(() => expect(queryByTestId(container, "create-menu")).not.toBeNull());
-        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未分包（顶层）新建");
+        expect(byTestId(container, "create-target").textContent?.trim()).toBe("未归属（顶层）新建");
     });
 
     it("double-clicking a node body / divider or a relation does not open rename or a member row; drag from the name zone still moves the node", async () => {
@@ -537,13 +537,13 @@ describe("inline rename triggers: F2, isolation, double-click interop (AC-84, AC
         await fireEvent.keyDown(input, { key: "Escape" });
 
         input = await openRenameByDblClick(container, "pkg:pkg-product");
-        expect(input.getAttribute("aria-label")).toBe("Rename package");
+        expect(input.getAttribute("aria-label")).toBe("Rename bounded context");
         await fireEvent.keyDown(input, { key: "Escape" });
     });
 
     it("canvas hint and help dialog document inline rename and inline member rows (AC-91, AC-103)", async () => {
         const { container } = await mountPanel({ model: createSampleModel() });
-        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("双击类 / 接口名称或包标签改名（选中后 F2）");
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("双击类 / 接口名称或上下文标签改名（选中后 F2）");
         expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("双击属性 / 方法分区加一行");
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const text = byTestId(container, "help-dialog").textContent ?? "";
@@ -558,7 +558,7 @@ describe("inline rename triggers: F2, isolation, double-click interop (AC-84, AC
 
     it("renders the English inline rename / member help copy", async () => {
         const { container } = await mountPanel({ model: createSampleModel(), lang: "en_US" });
-        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("double-click a class / interface name or package tab to rename (F2 when selected)");
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("double-click a class / interface name or bounded context tab to rename (F2 when selected)");
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const text = byTestId(container, "help-dialog").textContent ?? "";
         expect(text).toContain("Inline rename on the canvas");
@@ -584,7 +584,7 @@ describe("inline rename cleanup when the model changes", () => {
         // Loading the sample while renaming discards the in-progress value and closes the editor.
         const second = await mountPanel({ model: createSampleModel(), debounceMs: 5 });
         const input2 = await openRenameByDblClick(second.container, "pkg:pkg-product");
-        await setValue(input2, "半截包名");
+        await setValue(input2, "半截限界上下文名");
         await fireEvent.click(second.container.querySelector("#uml-btn-sample") as HTMLElement);
         await fireEvent.click(byTestId(second.container, "confirm-ok"));
         expect(renameInput(second.container)).toBeNull();

@@ -27,7 +27,7 @@ function bottom(box: Box): number {
     return box.y + box.h;
 }
 
-describe("class layout — manual package overrides (spec v1.2 §5.1)", () => {
+describe("class layout — manual bounded context overrides (spec v1.2 §5.1)", () => {
     it("case 1 — no overrides: pure auto layout with zero shift", () => {
         const layout = computeClassLayout(threeRoots(), "zh");
         expect(layout.shift).toEqual({ x: 0, y: 0 });
@@ -87,7 +87,7 @@ describe("class layout — manual package overrides (spec v1.2 §5.1)", () => {
         const longLabel = "长长长长长长长长长长长长长长长长长长长长";
         const model: Model = {
             name: "ann",
-            packages: [{ id: "p1", parentId: null, name: "包" }],
+            packages: [{ id: "p1", parentId: null, name: "限界上下文" }],
             classifiers: [cls("a", "A", "p1"), cls("b", "B", "p1")],
             relations: [{ id: "r", kind: "ASSOCIATION", fromId: "a", toId: "b", label: longLabel, fromMultiplicity: "", toMultiplicity: "" }]
         };
@@ -122,7 +122,7 @@ describe("class layout — manual package overrides (spec v1.2 §5.1)", () => {
         expect(model.layout!.packages!.p2).toEqual({ x: 900, y: 28 });
     });
 
-    it("clamps nested manual packages inside the parent frame and expands the parent's natural size", () => {
+    it("clamps nested manual bounded contexts inside the parent frame and expands the parent's natural size", () => {
         const model: Model = {
             name: "nested",
             packages: [

@@ -130,7 +130,7 @@ describe("preview drag linking (AC-10)", () => {
         expect(queryByTestId(container, "model-name-error")).not.toBeNull();
     });
 
-    it("treats a press without movement as a click: selects node, edge, package and blank", async () => {
+    it("treats a press without movement as a click: selects node, edge, bounded context and blank", async () => {
         const { container } = await mountPanel({ model: sample() });
         const source = nodeEl(container, "n-product");
         await fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10 });

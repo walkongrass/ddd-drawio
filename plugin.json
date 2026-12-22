@@ -2,7 +2,7 @@
   "name": "ddd-drawio",
   "author": "walkongrass",
   "url": "https://github.com/walkongrass/ddd-drawio",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "minAppVersion": "3.8.3",
   "backends": [
     "windows",
@@ -20,8 +20,8 @@
     "zh-CN": "UML-DDD"
   },
   "description": {
-    "default": "Lightweight UML modeling in SiYuan: class diagrams (packages, classes, interfaces, 7 relation types, notes, free route editing) and use case diagrams (actors, use cases, system boundaries, 4 relation types) in one project, multiple projects, zoom / fullscreen, automatic overlap avoidance, and one-way multi-page .drawio export you can keep editing in draw.io / diagrams.net.",
-    "zh-CN": "在思源里轻量建模 UML 并管理多个工程：同一工程内含类图（包、类、接口、7 种关系、备注、自由走线）与用例图（参与者、用例、系统边界、4 种关系），支持缩放 / 全屏、拖动与自动避让，一键导出多页 Draw.io（.drawio）文件，可在 draw.io / diagrams.net 继续编辑。"
+    "default": "Lightweight UML modeling in SiYuan: class diagrams (bounded contexts, classes, interfaces, 7 relation types, notes, free route editing) and use case diagrams (actors, use cases, system boundaries, 4 relation types) in one project, multiple projects, zoom / fullscreen, automatic overlap avoidance, and one-way multi-page .drawio export you can keep editing in draw.io / diagrams.net.",
+    "zh-CN": "在思源里轻量建模 UML 并管理多个工程：同一工程内含类图（限界上下文、类、接口、7 种关系、备注、自由走线）与用例图（参与者、用例、系统边界、4 种关系），支持缩放 / 全屏、拖动与自动避让，一键导出多页 Draw.io（.drawio）文件，可在 draw.io / diagrams.net 继续编辑。"
   },
   "readme": {
     "default": "README.md",
@@ -98,7 +98,7 @@
     "links": [
       {
         "label": "微信赞赏",
-        "url": "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png"
+        "url": "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png"
       }
     ]
   }

@@ -40,7 +40,7 @@ describe("0.10.0 §23.3.2 quick create kernel (AC-361 / AC-366)", () => {
         expect(nextLayout.boxes[outcome.id].y).toBeCloseTo(outcome.spot.y, 0);
     });
 
-    it("interface inside a package: belongs to that package, relative override, default name / English names", () => {
+    it("interface inside a package: belongs to that bounded context, relative override, default name / English names", () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");
         const pkgBox = layout.pkgBoxes["pkg-product"];

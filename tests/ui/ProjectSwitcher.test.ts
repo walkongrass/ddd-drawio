@@ -300,7 +300,7 @@ describe("ProjectSwitcher — create / copy / rename (AC-64)", () => {
         expect(nameInput(container).selectionStart).toBe(0);
         expect(nameInput(container).selectionEnd).toBe("未命名工程".length);
         expect(queryByTestId(container, "empty-state")).not.toBeNull();
-        expect(byTestId(container, "tree-counts").textContent).toBe("0 包 · 0 类 · 0 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("0 限界上下文 · 0 类 · 0 接口");
 
         // Persisted: project file + index (appended last, active).
         const idx = readIndex(plugin);
@@ -542,7 +542,7 @@ describe("ProjectSwitcher — switching (AC-65)", () => {
         await waitFor(() => expect(toastText(container)).toBe("已切换到工程「甲改」"));
         expect(store.getState().activeProjectId).toBe("prj-a");
         expect(nameInput(container).value).toBe("甲改");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
         expect(container.querySelector(".uml-diagram")).not.toBeNull();
     });
 
@@ -568,7 +568,7 @@ describe("ProjectSwitcher — switching (AC-65)", () => {
         expect(store.getState().activeProjectId).toBe("prj-a");
         expect(store.getState().file.model.name).toBe("未保存");
         expect(nameInput(container).value).toBe("未保存");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
         expect(toastText(container)).toBe("");
         expect(menu(container)).toBeNull();
 
@@ -669,7 +669,7 @@ describe("ProjectSwitcher — delete (AC-66)", () => {
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("h4")?.textContent).toBe("删除工程");
         expect(within(dialog).getByTestId("confirm-line").textContent).toBe(
-            "删除工程「乙」？该工程的包、类、接口、关系与手动布局将一并删除，无法恢复。"
+            "删除工程「乙」？该工程的限界上下文、类、接口、关系与手动布局将一并删除，无法恢复。"
         );
         const cancelBtn = byTestId(container, "confirm-cancel");
         expect(cancelBtn.textContent?.trim()).toBe("取消");
@@ -754,14 +754,14 @@ describe("ProjectSwitcher — delete (AC-66)", () => {
         await fireEvent.click(rowAct(container, "未命名工程", "del"));
         const dialog = byTestId(container, "confirm-dialog");
         expect(within(dialog).getByTestId("confirm-line").textContent).toBe(
-            "删除工程「未命名工程」？该工程的包、类、接口、关系与手动布局将一并删除，无法恢复。"
+            "删除工程「未命名工程」？该工程的限界上下文、类、接口、关系与手动布局将一并删除，无法恢复。"
         );
         await fireEvent.click(byTestId(container, "confirm-ok"));
         await waitFor(() => expect(toastText(container)).toBe("已删除工程「未命名工程」"));
         expect(store.getState().projects.map((p) => p.id)).toEqual(["prj-a", "prj-c"]);
         expect(store.getState().activeProjectId).toBe("prj-a");
         expect(nameInput(container).value).toBe("甲");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
         expect(plugin.files[projectPath("prj-b")]).toBeUndefined();
         expect(readIndex(plugin).projects.map((p) => p.id)).toEqual(["prj-a", "prj-c"]);
         expect(readIndex(plugin).activeProjectId).toBe("prj-a");
@@ -855,7 +855,7 @@ describe("ProjectSwitcher — migration / backup notices and project scope (AC-6
         await openMenu(container);
         await fireEvent.click(rowAct(container, "乙", "pick"));
         await waitFor(() => expect(store.getState().activeProjectId).toBe("prj-b"));
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 包 · 5 类 · 1 接口");
+        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
     });
 
     it("discards uncommitted inline edits before switching, while rows committed with Enter are kept", async () => {
@@ -983,7 +983,7 @@ describe("ProjectSwitcher — English UI and help (AC-81)", () => {
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.querySelector("h4")?.textContent).toBe("Delete project");
         expect(within(dialog).getByTestId("confirm-line").textContent).toBe(
-            "Delete project “Beta”? Its packages, classes, interfaces, relations and manual layout will be deleted and cannot be recovered."
+            "Delete project “Beta”? Its bounded contexts, classes, interfaces, relations and manual layout will be deleted and cannot be recovered."
         );
         expect(byTestId(container, "confirm-cancel").textContent?.trim()).toBe("Cancel");
         expect(byTestId(container, "confirm-ok").textContent?.trim()).toBe("Delete project");

@@ -65,13 +65,13 @@ describe("normalizeModel — notes (§11.1)", () => {
             ...baseModel(),
             notes: [
                 note("nt-1", "挂类", "classifier", "c1"),
-                note("nt-2", "挂包", "package", "p1"),
+                note("nt-2", "挂限界上下文", "package", "p1"),
                 note("nt-3", "挂连线", "relation", "r1")
             ]
         });
         expect(normalized.notes).toEqual([
             note("nt-1", "挂类", "classifier", "c1"),
-            note("nt-2", "挂包", "package", "p1"),
+            note("nt-2", "挂限界上下文", "package", "p1"),
             note("nt-3", "挂连线", "relation", "r1")
         ]);
         expect(Object.keys(normalized)).toEqual(["name", "packages", "classifiers", "relations", "notes"]);
@@ -241,12 +241,12 @@ describe("normalizeModel — layout.notes (§11.1)", () => {
 });
 
 describe("validateModel — notes (§11.1)", () => {
-    it("accepts valid notes for classifier, package and relation targets", () => {
+    it("accepts valid notes for classifier, bounded context and relation targets", () => {
         const m = {
             ...baseModel(),
             notes: [
                 note("nt-1", "类备注", "classifier", "c1"),
-                note("nt-2", "包备注", "package", "p2"),
+                note("nt-2", "限界上下文备注", "package", "p2"),
                 note("nt-3", "关系备注", "relation", "r1")
             ]
         };
@@ -330,7 +330,7 @@ describe("note operations (§11.4)", () => {
     it("notesForTarget filters by kind and target in array order", () => {
         const m = baseModel();
         addNote(m, "classifier", "c1", "第一条", "nt-a");
-        addNote(m, "package", "p2", "包备注", "nt-b");
+        addNote(m, "package", "p2", "限界上下文备注", "nt-b");
         addNote(m, "classifier", "c1", "第二条", "nt-c");
         addNote(m, "relation", "r1", "线备注", "nt-d");
         expect(notesForTarget(m, "classifier", "c1").map((n) => n.id)).toEqual(["nt-a", "nt-c"]);
@@ -441,7 +441,7 @@ describe("note operations (§11.4)", () => {
         expect(m).not.toHaveProperty("layout");
     });
 
-    it("contextPackageId returns null for a selected note", () => {
+    it("contextBounded ContextId returns null for a selected note", () => {
         const m = baseModel();
         addNote(m, "classifier", "c1", "一", "nt-1");
         expect(contextPackageId(m, { type: "note", id: "nt-1" })).toBeNull();
@@ -503,7 +503,7 @@ describe("note cascade — deleteClassifier", () => {
     });
 });
 
-describe("note cascade — deletePackage", () => {
+describe("note cascade — deleteBounded Context", () => {
     function cascadeModel(): Model {
         return model({
             packages: [pkg("p1", "A"), pkg("p2", "B", "p1"), pkg("p3", "C")],
@@ -521,7 +521,7 @@ describe("note cascade — deletePackage", () => {
         });
     }
 
-    it("removes notes on descendant packages, removed classifiers and removed relations; keeps the rest", () => {
+    it("removes notes on descendant bounded contexts, removed classifiers and removed relations; keeps the rest", () => {
         const m = cascadeModel();
         addNote(m, "package", "p1", "p1 备注", "nt-p1");
         addNote(m, "package", "p2", "p2 备注", "nt-p2");

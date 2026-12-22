@@ -153,7 +153,7 @@ describe("note edge geometry helpers (§11.2)", () => {
     });
 });
 
-describe("auto placement — class / interface / package notes (§11.3)", () => {
+describe("auto placement — class / interface / bounded context notes (§11.3)", () => {
     it("places an unassigned class note right of the class (R = target box), top-aligned", () => {
         const m = base({
             classifiers: [cls("c1", "A")],
@@ -166,7 +166,7 @@ describe("auto placement — class / interface / package notes (§11.3)", () => 
         expect(layout.shift).toEqual({ x: 0, y: 0 });
     });
 
-    it("uses the outermost ancestor package R for classes inside nested packages", () => {
+    it("uses the outermost ancestor bounded context R for classes inside nested bounded contexts", () => {
         const m = base({
             packages: [pkg("p-root", "根"), pkg("p-child", "子", "p-root")],
             classifiers: [cls("c1", "A", "class", "p-child")],
@@ -178,15 +178,15 @@ describe("auto placement — class / interface / package notes (§11.3)", () => 
         expect(layout.noteBoxes["nt-1"]).toEqual({ x: rootBox.x + rootBox.w + 24, y: targetBox.y, w: 56, h: 28 });
     });
 
-    it("places a package note right of the top-level package R, top-aligned with R", () => {
+    it("places a bounded context note right of the top-level bounded context R, top-aligned with R", () => {
         const m = base({
             packages: [pkg("p1", "订单")],
             classifiers: [cls("c1", "A", "class", "p1")],
-            notes: [note("nt-1", "包备注", "package", "p1")]
+            notes: [note("nt-1", "限界上下文备注", "package", "p1")]
         });
         const layout = computeClassLayout(m, "zh");
         const rootBox = layout.pkgBoxes["p1"];
-        const metrics = noteMetrics("包备注");
+        const metrics = noteMetrics("限界上下文备注");
         expect(layout.noteBoxes["nt-1"]).toEqual({ x: rootBox.x + rootBox.w + 24, y: rootBox.y, w: metrics.w, h: metrics.h });
     });
 
@@ -503,11 +503,11 @@ describe("notes follow their targets", () => {
         expect(after.noteEdges["nt-1"]).not.toEqual(beforeAnchor);
     });
 
-    it("a resized class grows its package and the package / class notes follow the new boundaries", () => {
+    it("a resized class grows its bounded context and the bounded context / class notes follow the new boundaries", () => {
         const m = base({
             packages: [pkg("p1", "订单")],
             classifiers: [cls("c1", "A", "class", "p1")],
-            notes: [note("nt-class", "类备注", "classifier", "c1"), note("nt-pkg", "包备注", "package", "p1")]
+            notes: [note("nt-class", "类备注", "classifier", "c1"), note("nt-pkg", "限界上下文备注", "package", "p1")]
         });
         const before = computeClassLayout(m, "zh");
         m.layout = { classifiers: { c1: { x: 16, y: 34, w: 300, h: 80 } } };
@@ -566,7 +566,7 @@ describe("notes follow their targets", () => {
         expect(layoutWith.height).toBe(240);
     });
 
-    it("notes do not move any class, package, relation, annotation or association anchor (only the page shift)", () => {
+    it("notes do not move any class, bounded context, relation, annotation or association anchor (only the page shift)", () => {
         const withoutNotes = notesModel();
         delete withoutNotes.notes;
         delete withoutNotes.layout;

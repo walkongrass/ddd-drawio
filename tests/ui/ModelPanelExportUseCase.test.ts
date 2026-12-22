@@ -69,7 +69,7 @@ describe("Export dialog — multi-page project export (0.7.0 §20.8)", () => {
         expect(rows[0].querySelector("b")?.textContent).toBe("类图");
         expect(rows[1].querySelector("b")?.textContent).toBe("用例图");
         expect(byTestId(container, "export-counts").textContent?.trim()).toBe(
-            "3 个包 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系"
+            "3 个限界上下文 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系"
         );
         expect(byTestId(container, "export-counts-useCase").textContent?.trim()).toBe(
             "4 个参与者 · 8 个用例 · 1 个系统边界 · 10 条关系"

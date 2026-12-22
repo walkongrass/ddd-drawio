@@ -1,6 +1,6 @@
 # UML-DDD
 
-版本 0.10.0 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
+版本 0.11.0 · 需要思源 3.8.3 或更高版本（桌面端 / 浏览器桌面）
 
 在思源里轻量建模 UML（同一工程内含类图与用例图）并管理多个工程，一键导出为多页 Draw.io（`.drawio`）文件，可在 draw.io / diagrams.net 继续编辑。
 
@@ -14,11 +14,11 @@
 
 建模面板：顶栏「工程 [名称 ▾]」——名称输入框直接改当前工程名，▾ 打开工程列表，旁边是「类图 | 用例图」视图 tab；左侧模型结构树顶部固定「类图」「用例图」两行分类行（类图分类下的包 / 类 / 接口整体下沉一级）、中间实时预览、右侧属性表单；画布工具条带「◧ 左栏」「◨ 右栏」侧栏开关；画布上的备注标签以紫色虚线连到挂靠对象。
 
-![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-class-diagram.png)
+![建模面板](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-class-diagram.png)
 
 用例图：切到顶栏「用例图」tab，在同一工程里建模第二张图——左栏按「系统边界（其下用例）→ 参与者分组 → 未归属分组」列出用例图树；画布绘制参与者、系统边界（默认随内含用例自动定界，0.8.0 起可拖动 / 8 手柄改大小）与用例，以及 4 种关系（关联、包含 «include»、扩展 «extend»、泛化）。右栏显示用例图模型信息，或参与者 / 用例 / 系统边界 / 关系表单（图中为「下单」的用例表单：名称、所属系统边界、关系 chips 与「＋ 新建关系」）。双击空白新建、双击名称或 F2 内联改名、悬停右缘 ＋ 把手连线、拖动参与者 / 用例移动或拖入 / 拖出边界改归属、双击用例间连线切换类型、Delete / Backspace 确认后删除，重叠自动避让到最近空位（「重置布局」只清当前激活图的手动位置）。
 
-![用例图](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-usecase.png)
+![用例图](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-usecase.png)
 
 0.8.0 用例图「＋」处理与边界处理：参与者 / 用例的 ＋ 把手默认隐藏——指针停在元素框或把手热区上约 90ms 才显示，移出后保留 400ms 宽限、到期淡出 120ms（快速划过不闪出；可见圆 8.5px、透明热区 12px 屏幕恒定 ÷ zoom；触屏选中元素时显示；拖线中源元素常显）。拖线时幽灵线从元素中心到指针 + 末端小圆点，悬停目标合法蓝色光晕 / 非法·重复·自身红色光晕（默认关系类型仍按端点对 4 种映射）。系统边界可拖动：按住标题带或框内空白移动边界，边界内全部用例随边界整体平移，其它图形保持原位不动（同一次保存钉住）；落点重叠时被拖边界整体让位到最近空位。选中边界出现 8 个方向手柄：拖手柄改大小（下限 = 自动定界尺寸、上限 4000、e / s / se 只改尺寸不改成员、w / n / 角手柄移动原点成员随动），被压到的其它图形自动让位；内容变多时边界自动撑大。拖用例经过别的边界时目标边界框蓝色高亮；「重置布局」一并清边界位置 / 大小；删除边界不删用例。
 
@@ -30,47 +30,51 @@
 
 > **兼容提示（连线样式）**：连线样式仅 0.9.0 及以上识别；0.8.1 及更早版本打开并保存含连线样式的工程会丢弃「直线」设置（折线与折点、布局、备注等其余内容保留），建议所有设备升级后再编辑。
 
+0.11.0 撤销 / 重做、调整包大小内部不动、「限界上下文」称呼与连线样式快捷键：Ctrl+Z 撤销一步、Ctrl+Shift+Z 或 Ctrl+Y 重做（macOS ⌘ 等价；画布顶栏提示亦有）——新建 / 删除 / 批量删除 / 拖动 / 整组拖动 / 改大小 / 右栏编辑 / 走线 / 重置布局 / 清空 / 加载示例都可撤销，自动避让与让位随原操作一步整体回退（两图共用一个栈，上限 50 步；同一输入框同字段连续输入 <1 秒合并为一步，失焦即结束合并；焦点在输入框内走原生文本撤销；弹窗 / 菜单 / 拖动中不触发；不重放确认框，成功后轻提示「已撤销 / 已重做」）。选中包拖 8 个方向手柄改大小只改包框：包内类 / 接口 / 嵌套子包整棵子树与备注（含自动备注）屏幕位置一律不动，缩小下限 = 包内对象 + 备注外接矩形 + 内边距（左右下 16 / 顶 34）、不裁切不溢出；包内原自动成员自此固定为手动位置（改宽 / 改名 / 新增不再自动重排它们，「重置布局」恢复自动）；用例图「系统边界」保持原口径（左 / 上方向成员随框平移），两图行为不同。类图界面「包」统一改称「限界上下文」（英文 Bounded Context；默认名 新限界上下文 / 新子限界上下文 / 未归属 / 未命名限界上下文；数据字段与画布 / 导出 «package» 标签不变）。「连线样式：设为 自动 / 直线 / 折线」3 个命令进入思源 设置 → 快捷键 与命令面板（显示名「UML-DDD: …」），可改键 / 清空 / 还原默认，自定义随思源配置持久化；默认仅「设为直线」= Ctrl/Cmd+L；行为与右栏「连线样式」下拉完全同效（直线 / 自动清掉手动折点）、可 Ctrl+Z 撤销；仅面板类图且选中一条连线时生效，其余静默不抢键。
+
+> **兼容说明（0.11.0）**：无新数据字段（schemaVersion 保持 4，旧版可正常打开）；撤销 / 重做栈只在内存、不持久化（切换 · 新建 · 复制 · 删除工程与刷新 / 重开清空）；调整包大小把包内原自动成员固定为手动位置（既有 layout 字段，旧版同样显示）；快捷键自定义存于思源配置（keymap.plugin），与本插件工程数据无关。请勿把连线样式命令改绑到插件内置快捷键（Delete / Backspace、F2、Esc、Ctrl+=/-/0、Alt+Shift+F、Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y），避免双触发。
+
 0.10.0 多选整体拖动、批量删除与快速创建：按住 Shift 点击画布元素（类图：类、接口、包、备注；用例图：参与者、用例、系统边界；连线不参与）加入或移出多选，画布顶栏显示「已选 N 项」；按住任一选中项拖动（无需 Shift）= 整组按同一位移移动（包连成员、边界连用例只走一次；其余被拖项按各自新位置中心点落回 / 移出包或系统边界），组外图形保持原位不动；整组落点与其它图形冲突时整组自动避让到最近空位（最多 40 环），找不到空位则全部回到原位并提示；Esc 先取消拖动、再清空整组选区；多选 ≥ 2 时隐藏改大小手柄、＋ 把手与折点手柄，F2 不响应。多选 ≥ 2 按 Delete / Backspace 弹一次确认框（按类型列出选中与将一并删除的计数、只列非零；删除系统边界时提示边界内未被选中的用例将变为未归属），确认后一次删除选区内全部对象及级联并清空选区。类图按住「＋」把手拖出线段后在画布空白处松开左键 → 就地弹出「新建并关联到「源名称」」菜单（含在包内 / 顶层新建提示），点「类」或「接口」即就近防重叠落位、自动建立「关联」并选中新对象（可直接在右栏改名）。不做框选，无撤销 / 重做；无新数据字段（schemaVersion 保持 4，旧版可正常打开）。
 
 双击关系连线切换关系类型：在画布上双击一条关系连线，弹出「切换关系类型」选择器——只列出当前两端节点合法的类型（每项带线型示意），当前类型高亮 ✓ 并默认聚焦，已有同类型同方向关系的类型置灰不可点；点选即切换并提示，右栏同步；只改关系类型，标签、多重度、手动走线、备注与关联类都保留。
 
-![双击连线切换关系类型](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-kind-picker.png)
+![双击连线切换关系类型](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-kind-picker.png)
 
 模型结构树折叠 / 展开：左栏有子项的包行与「未分包」分组行首有 ▾ / ▸ 折叠箭头（点箭头不改变选中），整行双击或聚焦后按 ← / → 也可折叠 / 展开；无子项的行留等宽占位；折叠只隐藏子孙行、不持久化，选中 / 新建 / 移入折叠包内的对象时自动展开祖先（手动折叠含当前选中项的包时保持折叠）。
 
-![模型结构树折叠 / 展开](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-tree-collapse.png)
+![模型结构树折叠 / 展开](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-tree-collapse.png)
 
 快捷键删除：选中类 / 接口 / 包 / 关系后按 Delete 或 Backspace 弹出与右栏「删除」按钮相同的确认框（含级联数量）；备注无确认框直接删除并回到挂靠对象。
 
-![快捷键删除](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-keyboard-delete.png)
+![快捷键删除](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-keyboard-delete.png)
 
 左右栏隐藏：点画布工具条「◧ 左栏」「◨ 右栏」可分别收起左侧模型树 / 右侧属性表单，画布随之变宽；隐藏后按钮高亮并变为「显示左栏 / 显示右栏」，再点恢复；不持久化，全屏下按钮隐藏并在退出全屏时恢复原侧栏状态。
 
-![左右栏隐藏](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-pane-hide.png)
+![左右栏隐藏](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-pane-hide.png)
 
 防重叠自动避让：把类 / 接口框或包拖到已有图形上松手，被拖者自动避让到最近空位（间隙 ≥ 8px）并写回手动位置，toast 提示避让结果；改大小、内容变大、打开旧工程同样自动避让，「重置布局」清空。拖动包（根包或嵌套包，移动或改大小）松手后，其它包、类 / 接口保持原位不动、不重排（其余自动元素按拖动前位置固定为手动位置；落点重叠仍由被拖者让位，嵌套包拖动使父包长大压到别的图形时由被拖的嵌套包让位；之后新增或调整若与固定位置冲突，按避让规则由手动位置方让位，「重置布局」恢复自动布局）。
 
-![防重叠自动避让](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-avoid.png)
+![防重叠自动避让](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-avoid.png)
 
 画布全屏：点工具条右端的「⤢ 全屏」（或按 Alt+Shift+F），顶栏 / 左树 / 右栏收起，只剩顶部窄工具条 + 全幅画布；可再点「退出全屏」、按 Esc 或再按 Alt+Shift+F 退出，工具条里还有可选的「⛶ 系统全屏」。
 
-![画布全屏](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-fullscreen.png)
+![画布全屏](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-fullscreen.png)
 
 「＋」把手：鼠标停在节点框或把手热区约 90ms 才显示、移出后延迟约 400ms 才隐藏；可点热区直径 24px、缩放不缩水，选中节点时 ＋ 热区优先于缩放手柄。
 
-![＋ 把手](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-link-handle.png)
+![＋ 把手](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-link-handle.png)
 
 连线自由拖动：按住关系连线拖动可改走线；选中拖过的关系后显示折点手柄（可单拖微调或双击删除），右栏关系表单显示「手动走线 · N 个折点」与「恢复自动走线」按钮。
 
-![连线自由拖动](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-route-drag.png)
+![连线自由拖动](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-route-drag.png)
 
 备注：在画布上选中备注标签（蓝色描边）后右栏打开备注表单——显示挂靠对象与备注内容（输入即保存），可删除备注；在目标表单底部点「＋ 添加备注」新建，双击标签（或按 F2）就地改字，拖动标签调整位置。
 
-![备注](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-notes.png)
+![备注](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-notes.png)
 
 多工程：点 ▾ 打开工程列表（✓ 当前 + 高亮，行内 ✎ 重命名 / ⧉ 复制 / ✕ 删除，底部「＋ 新建工程」）；新建 / 复制立即切换并聚焦名称。
 
-![工程列表](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/panel-project-switcher.png)
+![工程列表](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/panel-project-switcher.png)
 
 ## 开发
 
@@ -90,7 +94,7 @@ pnpm check    # 类型检查 + svelte-check
 
 如果这个插件对你有帮助，欢迎扫码赞赏支持。
 
-![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png)
+![微信赞赏码](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png)
 
 ## 许可
 

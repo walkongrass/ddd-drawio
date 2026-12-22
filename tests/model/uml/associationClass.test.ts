@@ -157,7 +157,7 @@ describe("associationClassId — operations (§10.8 / AC-76 / AC-80)", () => {
         expect(m.classifiers.some((c) => c.id === "c")).toBe(false);
     });
 
-    it("deletePackage clears references to association classes inside the package and keeps surviving relations", () => {
+    it("deleteBounded Context clears references to association classes inside the bounded context and keeps surviving relations", () => {
         const m = baseModel();
         setRelationAssociationClass(m, "r1", "d"); // d lives in p1
         expect(deletePackage(m, "p1")).toMatchObject({ classifiers: 1 });

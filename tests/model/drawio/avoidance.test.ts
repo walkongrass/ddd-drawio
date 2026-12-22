@@ -126,7 +126,7 @@ function oracleConflicts(model: Model, lang: "zh" | "en" = "zh"): Array<[string,
 /** Model with two root packages (empty): p1 auto at (28,28,172,50), p2 optionally manual. */
 function twoPackages(p2Override?: { x?: number; y?: number; w?: number; h?: number }): Model {
     const model: Model = {
-        name: "包测试",
+        name: "限界上下文测试",
         packages: [pkg("p1", "P1"), pkg("p2", "P2")],
         classifiers: [],
         relations: []
@@ -140,7 +140,7 @@ function twoPackages(p2Override?: { x?: number; y?: number; w?: number; h?: numb
 /** Two unassigned classes u1/u2 (152×58 natural) with optional manual overrides. */
 function twoUnassigned(overrides?: Record<string, { x: number; y: number; w?: number; h?: number }>): Model {
     const model: Model = {
-        name: "未分包测试",
+        name: "未归属测试",
         packages: [],
         classifiers: [cls("u1", "U1", null), cls("u2", "U2", null)],
         relations: []
@@ -155,7 +155,7 @@ function twoUnassigned(overrides?: Record<string, { x: number; y: number; w?: nu
 function miniModel(opts: { p1Manual?: boolean; manual?: Record<string, { x: number; y: number; w?: number; h?: number }>; aAttrs?: string[]; order?: string[] } = {}): Model {
     const order = opts.order ?? ["a", "b", "c"];
     const model: Model = {
-        name: "P 包测试",
+        name: "P 限界上下文测试",
         packages: [pkg("p1", "P1")],
         classifiers: order.map((id) => cls(id, id.toUpperCase(), "p1", id === "a" ? (opts.aAttrs ?? []) : [])),
         relations: []
@@ -215,14 +215,14 @@ describe("conflict predicate & layoutConflicts (AC-173)", () => {
         expect(layoutConflicts(model)).toEqual([["node:u1", "node:u2"]]);
     });
 
-    it("packages: 8px gap is fine, 7px conflicts (p1 auto 172×50, p2 manual)", () => {
+    it("bounded contexts: 8px gap is fine, 7px conflicts (p1 auto 172×50, p2 manual)", () => {
         // p1 box at (28,28,172,50) → right edge 200.
         expect(layoutConflicts(twoPackages({ x: 208, y: 28 }))).toEqual([]);
         expect(layoutConflicts(twoPackages({ x: 207, y: 28 }))).toEqual([["pkg:p1", "pkg:p2"]]);
         expect(layoutConflicts(twoPackages({ x: 150, y: 28 }))).toEqual([["pkg:p1", "pkg:p2"]]);
     });
 
-    it("containment is exempt: nested child package / member nodes inside their packages have 0 conflicts", () => {
+    it("containment is exempt: nested child bounded context / member nodes inside their bounded contexts have 0 conflicts", () => {
         const nested: Model = {
             name: "嵌套",
             packages: [pkg("pa", "PA"), pkg("pb", "PB", "pa")],
@@ -236,9 +236,9 @@ describe("conflict predicate & layoutConflicts (AC-173)", () => {
         expect(layoutConflicts(sample)).toEqual([]);
     });
 
-    it("a node overlaps a package it does not belong to → node-vs-package conflict", () => {
+    it("a node overlaps a bounded context it does not belong to → node-vs-bounded context conflict", () => {
         const model: Model = {
-            name: "未归属压包",
+            name: "未归属压限界上下文",
             packages: [pkg("p1", "P1")],
             classifiers: [cls("c0", "C0", null), cls("n1", "N1", "p1")],
             relations: [],
@@ -250,9 +250,9 @@ describe("conflict predicate & layoutConflicts (AC-173)", () => {
         expect(layoutConflicts(model)).toEqual([["node:c0", "pkg:p1"]]);
     });
 
-    it("a member node inside its own package / ancestor package is exempt from that package", () => {
+    it("a member node inside its own bounded context / ancestor bounded context is exempt from that bounded context", () => {
         const model: Model = {
-            name: "未归属压包",
+            name: "未归属压限界上下文",
             packages: [pkg("p1", "P1")],
             classifiers: [cls("n1", "N1", "p1")],
             relations: [],
@@ -283,7 +283,7 @@ describe("conflict predicate & layoutConflicts (AC-173)", () => {
         expect(layoutConflicts(model)).toEqual([]);
     });
 
-    it("reports pairs in shape order: classifier array order first, then package pre-order, (i<j) lexicographic", () => {
+    it("reports pairs in shape order: classifier array order first, then bounded context pre-order, (i<j) lexicographic", () => {
         const model: Model = {
             name: "多冲突",
             packages: [pkg("p1", "P1")],
@@ -313,7 +313,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(model).toEqual(before);
     });
 
-    it("V20-A new auto node in a manual package: the manual node yields 1 step (not the package)", () => {
+    it("V20-A new auto node in a manual package: the manual node yields 1 step (not the bounded context)", () => {
         // Manual p1 + manual b at rel (16,122); auto a at (16,34) and c at (16,122) → c overlaps b.
         const model = miniModel({ manual: { b: { x: 16, y: 122 } } });
         expect(layoutConflicts(model)).toEqual([["node:b", "node:c"]]);
@@ -329,7 +329,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(next.layout?.packages?.p1).toEqual({ x: 28, y: 28 });
     });
 
-    it("V20-C load (no active object): the manual node still yields 1 step, package stays put", () => {
+    it("V20-C load (no active object): the manual node still yields 1 step, bounded context stays put", () => {
         const model = miniModel({ manual: { b: { x: 16, y: 122 } } });
         const result = legalizeModel(model, "zh", null);
         expect(result.count).toBe(1);
@@ -339,7 +339,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(layoutConflicts(applyResult(model, result))).toEqual([]);
     });
 
-    it("V20 control: the same conflict in an automatic root package pins only the manual node", () => {
+    it("V20 control: the same conflict in an automatic root bounded context pins only the manual node", () => {
         const model = miniModel({ p1Manual: false, manual: { b: { x: 16, y: 122 } } });
         expect(layoutConflicts(model)).toEqual([["node:b", "node:c"]]);
         const result = legalizeModel(model, "zh", ["node:c"]);
@@ -382,7 +382,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(computeClassLayout(next).boxes["n-order-item"]).toMatchObject({ x: 118, y: 229 });
     });
 
-    it("dragging a package onto another package yields the whole dragged package (literal small model)", () => {
+    it("dragging a bounded context onto another bounded context yields the whole dragged bounded context (literal small model)", () => {
         // Empty packages: p1 auto (28,28,172,50); p2 manual at (100,28) overlaps p1.
         const model = twoPackages({ x: 100, y: 28 });
         expect(layoutConflicts(model)).toEqual([["pkg:p1", "pkg:p2"]]);
@@ -411,7 +411,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(legalizeModel(clean, "zh", ["pkg:p2"])).toEqual({ count: 0, moved: [], classifiers: {}, packages: {}, stop: "clear" });
     });
 
-    it("root-level manual package overlapping the automatic flow moves up into negative world coordinates; shift normalises the page", () => {
+    it("root-level manual bounded context overlapping the automatic flow moves up into negative world coordinates; shift normalises the page", () => {
         const model = twoPackages({ x: 28, y: 28 });
         expect(layoutConflicts(model)).toEqual([["pkg:p1", "pkg:p2"]]);
         const result = legalizeModel(model, "zh", ["pkg:p2"]);
@@ -426,7 +426,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(lay.pkgBoxes.p1).toMatchObject({ x: 28, y: 92 });
     });
 
-    it("in-package candidates keep the 16 / 34 inner padding and the 8px gap (node yields to {16,202})", () => {
+    it("in-bounded context candidates keep the 16 / 34 inner padding and the 8px gap (node yields to {16,202})", () => {
         // Manual override (0,34) is clamped by the layout to the first auto slot (16,34) — right on 订单.
         const model = createSampleModel();
         model.layout = { classifiers: { "n-order-item": { x: 0, y: 34 } } };
@@ -562,7 +562,7 @@ describe("legalizeModel default mode: drag / new / content / load (AC-174, AC-17
         expect(computeClassLayout(next).boxes["n-order-item"]).toMatchObject({ x: 44, y: 226, w: 190, h: 120 });
     });
 
-    it("preserves stored w / h when a manual package yields", () => {
+    it("preserves stored w / h when a manual bounded context yields", () => {
         const model = twoPackages({ x: 100, y: 28, w: 220, h: 80 });
         expect(layoutConflicts(model)).toEqual([["pkg:p1", "pkg:p2"]]);
         const result = legalizeModel(model, "zh", ["pkg:p2"]);
@@ -670,7 +670,7 @@ describe("legalizeModel push mode & r2 yielding-unit validation (AC-178, AC-180,
         expect(lay.boxes["n-order"]).toMatchObject({ x: 204, y: 190, w: 300, h: 156 });
     });
 
-    it("package resize (push): the resized manual package keeps its size and the other root package yields whole", () => {
+    it("bounded context resize (push): the resized manual bounded context keeps its size and the other root bounded context yields whole", () => {
         // p1 manually resized to (28,28,300,50) covers the automatic p2 (28,28,172,50) → p2 yields first.
         const model = twoPackages();
         model.layout = { packages: { p1: { x: 28, y: 28, w: 300, h: 50 } } };
@@ -688,9 +688,9 @@ describe("legalizeModel push mode & r2 yielding-unit validation (AC-178, AC-180,
         expect(lay.pkgBoxes.p2).toMatchObject({ x: 28, y: 28, w: 172, h: 50 });
     });
 
-    it("package resize (push): a pressed package with children yields as a whole — children keep their relative layout, no child override", () => {
+    it("bounded context resize (push): a pressed bounded context with children yields as a whole — children keep their relative layout, no child override", () => {
         const model: Model = {
-            name: "整包让位",
+            name: "整限界上下文让位",
             packages: [pkg("p1", "P1"), pkg("p2", "P2")],
             classifiers: [cls("n1", "N1", "p2")],
             relations: [],
@@ -732,9 +732,9 @@ describe("legalizeModel push mode & r2 yielding-unit validation (AC-178, AC-180,
 // ---------------------------------------------------------------------------
 
 describe("boundaries & robustness (AC-185, AC-194, AC-196)", () => {
-    it("nested manual child package yields relative to its parent frame and resolves conflicts with a manual sibling node", () => {
+    it("nested manual child bounded context yields relative to its parent frame and resolves conflicts with a manual sibling node", () => {
         const model: Model = {
-            name: "嵌套子包",
+            name: "嵌套子限界上下文",
             packages: [pkg("pa", "PA"), pkg("pb", "PB", "pa")],
             classifiers: [cls("m", "M", "pa")],
             relations: [],
@@ -809,7 +809,7 @@ describe("boundaries & robustness (AC-185, AC-194, AC-196)", () => {
         expect(model).toEqual(before);
     });
 
-    it("deterministic seeded fuzz: random node drops and package drops always end with 0 conflicts and reproduce byte-identically", () => {
+    it("deterministic seeded fuzz: random node drops and bounded context drops always end with 0 conflicts and reproduce byte-identically", () => {
         let seed = 0x5eed1234;
         const next = (): number => {
             // Numerical Recipes LCG — deterministic across runs / platforms.
@@ -877,7 +877,7 @@ describe("boundaries & robustness (AC-185, AC-194, AC-196)", () => {
 // ---------------------------------------------------------------------------
 
 describe("sample-model scenarios & data integrity (AC-176, AC-179, AC-188, AC-190, AC-196)", () => {
-    it("AC-176 equivalent: dragging the 商品 package onto 支付 yields the whole package to {773,28} (plugin geometry)", () => {
+    it("AC-176 equivalent: dragging the 商品 bounded context onto 支付 yields the whole bounded context to {773,28} (plugin geometry)", () => {
         // With 商品 manual at (629,28), the automatic root packages reflow: 订单 (28,28,332,338) then
         // 支付 (386,28,372,336) → the dropped 商品 (217×152) overlaps 支付 and yields to its right + 15px gap.
         const model = createSampleModel();
@@ -973,8 +973,8 @@ describe("sample-model scenarios & data integrity (AC-176, AC-179, AC-188, AC-19
 // instead of making a pinned external package yield by document order.
 // ---------------------------------------------------------------------------
 
-describe("active package subtree yields as a whole under pinned neighbours (v1.11 §17.4 #2, #102)", () => {
-    it("a pinned manual node inside the dragged package yields with the package, not the pinned neighbour", () => {
+describe("active bounded context subtree yields as a whole under pinned neighbours (v1.11 §17.4 #2, #102)", () => {
+    it("a pinned manual node inside the dragged bounded context yields with the bounded context, not the pinned neighbour", () => {
         // Pins: 订单 (28,28), 支付 (629,28); 商品 dropped on 支付 at (629,28); n-product is a manual node in 商品.
         const model = createSampleModel();
         model.layout = {
@@ -1001,7 +1001,7 @@ describe("active package subtree yields as a whole under pinned neighbours (v1.1
         expect(lay.boxes["n-product"]).toMatchObject({ x: 629 + 16, y: 28 + 34 });
     });
 
-    it("a pinned manual child package inside the dragged package yields with the package (A / a1 / B)", () => {
+    it("a pinned manual child bounded context inside the dragged bounded context yields with the bounded context (A / a1 / B)", () => {
         const model: Model = {
             name: "pkgsub",
             packages: [pkg("A", "A"), pkg("a1", "A1", "A"), pkg("B", "B")],
@@ -1044,7 +1044,7 @@ describe("active package subtree yields as a whole under pinned neighbours (v1.1
 // shape outside their subtrees; pinned neighbours never move. Enabled by `movePkg` (pkg-move only).
 // ---------------------------------------------------------------------------
 
-describe("nested package move: grown ancestors never push pinned neighbours (v1.11 §17.4 #2 / §17.7, #102)", () => {
+describe("nested bounded context move: grown ancestors never push pinned neighbours (v1.11 §17.4 #2 / §17.7, #102)", () => {
     /** R (204×100 @28,28) with nested P (rel 16,34); C (172×50 @258,28). P dragged to override `relX`. */
     function nestedGrowthModel(relX: number): Model {
         const base: Model = {
@@ -1073,7 +1073,7 @@ describe("nested package move: grown ancestors never push pinned neighbours (v1.
         };
     }
 
-    it("the dragged nested package yields to (32,34): R grows to 220 wide, C stays pinned", () => {
+    it("the dragged nested bounded context yields to (32,34): R grows to 220 wide, C stays pinned", () => {
         const model = nestedGrowthModel(416);
         // Only R (grown to enclose P at rel 416 → 604 wide) and C conflict; P's own box (444..616) is clear of C.
         expect(layoutConflicts(model)).toEqual([["pkg:R", "pkg:C"]]);

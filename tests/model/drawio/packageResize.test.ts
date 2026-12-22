@@ -7,16 +7,16 @@ import {
 } from "@/model/drawio/packageDrag";
 import { cls, model, pkg, rel } from "../../model/uml/fixtures";
 
-describe("packageResize — freeze snapshot (0.11.0 §24.3)", () => {
-    it("returns null when the package or its layout box is missing", () => {
-        const m = model({ packages: [pkg("pkg-a", "包A")], classifiers: [] });
+describe("bounded contextResize — freeze snapshot (0.11.0 §24.3)", () => {
+    it("returns null when the bounded context or its layout box is missing", () => {
+        const m = model({ packages: [pkg("pkg-a", "限界上下文A")], classifiers: [] });
         const layout = computeClassLayout(m, "zh");
         expect(freezePackageResize(m, layout, "pkg-missing")).toBeNull();
     });
 
-    it("snapshots direct classifiers + direct child packages + diagram-wide automatic notes; manual ones flagged", () => {
+    it("snapshots direct classifiers + direct child bounded contexts + diagram-wide automatic notes; manual ones flagged", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A"), pkg("pkg-b", "子包", "pkg-a")],
+            packages: [pkg("pkg-a", "限界上下文A"), pkg("pkg-b", "子限界上下文", "pkg-a")],
             classifiers: [cls("n1", "类1", "class", "pkg-a"), cls("n2", "类2", "class", "pkg-b"), cls("n3", "顶层", "class", null)],
             relations: [],
             notes: [{ id: "nt-auto", text: "自动备注", targetKind: "package", targetId: "pkg-a" }],
@@ -53,9 +53,9 @@ describe("packageResize — freeze snapshot (0.11.0 §24.3)", () => {
         expect(s.autoNotes[0].y).toBe(Math.round(noteBox.y - layout.shift.y));
     });
 
-    it("nested package snapshot is parent-relative", () => {
+    it("nested bounded context snapshot is parent-relative", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A"), pkg("pkg-b", "子包", "pkg-a")],
+            packages: [pkg("pkg-a", "限界上下文A"), pkg("pkg-b", "子限界上下文", "pkg-a")],
             classifiers: [],
             relations: []
         });
@@ -70,10 +70,10 @@ describe("packageResize — freeze snapshot (0.11.0 §24.3)", () => {
     });
 });
 
-describe("packageResize — applyPackageResizeOverrides", () => {
+describe("bounded contextResize — applyBounded ContextResizeOverrides", () => {
     function setup(withManualChildPackage = false) {
         const m = model({
-            packages: [pkg("pkg-a", "包A"), pkg("pkg-b", "子包", "pkg-a")],
+            packages: [pkg("pkg-a", "限界上下文A"), pkg("pkg-b", "子限界上下文", "pkg-a")],
             classifiers: [cls("n1", "类1", "class", "pkg-a"), cls("n2", "类2", "class", "pkg-a")],
             relations: [],
             notes: [{ id: "nt-auto", text: "备注", targetKind: "package", targetId: "pkg-a" }],
@@ -146,8 +146,8 @@ describe("packageResize — applyPackageResizeOverrides", () => {
         void m;
     });
 
-    it("never pins anchored / absent members and returns empty records for a package without content", () => {
-        const m = model({ packages: [pkg("pkg-a", "包A")], classifiers: [], relations: [] });
+    it("never pins anchored / absent members and returns empty records for a bounded context without content", () => {
+        const m = model({ packages: [pkg("pkg-a", "限界上下文A")], classifiers: [], relations: [] });
         const layout = computeClassLayout(m, "zh");
         const snap = freezePackageResize(m, layout, "pkg-a") as NonNullable<ReturnType<typeof freezePackageResize>>;
         const start = layout.pkgBoxes["pkg-a"];
@@ -158,10 +158,10 @@ describe("packageResize — applyPackageResizeOverrides", () => {
     });
 });
 
-describe("packageResize — packageResizeMinSize (AC-399)", () => {
+describe("bounded contextResize — bounded contextResizeMinSize (AC-399)", () => {
     it("east/south bound = content bounding box + padding (16 / 16)", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A")],
+            packages: [pkg("pkg-a", "限界上下文A")],
             classifiers: [cls("n1", "类1", "class", "pkg-a")],
             relations: []
         });
@@ -177,7 +177,7 @@ describe("packageResize — packageResizeMinSize (AC-399)", () => {
 
     it("west bound keeps the left edge left of the leftmost content (start.w − minRelX + 16)", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A")],
+            packages: [pkg("pkg-a", "限界上下文A")],
             classifiers: [cls("n1", "类1", "class", "pkg-a")],
             relations: []
         });
@@ -192,7 +192,7 @@ describe("packageResize — packageResizeMinSize (AC-399)", () => {
 
     it("north bound uses the 34 top padding (tab 24 + 10)", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A")],
+            packages: [pkg("pkg-a", "限界上下文A")],
             classifiers: [cls("n1", "类1", "class", "pkg-a")],
             relations: []
         });
@@ -205,8 +205,8 @@ describe("packageResize — packageResizeMinSize (AC-399)", () => {
         expect(min.minH).toBe(start.h - relY + 34);
     });
 
-    it("an empty package falls back to the natural minimums", () => {
-        const m = model({ packages: [pkg("pkg-a", "包A")], classifiers: [], relations: [] });
+    it("an empty bounded context falls back to the natural minimums", () => {
+        const m = model({ packages: [pkg("pkg-a", "限界上下文A")], classifiers: [], relations: [] });
         const layout = computeClassLayout(m, "zh");
         const snap = freezePackageResize(m, layout, "pkg-a") as NonNullable<ReturnType<typeof freezePackageResize>>;
         const min = packageResizeMinSize(snap, { minW: 120, minH: 90 }, { west: true, north: true });
@@ -215,7 +215,7 @@ describe("packageResize — packageResizeMinSize (AC-399)", () => {
 
     it("notes count into the bounding box", () => {
         const m = model({
-            packages: [pkg("pkg-a", "包A")],
+            packages: [pkg("pkg-a", "限界上下文A")],
             classifiers: [],
             relations: [],
             notes: [{ id: "nt-1", text: "备注", targetKind: "package", targetId: "pkg-a" }]

@@ -20,13 +20,13 @@ function gapOk(
 }
 
 describe("placement helpers (v0.2.0 §10.2 / AC-59)", () => {
-    it("newElementSize: new class 152×58, new interface 152×72, new package 172×50 (zh and en)", () => {
+    it("newElementSize: new class 152×58, new interface 152×72, new bounded context 172×50 (zh and en)", () => {
         expect(newElementSize({ kind: "class", name: "新类" }, "zh")).toEqual({ w: 152, h: 58 });
         expect(newElementSize({ kind: "interface", name: "新接口" }, "zh")).toEqual({ w: 152, h: 72 });
-        expect(newElementSize({ kind: "pkg", name: "新包" }, "zh")).toEqual({ w: 172, h: 50 });
+        expect(newElementSize({ kind: "pkg", name: "新限界上下文" }, "zh")).toEqual({ w: 172, h: 50 });
         expect(newElementSize({ kind: "class", name: "New class" }, "en")).toEqual({ w: 152, h: 58 });
         expect(newElementSize({ kind: "interface", name: "New interface" }, "en")).toEqual({ w: 152, h: 72 });
-        expect(newElementSize({ kind: "pkg", name: "New package" }, "en")).toEqual({ w: 172, h: 50 });
+        expect(newElementSize({ kind: "pkg", name: "New bounded context" }, "en")).toEqual({ w: 219, h: 50 });
     });
 
     it("ringOffsets(1): dx²+dy² ascending, then dy (up), then dx (left)", () => {
@@ -63,7 +63,7 @@ describe("placement helpers (v0.2.0 §10.2 / AC-59)", () => {
         ]);
     });
 
-    it("innermostPackageAt: deepest package wins, outside → null, boundary inclusive", () => {
+    it("innermostBounded ContextAt: deepest bounded context wins, outside → null, boundary inclusive", () => {
         const model: Model = {
             name: "n",
             packages: [pkg("outer", "外层"), pkg("inner", "内层", "outer"), pkg("other", "另一个")],
@@ -111,10 +111,10 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
         expect(findFreeSpot(model, "zh", { kind: "class", name: "新类" }, { x: 300, y: 200 }, null)).toEqual(spot);
     });
 
-    it("inside a package: the ideal center is clamped into the 16 / 34 inner padding; right / bottom may grow the package", () => {
+    it("inside a package: the ideal center is clamped into the 16 / 34 inner padding; right / bottom may grow the bounded context", () => {
         const model: Model = {
             name: "pkg-empty",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [],
             relations: []
         };
@@ -142,7 +142,7 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
         // Next cell (0,20) → (44, 222): below b (bottom 208) with a 14px gap → accepted.
         const model: Model = {
             name: "two",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [cls("a", "A", "p"), cls("b", "B", "p")],
             relations: []
         };
@@ -168,7 +168,7 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
         expect(after.pkgNatural.p).toEqual({ w: 184, h: 194 + 58 + 16 });
     });
 
-    it("inside a package the target package and its ancestors are excluded, but the target's sub-packages stay obstacles", () => {
+    it("inside a bounded context the target bounded context and its ancestors are excluded, but the target's nested contexts stay obstacles", () => {
         const model: Model = {
             name: "nested",
             packages: [pkg("outer", "外层"), pkg("inner", "内层", "outer")],
@@ -187,16 +187,16 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
         expect(spot.y).toBeGreaterThanOrEqual(base.pkgBoxes.outer.y + 34);
     });
 
-    it("new package inside a package gets a free spot beside sibling boxes / packages (gap ≥ 8px)", () => {
+    it("new bounded context inside a bounded context gets a free spot beside sibling boxes / bounded contexts (gap ≥ 8px)", () => {
         const model: Model = {
             name: "pkg-in-pkg",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [cls("a", "A", "p")],
             relations: []
         };
         const base = computeClassLayout(model, "zh");
         expect(base.boxes.a).toMatchObject({ x: 44, y: 62, w: 152, h: 58 });
-        const spot = findFreeSpot(model, "zh", { kind: "pkg", name: "新包" }, { x: 100, y: 80 }, "p");
+        const spot = findFreeSpot(model, "zh", { kind: "pkg", name: "新限界上下文" }, { x: 100, y: 80 }, "p");
         const candidate = { ...spot, w: 172, h: 50 };
         expect(gapOk(candidate, base.boxes.a)).toBe(true);
         expect(spot.x).toBeGreaterThanOrEqual(base.pkgBoxes.p.x + 16);
@@ -204,7 +204,7 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
         // Post-insert check: the nested package lands exactly at the spot and the parent expands to enclose it.
         const withProbe: Model = {
             ...model,
-            packages: [...model.packages, pkg("probe", "新包", "p")],
+            packages: [...model.packages, pkg("probe", "新限界上下文", "p")],
             layout: { packages: { probe: { x: spot.x - base.pkgBoxes.p.x, y: spot.y - base.pkgBoxes.p.y } } }
         };
         const after = computeClassLayout(withProbe, "zh");
@@ -214,7 +214,7 @@ describe("findFreeSpot (v0.2.0 §10.2 / AC-59, AC-60)", () => {
     it("consecutive creations never overlap: feeding each spot into the model keeps ≥ 8px gaps", () => {
         let model: Model = {
             name: "many",
-            packages: [pkg("p", "包")],
+            packages: [pkg("p", "限界上下文")],
             classifiers: [],
             relations: []
         };

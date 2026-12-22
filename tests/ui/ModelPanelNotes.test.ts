@@ -51,7 +51,7 @@ function miniModel(): Model {
         notes: [
             note("nt-cls", "类备注", "classifier", "c-order"),
             note("nt-iface", "接口备注", "classifier", "i-channel"),
-            note("nt-pkg", "包备注", "package", "p-order"),
+            note("nt-pkg", "限界上下文备注", "package", "p-order"),
             note("nt-rel", "关系备注", "relation", "r-pay"),
             note("nt-manual", "手动备注", "classifier", "c-pay")
         ],
@@ -63,7 +63,7 @@ function miniModel(): Model {
 function cascadeModel(): Model {
     return {
         name: "级联备注",
-        packages: [pkg("p-order", "订单"), pkg("p-sub", "子包", "p-order"), pkg("p-pay", "支付")],
+        packages: [pkg("p-order", "订单"), pkg("p-sub", "子限界上下文", "p-order"), pkg("p-pay", "支付")],
         classifiers: [
             cls("c-order", "订单 Order", "class", "p-order"),
             cls("c-sub", "子类 Sub", "class", "p-sub"),
@@ -131,7 +131,7 @@ async function clickAddNote(container: HTMLElement): Promise<HTMLInputElement> {
 }
 
 describe("target forms — 备注 section and creating notes (§11.4 / AC-106)", () => {
-    it("shows the note section with count, rows and ＋ 添加备注 on class, interface, package and relation forms", async () => {
+    it("shows the note section with count, rows and ＋ 添加备注 on class, interface, bounded context and relation forms", async () => {
         const { container } = await mountPanel({ model: miniModel() });
         await selectTree(container, "classifier:c-order");
         const section = byTestId(container, "note-section");
@@ -257,7 +257,7 @@ describe("NoteForm — target row, input saves as you type, empty guard, delete 
 
         await selectTree(container, "package:p-order");
         await fireEvent.click(container.querySelector('[data-note-row="nt-pkg"] [data-act="note-row-open"]') as HTMLElement);
-        expect(byTestId(container, "note-target").textContent).toContain("挂靠：包 · 订单");
+        expect(byTestId(container, "note-target").textContent).toContain("挂靠：限界上下文 · 订单");
         await fireEvent.click(byTestId(container, "note-target"));
         expect(byTestId(container, "form-title").textContent).toBe("订单");
 
@@ -380,13 +380,13 @@ describe("NoteForm — target row, input saves as you type, empty guard, delete 
 });
 
 describe("delete target cascade confirmations (§11.4 / AC-114)", () => {
-    it("deleting a package appends 'M 条备注将一并删除。' (M includes descendant packages and removed relations)", async () => {
+    it("deleting a bounded context appends 'M 条备注将一并删除。' (M includes descendant bounded contexts and removed relations)", async () => {
         const { container, store } = await mountPanel({ model: cascadeModel() });
         await selectTree(container, "package:p-order");
         await fireEvent.click(container.querySelector('[data-act="del-pkg"]') as HTMLElement);
         expect(confirmLines(container)).toEqual([
-            "删除包「订单」？",
-            "其下 1 个子包、2 个类、0 个接口、2 条关系将一并删除。",
+            "删除限界上下文「订单」？",
+            "其下 1 个子限界上下文、2 个类、0 个接口、2 条关系将一并删除。",
             "6 条备注将一并删除。"
         ]);
         await fireEvent.click(byTestId(container, "confirm-cancel"));
@@ -398,7 +398,7 @@ describe("delete target cascade confirmations (§11.4 / AC-114)", () => {
         expect(model.packages.map((p) => p.id)).toEqual(["p-pay"]);
         expect(model.notes?.map((n) => n.id)).toEqual(["nt-iface", "nt-manual"]);
         expect(model.layout?.notes).toEqual({ "nt-manual": { x: -40, y: -20 } });
-        expect(byTestId(container, "toast").textContent).toBe("已删除包");
+        expect(byTestId(container, "toast").textContent).toBe("已删除限界上下文");
     });
 
     it("deleting a classifier appends M (own notes + notes on its removed relations; association-class refs kept do not count)", async () => {
@@ -454,7 +454,7 @@ describe("reset layout, export summary and validation gate (§11.4 / §11.6)", (
 
         await fireEvent.click(resetBtn);
         expect(confirmLines(container)).toEqual([
-            "将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
+            "将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？"
         ]);
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(store.getState().file.model.layout?.notes).toEqual({ "nt-manual": { x: -40, y: -20 } });
@@ -481,7 +481,7 @@ describe("reset layout, export summary and validation gate (§11.4 / §11.6)", (
         const { container } = await mountPanel({ model, lang: "en_US" });
         await fireEvent.click(container.querySelector("#uml-reset-layout") as HTMLElement);
         expect(confirmLines(container)).toEqual([
-            "All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
+            "All manually adjusted bounded context positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?"
         ]);
     });
 
@@ -489,14 +489,14 @@ describe("reset layout, export summary and validation gate (§11.4 / §11.6)", (
         const zh = await mountPanel({ model: miniModel() });
         await fireEvent.click(zh.container.querySelector("#uml-btn-export") as HTMLElement);
         expect(byTestId(zh.container, "export-counts").textContent?.trim()).toBe(
-            "2 个包 · 2 个类 · 1 个接口 · 1 条属性 · 1 条方法 · 1 条关系 · 5 条备注"
+            "2 个限界上下文 · 2 个类 · 1 个接口 · 1 条属性 · 1 条方法 · 1 条关系 · 5 条备注"
         );
         await fireEvent.click(byTestId(zh.container, "export-cancel"));
 
         const en = await mountPanel({ model: miniModel(), lang: "en_US" });
         await fireEvent.click(en.container.querySelector("#uml-btn-export") as HTMLElement);
         expect(byTestId(en.container, "export-counts").textContent?.trim()).toBe(
-            "2 packages · 2 classes · 1 interface · 1 attribute · 1 method · 1 relation · 5 notes"
+            "2 bounded contexts · 2 classes · 1 interface · 1 attribute · 1 method · 1 relation · 5 notes"
         );
         await fireEvent.click(byTestId(en.container, "export-cancel"));
 
@@ -504,7 +504,7 @@ describe("reset layout, export summary and validation gate (§11.4 / §11.6)", (
         const plain = await mountPanel({ model: createSampleModel() });
         await fireEvent.click(plain.container.querySelector("#uml-btn-export") as HTMLElement);
         expect(byTestId(plain.container, "export-counts").textContent?.trim()).toBe(
-            "3 个包 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系"
+            "3 个限界上下文 · 5 个类 · 1 个接口 · 12 条属性 · 9 条方法 · 5 条关系"
         );
     });
 
@@ -546,7 +546,7 @@ describe("help dialog notes entry and compatibility hint (§11.5 / §11.9, AC-11
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
         expect(help.textContent).toContain("v0.3.0 备注与兼容说明");
-        expect(help.textContent).toContain("给类 / 接口 / 包 / 连线加标签备注");
+        expect(help.textContent).toContain("给类 / 接口 / 限界上下文 / 连线加标签备注");
         expect(help.textContent).toContain("右栏表单底部「备注」区点「＋ 添加备注」");
         expect(help.textContent).toContain("双击标签（或选中后按 F2）就地改字");
         expect(help.textContent).toContain("「重置布局」恢复自动落位");
@@ -560,11 +560,11 @@ describe("help dialog notes entry and compatibility hint (§11.5 / §11.9, AC-11
         await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
         const help = byTestId(container, "help-dialog");
         expect(help.textContent).toContain("v0.3.0 notes & compatibility");
-        expect(help.textContent).toContain("attach label notes to classes / interfaces / packages / relations");
+        expect(help.textContent).toContain("attach label notes to classes / interfaces / bounded contexts / relations");
         expect(help.textContent).toContain("“+ Add note” in the Notes section at the bottom of its form");
         expect(help.textContent).toContain("double-click a label (or press F2 with the note selected) to edit it in place");
         expect(help.textContent).toContain("“Reset layout” restores automatic placement");
-        expect(help.textContent).toContain("deleting a class / interface / package / relation also deletes the notes on it");
+        expect(help.textContent).toContain("deleting a class / interface / bounded context / relation also deletes the notes on it");
         expect(help.textContent).toContain(EN_COMPAT);
     });
 });

@@ -28,7 +28,7 @@ function cls(id: string, name: string, packageId: string | null = null, attrs: s
 function pFixture(): Model {
     return {
         name: "P 夹具",
-        packages: [{ id: "p", parentId: null, name: "包P" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
         classifiers: [cls("a", "A", "p"), cls("b", "B", "p"), cls("c", "C", "p")],
         relations: [],
         layout: { classifiers: { b: { x: 16, y: 210 } } }
@@ -39,7 +39,7 @@ function pFixture(): Model {
 function p2attrsFixture(): Model {
     return {
         name: "P2 夹具",
-        packages: [{ id: "p", parentId: null, name: "包P" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
         classifiers: [cls("a", "A", "p", ["- a1: int", "- a2: int"]), cls("b", "B", "p"), cls("c", "C", "p")],
         relations: [],
         layout: { classifiers: { b: { x: 16, y: 210 } } }
@@ -54,7 +54,7 @@ function p2attrsFixture(): Model {
 function manualPFixture(bY = 210): Model {
     return {
         name: "AC-197 夹具",
-        packages: [{ id: "p1", parentId: null, name: "包P" }],
+        packages: [{ id: "p1", parentId: null, name: "限界上下文P" }],
         classifiers: [cls("a", "订单 Order", "p1"), cls("b", "订单行 OrderItem", "p1"), cls("c", "客户 Customer", "p1")],
         relations: [],
         layout: { packages: { p1: { x: 28, y: 28 } }, classifiers: { b: { x: 16, y: bY } } }
@@ -75,7 +75,7 @@ function xyFixture(): Model {
 /** Two manual root packages 甲 / 乙 side by side with an exact 8px gap (legal). */
 function pkgRenameFixture(): Model {
     return {
-        name: "包名夹具",
+        name: "限界上下文名夹具",
         packages: [
             { id: "p1", parentId: null, name: "甲" },
             { id: "p2", parentId: null, name: "乙" }
@@ -89,10 +89,10 @@ function pkgRenameFixture(): Model {
 /** Manual package p (400,28) holding manual node b (16,34) + auto root package q (28,28). */
 function movePkgFixture(): Model {
     return {
-        name: "改上级包夹具",
+        name: "改上级限界上下文夹具",
         packages: [
-            { id: "p", parentId: null, name: "包P" },
-            { id: "q", parentId: null, name: "包Q" }
+            { id: "p", parentId: null, name: "限界上下文P" },
+            { id: "q", parentId: null, name: "限界上下文Q" }
         ],
         classifiers: [cls("b", "B", "p")],
         relations: [],
@@ -104,7 +104,7 @@ function movePkgFixture(): Model {
 function inlineInputFixture(): Model {
     return {
         name: "内联成员夹具",
-        packages: [{ id: "p", parentId: null, name: "包P" }],
+        packages: [{ id: "p", parentId: null, name: "限界上下文P" }],
         classifiers: [cls("a", "A", "p", ["- a: int"]), cls("b", "B", "p")],
         relations: [],
         layout: { classifiers: { b: { x: 360, y: 34 } } }
@@ -137,7 +137,7 @@ const avoidToast = (names: string): string => `已自动避让重叠：${names} 
 const avoidSuffix = (names: string): string => `；已自动避让重叠：${names} 移到最近空位`;
 
 const LONG_NODE_NAME = "这是一个非常非常非常长的类名称需要自动避让因为会压到旁边的类";
-const LONG_PKG_NAME = "非常非常非常非常非常非常非常非常非常非常长的包名称要避让";
+const LONG_PKG_NAME = "非常非常非常非常非常非常非常非常非常非常长的限界上下文名称要避让";
 
 // ---------------------------------------------------------------------------
 // DOM helpers
@@ -286,7 +286,7 @@ function projectRowAct(container: HTMLElement, name: string, act: "pick" | "dup"
 // ===========================================================================
 
 describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC-182, AC-197)", () => {
-    it("PackageForm ＋ 类 in a manual package with a manual node (AC-197 / V19 UI path): b yields, p1 keeps its override, new node stays automatic", async () => {
+    it("Bounded ContextForm ＋ 类 in a manual bounded context with a manual node (AC-197 / V19 UI path): b yields, p1 keeps its override, new node stays automatic", async () => {
         const { container, store, plugin } = await mountPanel({ model: manualPFixture(), debounceMs: 5 });
         await selectBy(container, "package:p1");
         const updateSpy = vi.spyOn(store, "update");
@@ -319,7 +319,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         });
     });
 
-    it("tree ＋ 类 in a package with a manual sibling: the manual node yields to {16,282} and the new class gets no override", async () => {
+    it("tree ＋ 类 in a bounded context with a manual sibling: the manual node yields to {16,282} and the new class gets no override", async () => {
         const { container, store } = await mountPanel({ model: pFixture() });
         await selectBy(container, "package:p");
         const updateSpy = vi.spyOn(store, "update");
@@ -336,7 +336,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(byTestId(container, "form-title").textContent).toBe("新类");
     });
 
-    it("PackageForm ＋ 接口 in a package with a manual sibling: the auto column grows onto b's spot → b yields to {16,290} + toast, the interface stays automatic", async () => {
+    it("Bounded ContextForm ＋ 接口 in a bounded context with a manual sibling: the auto column grows onto b's spot → b yields to {16,290} + toast, the interface stays automatic", async () => {
         const { container, store } = await mountPanel({ model: pFixture() });
         await selectBy(container, "package:p");
         const updateSpy = vi.spyOn(store, "update");
@@ -357,7 +357,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(byTestId(container, "form-title").textContent).toBe("新接口");
     });
 
-    it("normal paths on the pure-auto sample model: tree ＋ 包, PackageForm ＋ 子包 / ＋ 接口 and empty-state 新建 produce 0 conflicts, no overrides and no avoidance toast", async () => {
+    it("normal paths on the pure-auto sample model: tree ＋ 限界上下文, Bounded ContextForm ＋ 子限界上下文 / ＋ 接口 and empty-state 新建 produce 0 conflicts, no overrides and no avoidance toast", async () => {
         // Tree ＋ 包
         {
             const { container, store } = await mountPanel({ model: createSampleModel() });
@@ -365,7 +365,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
             await fireEvent.click(byTestId(container, "add-package"));
             const state = store.getState().file.model;
             expect(state.packages).toHaveLength(4);
-            expect(state.packages[3]).toMatchObject({ parentId: null, name: "新包" });
+            expect(state.packages[3]).toMatchObject({ parentId: null, name: "新限界上下文" });
             expect(state.layout).toBeUndefined();
             expect(layoutConflicts(state)).toEqual([]);
             expect(updateSpy).toHaveBeenCalledTimes(1);
@@ -378,7 +378,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
             const updateSpy = vi.spyOn(store, "update");
             await fireEvent.click(container.querySelector('[data-act="add-subpkg"]') as HTMLElement);
             const state = store.getState().file.model;
-            const created = state.packages.find((p) => p.name === "新子包");
+            const created = state.packages.find((p) => p.name === "新子限界上下文");
             expect(created?.parentId).toBe("pkg-order");
             expect(state.layout).toBeUndefined();
             expect(layoutConflicts(state)).toEqual([]);
@@ -415,7 +415,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         }
     });
 
-    it("duplicate node (复制节点) in a package with a manual sibling: the copy stays automatic, b yields and the toast merges「已复制」+ suffix", async () => {
+    it("duplicate node (复制节点) in a bounded context with a manual sibling: the copy stays automatic, b yields and the toast merges「已复制」+ suffix", async () => {
         const { container, store } = await mountPanel({ model: pFixture() });
         await selectBy(container, "classifier:a");
         const updateSpy = vi.spyOn(store, "update");
@@ -447,7 +447,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(toastText(container)).toBe("已复制");
     });
 
-    it("ClassifierForm 改所属包 in a package with a manual sibling: the node returns to the auto flow, the manual b yields", async () => {
+    it("ClassifierForm 改所属限界上下文 in a bounded context with a manual sibling: the node returns to the auto flow, the manual b yields", async () => {
         const model = pFixture();
         model.classifiers.push(cls("u", "U", null));
         const { container, store } = await mountPanel({ model });
@@ -470,7 +470,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(nodePos(container, "b")).toEqual({ x: 44, y: 310 });
     });
 
-    it("ClassifierForm 改所属包 with no conflict (sample): no override, no toast", async () => {
+    it("ClassifierForm 改所属限界上下文 with no conflict (sample): no override, no toast", async () => {
         const { container, store } = await mountPanel({ model: createSampleModel() });
         await selectBy(container, "classifier:n-product");
         const updateSpy = vi.spyOn(store, "update");
@@ -485,7 +485,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(toastText(container)).toBe("");
     });
 
-    it("PackageForm 改上级包: moving Q under the manual package P places Q automatically on b's spot → b yields (pinned), P keeps its override", async () => {
+    it("Bounded ContextForm 改上级限界上下文: moving Q under the manual bounded context P places Q automatically on b's spot → b yields (pinned), P keeps its override", async () => {
         const { container, store } = await mountPanel({ model: movePkgFixture() });
         expect(layoutConflicts(movePkgFixture())).toEqual([]);
         await selectBy(container, "package:q");
@@ -510,7 +510,7 @@ describe("avoidance on create / duplicate / re-parent (§17.4 #6–7, §17.8, AC
         expect(nodePos(container, "b")).toEqual({ x: 416, y: 126 });
     });
 
-    it("PackageForm 改上级包 with no conflict (sample): pure auto re-layout stays legal, no override, no toast", async () => {
+    it("Bounded ContextForm 改上级限界上下文 with no conflict (sample): pure auto re-layout stays legal, no override, no toast", async () => {
         const { container, store } = await mountPanel({ model: createSampleModel() });
         await selectBy(container, "package:pkg-pay");
         const updateSpy = vi.spyOn(store, "update");
@@ -569,7 +569,7 @@ describe("avoidance on content changes (§17.4 #8, §17.8, AC-183, AC-197)", () 
         expect(toastText(container)).toBe(avoidToast(`「${LONG_NODE_NAME}」`));
     });
 
-    it("PackageForm name input: a longer package name widens the manual package into its neighbour → the edited package yields + toast names the new package name", async () => {
+    it("Bounded ContextForm name input: a longer bounded context name widens the manual bounded context into its neighbour → the edited bounded context yields + toast names the new bounded context name", async () => {
         const { container, store } = await mountPanel({ model: pkgRenameFixture() });
         await selectBy(container, "package:p1");
         const updateSpy = vi.spyOn(store, "update");
@@ -583,13 +583,13 @@ describe("avoidance on content changes (§17.4 #8, §17.8, AC-183, AC-197)", () 
         expect(state.layout).toEqual({ packages: { p1: { x: 28, y: -36 }, p2: { x: 208, y: 28 } } });
         expect(layoutConflicts(state)).toEqual([]);
         expect(updateSpy).toHaveBeenCalledTimes(1);
-        expect(toastText(container)).toBe(avoidToast(`「${LONG_PKG_NAME}」包`));
+        expect(toastText(container)).toBe(avoidToast(`「${LONG_PKG_NAME}」限界上下文`));
         // Page shift y = 64: p1 renders at (28,28) 418 wide, p2 at (208,92).
-        expect(pkgNums(container, "p1")).toMatchObject({ x: 28, y: 28, w: 418, h: 50 });
+        expect(pkgNums(container, "p1")).toMatchObject({ x: 28, y: 28, w: 464, h: 50 });
         expect(pkgNums(container, "p2")).toEqual({ x: 208, y: 92, w: 172, h: 50 });
     });
 
-    it("inline rename (commitRename, package): the long package name yields the edited package and toasts", async () => {
+    it("inline rename (commitRename, bounded context): the long bounded context name yields the edited bounded context and toasts", async () => {
         const { container, store } = await mountPanel({ model: pkgRenameFixture() });
         await dblClick(container.querySelector('[data-name-hit="pkg:p1"]') as Element, 10, 10);
         await waitFor(() => expect(container.querySelector("#inline-rename")).not.toBeNull());
@@ -602,7 +602,7 @@ describe("avoidance on content changes (§17.4 #8, §17.8, AC-183, AC-197)", () 
         expect(state.layout).toEqual({ packages: { p1: { x: 28, y: -36 }, p2: { x: 208, y: 28 } } });
         expect(layoutConflicts(state)).toEqual([]);
         expect(updateSpy).toHaveBeenCalledTimes(1);
-        expect(toastText(container)).toBe(avoidToast(`「${LONG_PKG_NAME}」包`));
+        expect(toastText(container)).toBe(avoidToast(`「${LONG_PKG_NAME}」限界上下文`));
     });
 
     it("quick add (single line) that pushes the auto column into the manual sibling: toast merges「已添加」+ suffix, b yields to {16,234}", async () => {
@@ -875,7 +875,7 @@ describe("legacy project opening on the panel (§17.9 UI: startup toast, switch,
         await fireEvent.click(projectRowAct(container, "乙", "pick"));
 
         await waitFor(() =>
-            expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」包"))
+            expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」限界上下文"))
         );
         expect(store.getState().activeProjectId).toBe("prj-b");
         const diskB = readProjectFile(plugin, "prj-b");
@@ -908,7 +908,7 @@ describe("legacy project opening on the panel (§17.9 UI: startup toast, switch,
         await openProjectMenu(container);
         await fireEvent.click(projectRowAct(container, "乙", "dup"));
 
-        await waitFor(() => expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」包")));
+        await waitFor(() => expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」限界上下文")));
         const state = store.getState();
         const copyId = state.activeProjectId;
         expect(copyId).not.toBe("prj-b");
@@ -940,7 +940,7 @@ describe("legacy project opening on the panel (§17.9 UI: startup toast, switch,
         await waitFor(() => expect(byTestId(container, "confirm-dialog")).not.toBeNull());
         await fireEvent.click(byTestId(container, "confirm-ok"));
 
-        await waitFor(() => expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」包")));
+        await waitFor(() => expect(toastText(container)).toBe(avoidToast("「订单 Order」、「商品」限界上下文")));
         expect(store.getState().activeProjectId).toBe("prj-b");
         const diskB = readProjectFile(plugin, "prj-b");
         expect(diskB.rev).toBe(6);

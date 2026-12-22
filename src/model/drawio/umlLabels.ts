@@ -24,7 +24,7 @@ const LABELS: Record<ExportLang, UmlLabels> = {
         packageKeyword: "«package»",
         interfaceKeyword: "«interface»",
         unnamed: "未命名",
-        unnamedPackage: "未命名包",
+        unnamedPackage: "未命名限界上下文",
         unnamedClass: "未命名类",
         unnamedInterface: "未命名接口"
     },
@@ -33,7 +33,7 @@ const LABELS: Record<ExportLang, UmlLabels> = {
         packageKeyword: "«package»",
         interfaceKeyword: "«interface»",
         unnamed: "Untitled",
-        unnamedPackage: "Untitled package",
+        unnamedPackage: "Untitled bounded context",
         unnamedClass: "Untitled class",
         unnamedInterface: "Untitled interface"
     }
