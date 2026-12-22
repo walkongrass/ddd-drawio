@@ -261,7 +261,8 @@ describe("nested packages (AC-43)", () => {
         // yields p alone to (32, 230) below 子; 父 grows to enclose both (316 × 304).
         expect(store.getState().file.model.layout).toEqual({
             packages: { parent: { x: 28, y: 28 }, child: { x: 16, y: 34, w: 284, h: 188 } },
-            classifiers: { p: { x: 32, y: 230 } }
+            // 0.11.0 §24.3: child's own member c keeps its drag-start relative spot (AC-397).
+            classifiers: { c: { x: 16, y: 34 }, p: { x: 32, y: 230 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
             "已调整「子」包大小（284 × 188，导出同步；已自动避让重叠：「P」 移到最近空位）"
@@ -291,7 +292,8 @@ describe("nested packages (AC-43)", () => {
         // the plain resize toast and only pinned overrides are stored.
         expect(store.getState().file.model.layout).toEqual({
             packages: { parent: { x: 28, y: 28 }, child: { x: 16, y: 34, w: 184, h: 108 } },
-            classifiers: { p: { x: 32, y: 158 } }
+            // 0.11.0 §24.3: the w handle clamped at the padding (δ = 0) → c stays at (16, 34).
+            classifiers: { c: { x: 16, y: 34 }, p: { x: 32, y: 158 } }
         });
         expect(byTestId(container, "toast").textContent).toBe("已调整「子」包大小（184 × 108，导出同步）");
         validatedXml(store);
@@ -331,11 +333,15 @@ describe("package resize handles (AC-43, AC-49)", () => {
         await fireEvent.pointerUp(window, { clientX: 340, clientY: 330 });
         // v1.11 §2.5 + v1.8 §17.6: 订单 (28,28) and 支付 (629,28) are pinned at their drag-start spots;
         // the resized 商品 (386..643) presses the pinned 支付 → push mode yields 支付 whole to (653,28).
+        // 0.11.0 §24.3 (AC-397): the inner member n-product is pinned at its drag-start relative spot.
         expect(store.getState().file.model.layout).toEqual({
             packages: {
                 "pkg-order": { x: 28, y: 28 },
                 "pkg-pay": { x: 653, y: 28 },
                 "pkg-product": { x: 386, y: 28, w: 257, h: 182 }
+            },
+            classifiers: {
+                "n-product": { x: 16, y: 34 }
             }
         });
         expect(byTestId(container, "toast").textContent).toBe(
@@ -367,7 +373,9 @@ describe("package resize handles (AC-43, AC-49)", () => {
                 "pkg-order": { x: 28, y: 28 },
                 "pkg-pay": { x: 629, y: 28 },
                 "pkg-product": { x: 386, y: 28, w: 217, h: 152 }
-            }
+            },
+            // 0.11.0 §24.3 (AC-397): the inner member n-product is pinned at (16, 34).
+            classifiers: { "n-product": { x: 16, y: 34 } }
         });
         expect(byTestId(container, "toast").textContent).toBe("已调整「商品」包大小（217 × 152，导出同步）");
     });
@@ -392,7 +400,10 @@ describe("package resize handles (AC-43, AC-49)", () => {
                 "pkg-product": { x: 356, y: 8, w: 247, h: 172 },
                 "pkg-pay": { x: 629, y: 28 },
                 "pkg-order": { x: 12, y: 28 }
-            }
+            },
+            // 0.11.0 §24.3 (AC-397): origin moved (−30, −20) → n-product's override shifts +30/+20
+            // so its screen position stays identical.
+            classifiers: { "n-product": { x: 46, y: 54 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
             "已调整「商品」包大小（247 × 172，导出同步；已自动避让重叠：「订单」包 移到最近空位）"
@@ -427,7 +438,9 @@ describe("package resize handles (AC-43, AC-49)", () => {
                 "pkg-product": { x: -34, y: 28, w: 637, h: 152 },
                 "pkg-order": { x: 28, y: 188 },
                 "pkg-pay": { x: 629, y: 28 }
-            }
+            },
+            // 0.11.0 §24.3 (AC-397): origin moved −420 on x → n-product's override shifts +420.
+            classifiers: { "n-product": { x: 436, y: 34 } }
         });
         expect(byTestId(container, "toast").textContent).toBe(
             "已调整「商品」包大小（637 × 152，导出同步；已自动避让重叠：「订单」包 移到最近空位）"

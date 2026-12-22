@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
+    commandHotkeys: new Map<string, string | null>(),
     openTab: vi.fn((..._args: unknown[]) => Promise.resolve()),
     commands: new Map<string, () => void>(),
     topBarCallbacks: [] as (() => void)[],
@@ -30,8 +31,9 @@ vi.mock("siyuan", () => {
         addTab(options: { type: string; init?: unknown; destroy?: unknown }): void {
             hoisted.tabs.push(options);
         }
-        addCommand(options: { langKey: string; callback: () => void }): void {
+        addCommand(options: { langKey: string; callback: () => void; hotkey?: string }): void {
             hoisted.commands.set(options.langKey, options.callback);
+            hoisted.commandHotkeys.set(options.langKey, options.hotkey ?? null);
         }
     }
     return {
@@ -91,8 +93,15 @@ describe("plugin entries", () => {
         plugin.onunload();
     });
 
-    it("registers the open + export commands and the top bar entry", () => {
-        expect([...hoisted.commands.keys()]).toEqual(["openPanel", "exportDrawio"]);
+    it("registers the open + export + line-style commands and the top bar entry", () => {
+        // 0.11.0 §24.5 (AC-410 / AC-411): three line-style commands; only 「设为直线」 has ⌘L.
+        expect([...hoisted.commandHotkeys.entries()]).toEqual([
+            ["openPanel", null],
+            ["exportDrawio", null],
+            ["cmdLineStyleAuto", null],
+            ["cmdLineStyleStraight", "⌘L"],
+            ["cmdLineStyleBend", null]
+        ]);
         expect(hoisted.topBarCallbacks).toHaveLength(1);
         expect(hoisted.icons).toHaveLength(1);
         expect(hoisted.icons[0]).toContain('id="iconUmlClass"');
@@ -138,7 +147,13 @@ describe("plugin entries", () => {
         expect(typeof hoisted.tabs[0].init).toBe("function");
         expect(hoisted.icons).toHaveLength(1);
         expect(hoisted.topBarCallbacks).toHaveLength(1);
-        expect([...hoisted.commands.keys()]).toEqual(["openPanel", "exportDrawio"]);
+        expect([...hoisted.commands.keys()]).toEqual([
+            "openPanel",
+            "exportDrawio",
+            "cmdLineStyleAuto",
+            "cmdLineStyleStraight",
+            "cmdLineStyleBend"
+        ]);
 
         release();
         await pending;

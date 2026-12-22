@@ -83,9 +83,12 @@
         if (noteError) {
             noteError = false;
         }
-        store.update((m) => {
-            updateNote(m, noteId, value);
-        });
+        store.update(
+            (m) => {
+                updateNote(m, noteId, value);
+            },
+            { coalesce: `note:${noteId}` }
+        );
     }
 
     function onNoteBlur(): void {

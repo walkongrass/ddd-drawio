@@ -49,8 +49,11 @@
         updateNote,
         updateRelation,
         type RelationResult,
+        setRelationLineStyle,
+        type SetRelationLineStyleResult,
         type Selection
     } from "@/model/uml/operations";
+    import type { NoteLayoutOverride } from "@/model/uml/types";
     import { createSampleProjectModel } from "@/model/uml/sample";
     import {
         formatClassMultiDelete,
@@ -129,6 +132,13 @@
         type ValidationIssue
     } from "@/model/uml/validate";
     import { consumeExportRequest, subscribeExportRequest } from "@/stores/exportBus";
+    import {
+        dispatchLineStyleCommand,
+        notifyUmlPanelFocus,
+        registerUmlCommands,
+        type LineStyleCommandStyle,
+        type UmlCommandController
+    } from "@/ui/commandBus";
     import type { ModelStore } from "@/stores/modelStore";
     import ClassifierForm from "@/ui/ClassifierForm.svelte";
     import ClassPreview from "@/ui/ClassPreview.svelte";
@@ -275,6 +285,199 @@
         pkgId: string | null;
     }
     let quickMenu = $state<QuickMenuState | null>(null);
+
+    // ---- 0.11.0 §24.2.5 (AC-393): panel focus tracking for the Ctrl+Z / redo shortcuts ----
+    // True while the most recent pointerdown / focusin landed inside this panel; shortcuts stay
+    // silent after the user clicked SiYuan's dock / other chrome (no key stealing).
+    let panelFocused = $state(false);
+
+    function markPanelFocus(target: EventTarget | null): void {
+        const ok = target instanceof Node && panelEl !== undefined && panelEl.contains(target);
+        panelFocused = ok;
+        if (ok) {
+            notifyUmlPanelFocus(umlCommands);
+        }
+    }
+
+    function onWindowPointerDown(event: PointerEvent): void {
+        markPanelFocus(event.target);
+    }
+
+    function onWindowFocusIn(event: FocusEvent): void {
+        markPanelFocus(event.target);
+    }
+
+    /** §24.2.2 ⑧ (AC-388): leaving any input closes the typed-input coalesce group. */
+    function onPanelFocusOut(event: FocusEvent): void {
+        const el = event.target as HTMLElement | null;
+        if (el && panelEl !== undefined && panelEl.contains(el) && isEditableTarget(el)) {
+            store.endCoalesce();
+        }
+    }
+
+    // ---- 0.11.0 §24.2 (AC-379 / AC-395): undo / redo with selection restore + toast ----
+    interface UndoViewSnapshot {
+        selection: Selection | null;
+        multiSelection: ClassMultiItem[] | null;
+        ucSelection: UcSelection | null;
+        ucMultiSelection: UcMultiItem[] | null;
+    }
+
+    const undoViewHooks = {
+        get: (): UndoViewSnapshot => ({ selection, multiSelection, ucSelection, ucMultiSelection }),
+        set: (view: unknown): void => restoreUndoView(view)
+    };
+
+    /** Single-select stays only when the referenced object still exists (AC-395); missing → null. */
+    function validSelection(sel: Selection | null): Selection | null {
+        if (!sel) {
+            return null;
+        }
+        if (sel.type === "package") {
+            return model.packages.some((item) => item.id === sel.id) ? sel : null;
+        }
+        if (sel.type === "classifier") {
+            return model.classifiers.some((item) => item.id === sel.id) ? sel : null;
+        }
+        if (sel.type === "relation") {
+            return model.relations.some((item) => item.id === sel.id) ? sel : null;
+        }
+        return (model.notes ?? []).some((item) => item.id === sel.id) ? sel : null;
+    }
+
+    function restoreUndoView(raw: unknown): void {
+        if (!raw || typeof raw !== "object") {
+            return;
+        }
+        const view = raw as Partial<UndoViewSnapshot>;
+        const sel = validSelection(view.selection ?? null);
+        const multi = (view.multiSelection ?? null) as ClassMultiItem[] | null;
+        const ucSel = view.ucSelection ?? null;
+        const ucMulti = (view.ucMultiSelection ?? null) as UcMultiItem[] | null;
+        selection = sel;
+        multiSelection = multi ? multi.filter((item) => classifierStillExists(item)) : null;
+        if (multiSelection !== null && multiSelection.length === 0) {
+            multiSelection = null;
+        }
+        ucSelection = ucSel;
+        ucMultiSelection = ucMulti ? ucMulti.filter((item) => ucItemStillExists(item)) : null;
+        if (ucMultiSelection !== null && ucMultiSelection.length === 0) {
+            ucMultiSelection = null;
+        }
+    }
+
+    function classifierStillExists(item: ClassMultiItem): boolean {
+        if (item.type === "package") {
+            return model.packages.some((p) => p.id === item.id);
+        }
+        if (item.type === "note") {
+            return (model.notes ?? []).some((n) => n.id === item.id);
+        }
+        return model.classifiers.some((c) => c.id === item.id);
+    }
+
+    function ucItemStillExists(item: UcMultiItem): boolean {
+        const uc = model.useCase;
+        if (!uc) {
+            return false;
+        }
+        if (item.type === "actor") {
+            return uc.actors.some((a) => a.id === item.id);
+        }
+        if (item.type === "boundary") {
+            return uc.boundaries.some((b) => b.id === item.id);
+        }
+        return uc.useCases.some((u) => u.id === item.id);
+    }
+
+    function runUndo(): boolean {
+        if (!store.undo()) {
+            return false;
+        }
+        showToast(t("toastUndo"), 1800);
+        return true;
+    }
+
+    function runRedo(): boolean {
+        if (!store.redo()) {
+            return false;
+        }
+        showToast(t("toastRedo"), 1800);
+        return true;
+    }
+
+    // ---- 0.11.0 §24.5 (AC-412–AC-414):「连线样式」command controller ----
+    const umlCommands: UmlCommandController = {
+        canRunLineStyle: (): boolean => lineStyleCommandReady(),
+        setLineStyle: (style: LineStyleCommandStyle): boolean => runLineStyleCommand(style)
+    };
+
+    /** Guard matrix of §24.5.2 (AC-413): silent no-op unless the class diagram has one relation selected. */
+    function lineStyleCommandReady(): boolean {
+        if (activeDiagram !== "class") {
+            return false;
+        }
+        if (renameUi || memberUi || noteUi) {
+            return false;
+        }
+        if (confirmState || exportState || helpOpen || createMenu || kindMenu || quickMenu || notePick || canvasDragging || ucDragging) {
+            return false;
+        }
+        if (switcher?.isOpen?.() === true) {
+            return false;
+        }
+        if (activeClassMulti !== null && activeClassMulti.length >= 2) {
+            return false;
+        }
+        if (activeUcMulti !== null && activeUcMulti.length >= 2) {
+            return false;
+        }
+        if (isEditableTarget(document.activeElement)) {
+            return false;
+        }
+        const sel = selection;
+        if (!sel || sel.type !== "relation") {
+            return false;
+        }
+        return model.relations.some((item) => item.id === sel.id);
+    }
+
+    function lineStyleCommandLabel(style: LineStyleCommandStyle): string {
+        if (style === "straight") {
+            return t("lineStyleStraight");
+        }
+        if (style === "bend") {
+            return t("lineStyleBend");
+        }
+        return t("lineStyleAuto");
+    }
+
+    /** Same effect as the right-panel「连线样式」select (§24.5.2); toast only on a real change. */
+    function runLineStyleCommand(style: LineStyleCommandStyle): boolean {
+        const sel = selection;
+        if (!sel || sel.type !== "relation") {
+            return false;
+        }
+        const relationId = sel.id;
+        const box: { res?: SetRelationLineStyleResult } = {};
+        store.update((m) => {
+            box.res = setRelationLineStyle(m, relationId, style);
+        });
+        const res = box.res;
+        if (!res || !res.ok) {
+            return false;
+        }
+        if (!res.changed) {
+            return true; // already in that style: no action, no toast (AC-412)
+        }
+        if (res.clearedPoints > 0) {
+            const styleLabel = style === "straight" ? t("lineStyleStraight") : t("lineStyleAuto");
+            showToast(tf("toastLineStyleRouteCleared", { style: styleLabel, n: res.clearedPoints }));
+        } else {
+            showToast(tf("toastLineStyleSet", { style: lineStyleCommandLabel(style) }));
+        }
+        return true;
+    }
     let quickMenuEl = $state<HTMLDivElement | undefined>();
     let quickMenuSize = $state({ w: 0, h: 0 });
     let lastBlankDown = { t: 0, x: 0, y: 0 };
@@ -2221,18 +2424,21 @@
      * use case solver with `active` (null = default mode) inside ONE store update. Shows the standalone
      * avoidance toast unless `opts.toast === false`; returns the moved keys / suffix for merged toasts.
      */
-    function afterUcEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean } = {}): EditOutcome {
+    function afterUcEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean; coalesce?: string } = {}): EditOutcome {
         const outcome: EditOutcome = { moved: [], toast: "", suffix: "" };
-        store.update((m) => {
-            mutate(m);
-            const resolved = typeof active === "function" ? active(m) : active;
-            const keys = applyUcAvoid(m, resolved);
-            outcome.moved = keys;
-            if (keys.length > 0) {
-                outcome.toast = avoidToastText(m, keys);
-                outcome.suffix = avoidSuffixText(m, keys);
-            }
-        });
+        store.update(
+            (m) => {
+                mutate(m);
+                const resolved = typeof active === "function" ? active(m) : active;
+                const keys = applyUcAvoid(m, resolved);
+                outcome.moved = keys;
+                if (keys.length > 0) {
+                    outcome.toast = avoidToastText(m, keys);
+                    outcome.suffix = avoidSuffixText(m, keys);
+                }
+            },
+            opts.coalesce !== undefined ? { coalesce: opts.coalesce } : undefined
+        );
         if (opts.toast !== false && outcome.toast !== "") {
             showToast(outcome.toast, 2800);
         }
@@ -2853,6 +3059,34 @@
             }
             return;
         }
+        // 0.11.0 §24.2.1 / §24.2.5 (AC-379–AC-396): Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y
+        // redo — macOS ⌘ equals Ctrl; guard order mirrors Delete (fields keep native text undo,
+        // dialogs / menus / drags never react, empty stack is a silent no-op that does not
+        // preventDefault). Requires the last pointerdown / focusin inside this panel (AC-393).
+        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+            const key = event.key.toLowerCase();
+            const isUndo = !event.shiftKey && key === "z";
+            const isRedo = (event.shiftKey && key === "z") || (!event.shiftKey && key === "y");
+            if (isUndo || isRedo) {
+                if (event.repeat || event.isComposing || event.keyCode === 229) {
+                    return;
+                }
+                if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+                    return;
+                }
+                if (!panelFocused) {
+                    return;
+                }
+                if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || kindMenu || quickMenu || notePick || canvasDragging || ucDragging) {
+                    return;
+                }
+                const handled = isUndo ? runUndo() : runRedo();
+                if (handled) {
+                    event.preventDefault();
+                }
+                return;
+            }
+        }
         if (event.key === "F2") {
             const target = event.target as HTMLElement | null;
             const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
@@ -3254,9 +3488,12 @@
     }
 
     function onModelName(value: string): void {
-        store.update((m) => {
-            m.name = value;
-        });
+        store.update(
+            (m) => {
+                m.name = value;
+            },
+            { coalesce: "model:name" }
+        );
     }
 
     // ---- Project switcher (v0.2.0 §10.4, AC-63–66) ----
@@ -3694,9 +3931,10 @@
      * untouched and no avoidance toast appears. Moved shapes → standalone `avoidToast` (or the
      * returned `suffix` merged into the caller's own toast, §17.10 quick add / paste).
      */
-    function afterEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean } = {}): EditOutcome {
+    function afterEdit(mutate: (m: Model) => void, active: EditActive = null, opts: { toast?: boolean; coalesce?: string } = {}): EditOutcome {
         const outcome: EditOutcome = { moved: [], toast: "", suffix: "" };
-        store.update((m) => {
+        store.update(
+            (m) => {
             mutate(m);
             const resolved = typeof active === "function" ? active(m) : active;
             const result = legalizeModel(m, english ? "en" : "zh", resolved);
@@ -3707,7 +3945,9 @@
             outcome.moved = result.moved;
             outcome.toast = avoidToastText(m, result.moved);
             outcome.suffix = avoidSuffixText(m, result.moved);
-        });
+        },
+            opts.coalesce !== undefined ? { coalesce: opts.coalesce } : undefined
+        );
         if (opts.toast !== false && outcome.toast !== "") {
             showToast(outcome.toast);
         }
@@ -3733,7 +3973,7 @@
      * the yielded avoidance overrides — all in ONE store update. Pins go first so a shape that was pressed
      * and moved by avoidance (push resize) ends up with the solver's override.
      */
-    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins): void {
+    function onCommitPackageLayout(id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins, notePins?: Record<string, NoteLayoutOverride>): void {
         store.update((m) => {
             if (pins) {
                 for (const [pid, ov] of Object.entries(pins.packages)) {
@@ -3741,6 +3981,12 @@
                 }
                 for (const [cid, ov] of Object.entries(pins.classifiers)) {
                     setClassifierLayoutOverride(m, cid, ov);
+                }
+            }
+            // 0.11.0 §24.3 (AC-398): automatic notes ride along pinned at their drag-start spot.
+            if (notePins) {
+                for (const [nid, ov] of Object.entries(notePins)) {
+                    setNoteLayoutOverride(m, nid, ov);
                 }
             }
             setPackageLayoutOverride(m, id, patch);
@@ -4288,7 +4534,13 @@
         // v1.6 §12.7: keep the ⛶ 系统全屏 button state in sync with the browser's fullscreen state.
         document.addEventListener("fullscreenchange", syncSystemFs);
         document.addEventListener("webkitfullscreenchange", syncSystemFs);
+        // 0.11.0 §24.2.7 / §24.5: selection snapshots ride on the history entries; the
+        //「连线样式」commands dispatch to the last-focused mounted panel.
+        store.setViewHooks(undoViewHooks);
+        const unregisterCommands = registerUmlCommands(umlCommands);
         return () => {
+            unregisterCommands();
+            store.setViewHooks(null);
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
             scrollEl?.removeEventListener("pointerdown", onCanvasPointerDownCapture, true);
@@ -4324,6 +4576,7 @@
     class:uml-tree-hidden={leftHidden}
     class:uml-form-hidden={rightHidden}
     bind:this={panelEl}
+    onfocusout={onPanelFocusOut}
 >
     <div class="uml-topbar-shell">
     <header class="uml-topbar">
@@ -4965,4 +5218,9 @@
 
 </div>
 
-<svelte:window onkeydown={onWindowKeydown} oncontextmenu={onWindowContextMenu} />
+<svelte:window
+    onkeydown={onWindowKeydown}
+    oncontextmenu={onWindowContextMenu}
+    onpointerdown={onWindowPointerDown}
+    onfocusin={onWindowFocusIn}
+/>

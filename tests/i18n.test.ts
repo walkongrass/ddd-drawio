@@ -26,8 +26,8 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        // 0.11.0 D1: 594 keys per locale (592 from 0.10.0 + toastUndo + toastRedo §24.6).
-        expect(Object.keys(zh).length).toBe(594);
+        // 0.11.0 D2: 598 keys per locale (592 from 0.10.0 + toastUndo/toastRedo + 3 line-style command names + toastLineStyleSet).
+        expect(Object.keys(zh).length).toBe(598);
     });
 
     it("have non-empty strings with matching placeholders", () => {

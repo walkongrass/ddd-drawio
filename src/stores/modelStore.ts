@@ -117,6 +117,12 @@ export interface ModelStore {
     canUndo(): boolean;
     /** 0.11.0 §24.2: whether a redo step is available. */
     canRedo(): boolean;
+    /**
+     * 0.11.0 §24.2.7: lets the panel attach pure-view snapshot hooks so every history entry also
+     * restores the selection before / after its edit (single + multi, both diagrams; the active
+     * diagram is never stored — undo / redo does not switch tabs). `null` detaches (unmount).
+     */
+    setViewHooks(hooks: { get: () => unknown; set: (view: unknown) => void } | null): void;
     /** Cancels the pending debounce timer and writes the active project now (serialized). */
     flush(): Promise<boolean>;
     /** Creates an empty project (default name + numbering), appends it and switches to it. */
@@ -224,14 +230,43 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
         model: Model;
         key?: string;
         at: number;
+        /** Pure-view snapshot BEFORE the edit (selection state; panel-injected hooks, §24.2.7). */
+        viewBefore?: unknown;
+        /** Pure-view snapshot AFTER the edit, captured in a microtask post-publish. */
+        viewAfter?: unknown;
+    }
+    interface RedoEntry {
+        model: Model;
+        /** Pure-view snapshot of the state to re-apply (the undone edit's after-state). */
+        view?: unknown;
     }
     let undoStack: HistoryEntry[] = [];
-    /** Models to re-apply on redo (the state right after each undone edit), newest last. */
-    let redoStack: Model[] = [];
+    /** States to re-apply on redo (the state right after each undone edit), newest last. */
+    let redoStack: RedoEntry[] = [];
+    /** Panel-injected pure-view hooks (§24.2.7); `null` while no panel is mounted. */
+    let viewHooks: { get: () => unknown; set: (view: unknown) => void } | null = null;
+    /** Entry awaiting its post-commit `viewAfter` microtask capture (the newest pushed / merged entry). */
+    let pendingViewEntry: HistoryEntry | null = null;
 
     const resetHistory = (): void => {
         undoStack = [];
         redoStack = [];
+        pendingViewEntry = null;
+    };
+
+    /**
+     * Captures the newest entry's post-commit view in a microtask: the panel finishes applying its
+     * new selection right after the store update, so the "after" snapshot must wait one tick
+     * (§24.2.7). Later merges refresh the same entry, ending on the final typed value's view.
+     */
+    const queueViewAfterCapture = (): void => {
+        queueMicrotask(() => {
+            const entry = pendingViewEntry;
+            pendingViewEntry = null;
+            if (entry && entry === undoStack[undoStack.length - 1]) {
+                entry.viewAfter = viewHooks?.get();
+            }
+        });
     };
 
     /** Closes the top entry's coalesce group (new key-less write / undo / redo / timeout expiry). */
@@ -621,8 +656,10 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 if (undoStack.length >= HISTORY_LIMIT) {
                     undoStack.shift();
                 }
-                undoStack.push({ model: prev, key, at });
+                undoStack.push({ model: prev, key, at, viewBefore: viewHooks?.get() });
             }
+            pendingViewEntry = undoStack[undoStack.length - 1];
+            queueViewAfterCapture();
             redoStack = [];
             revision += 1;
             publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
@@ -638,7 +675,9 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             if (undoStack.length >= HISTORY_LIMIT) {
                 undoStack.shift();
             }
-            undoStack.push({ model: state.file.model, at: now().getTime() });
+            undoStack.push({ model: state.file.model, at: now().getTime(), viewBefore: viewHooks?.get() });
+            pendingViewEntry = undoStack[undoStack.length - 1];
+            queueViewAfterCapture();
             redoStack = [];
             revision += 1;
             publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
@@ -652,32 +691,48 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             }
             undoStack.pop();
             closeTopCoalesce();
-            redoStack.push(state.file.model);
+            pendingViewEntry = null;
+            const currentView = entry.viewAfter ?? viewHooks?.get();
+            redoStack.push({ model: state.file.model, view: currentView });
             revision += 1;
             publish({ ...state, file: { ...state.file, model: entry.model }, dirty: true, error: "" });
+            if (entry.viewBefore !== undefined) {
+                viewHooks?.set(entry.viewBefore);
+            }
             schedule();
             return true;
         },
 
         redo(): boolean {
-            const model = redoStack[redoStack.length - 1];
-            if (model === undefined) {
+            const entry = redoStack[redoStack.length - 1];
+            if (entry === undefined) {
                 return false;
             }
             redoStack.pop();
             closeTopCoalesce();
+            pendingViewEntry = null;
             if (undoStack.length >= HISTORY_LIMIT) {
                 undoStack.shift();
             }
-            undoStack.push({ model: state.file.model, at: now().getTime() });
+            undoStack.push({ model: state.file.model, at: now().getTime(), viewBefore: viewHooks?.get() });
             revision += 1;
-            publish({ ...state, file: { ...state.file, model }, dirty: true, error: "" });
+            publish({ ...state, file: { ...state.file, model: entry.model }, dirty: true, error: "" });
+            if (entry.view !== undefined) {
+                viewHooks?.set(entry.view);
+            }
             schedule();
             return true;
         },
 
         endCoalesce(): void {
             closeTopCoalesce();
+        },
+
+        setViewHooks(hooks: { get: () => unknown; set: (view: unknown) => void } | null): void {
+            viewHooks = hooks;
+            if (hooks === null) {
+                pendingViewEntry = null;
+            }
         },
 
         canUndo(): boolean {

@@ -133,7 +133,8 @@
             (m) => {
                 updateMemberLine(m, classifier.id, field, lineId, value);
             },
-            [`node:${classifier.id}`]
+            [`node:${classifier.id}`],
+            { coalesce: `member:${classifier.id}:${lineId}` }
         );
     }
 

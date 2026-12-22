@@ -117,7 +117,7 @@ export interface EditOutcome {
  * store update (one rev increment, one autosave). `opts.toast === false` suppresses the automatic
  * standalone toast for callers that merge `outcome.suffix` into their own toast.
  */
-export type CommitEdit = (mutate: (m: Model) => void, active?: EditActive, opts?: { toast?: boolean }) => EditOutcome;
+export type CommitEdit = (mutate: (m: Model) => void, active?: EditActive, opts?: { toast?: boolean; coalesce?: string }) => EditOutcome;
 
 /** §17.9: short delay (ms) before the load-avoidance toast appears once the panel is visible. */
 export const AVOID_LOAD_TOAST_DELAY_MS = 120;

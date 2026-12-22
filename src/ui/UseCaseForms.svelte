@@ -193,15 +193,15 @@
         if (cur.type === "actor") {
             commitEdit((m) => {
                 setActorName(m, cur.id, value);
-            }, null);
+            }, null, { coalesce: `name:uc:actor:${cur.id}` });
         } else if (cur.type === "usecase") {
             commitEdit((m) => {
                 setUseCaseName(m, cur.id, value);
-            }, null);
+            }, null, { coalesce: `name:uc:usecase:${cur.id}` });
         } else if (cur.type === "boundary") {
             commitEdit((m) => {
                 setBoundaryName(m, cur.id, value);
-            }, null);
+            }, null, { coalesce: `name:uc:boundary:${cur.id}` });
         }
     }
 
@@ -224,7 +224,7 @@
         const id = rel.id;
         commitEdit((m) => {
             setUseCaseRelationLabel(m, id, value);
-        }, null);
+        }, null, { coalesce: `label:ucrel:${id}` });
     }
 
     function onKindChange(event: Event): void {

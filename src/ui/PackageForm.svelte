@@ -64,7 +64,8 @@
                     target.name = value;
                 }
             },
-            [`pkg:${packageId}`]
+            [`pkg:${packageId}`],
+            { coalesce: `name:pkg:${packageId}` }
         );
     }
 

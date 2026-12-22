@@ -20,7 +20,15 @@
     import { umlLabels } from "@/model/drawio/umlLabels";
     import { innermostPackageAt } from "@/model/drawio/placement";
     import { legalizeModel, type LegalizeOptions, type LegalizeResult } from "@/model/drawio/avoidance";
-    import { freezePackageDrag, type PackageDragPins } from "@/model/drawio/packageDrag";
+    import type { ClassLayoutOptions } from "@/model/drawio/classLayout";
+    import {
+        applyPackageResizeOverrides,
+        freezePackageDrag,
+        freezePackageResize,
+        packageResizeMinSize,
+        type PackageDragPins,
+        type PackageResizeSnapshot
+    } from "@/model/drawio/packageDrag";
     import {
         applyClassGroupMove,
         snapshotClassGroupMove,
@@ -73,7 +81,7 @@
         onDropClassifier: (id: string, packageId: string | null, position: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
         /** Node resize release (v0.2.0 §10.10): position + size override {x, y, w, h}; v1.8 §17.6: extra overrides yielded by push avoidance. */
         onCommitClassifierLayout: (id: string, patch: ClassifierLayoutOverride, avoid?: AvoidCommit) => void;
-        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins) => void;
+        onCommitPackageLayout: (id: string, patch: PackageLayoutOverride, avoid?: AvoidCommit, pins?: PackageDragPins, notePins?: Record<string, { x: number; y: number }>) => void;
         /** v1.5 §11.4: note label drag release → manual world position {x, y} (clamped ±100000). */
         onCommitNoteLayout: (id: string, position: { x: number; y: number }) => void;
         /** v1.7 §14.2 / §14.3: route drag or waypoint handle drag release → raw world waypoints (rounded / clamped on commit). */
@@ -161,6 +169,8 @@
         pending: PendingGeometry | null;
         frozen: FrozenLayoutFrame | null;
         pins: PackageDragPins | null;
+        /** 0.11.0 §24.3: drag-start inner members + automatic notes (screen-fixed resize). */
+        resize: PackageResizeSnapshot | null;
     }
     /** v0.2.0 §10.10: class / interface frame resize via the 8 handles. */
     interface NodeResizeDragState {
@@ -278,7 +288,31 @@
                 applyClassGroupMove(work, drag.start, drag.items, { dx: drag.dx, dy: drag.dy });
                 return computeClassLayout(work, lang);
             }
-            if ((drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.pending) {
+            if (drag.kind === "pkg-resize" && drag.pending) {
+                // 0.11.0 §24.3 (AC-397 / AC-398): the preview keeps every inner member and every
+                // automatic note pixel-identical — direct classifiers ride the transient node
+                // overrides, direct child packages + notes join the transient override maps.
+                const previewPins = drag.resize ? applyPackageResizeOverrides(drag.resize, drag.pending) : null;
+                const nodeOv: Record<string, NonNullable<ClassLayoutOptions["nodeOverrides"]>[string]> = { ...(drag.frozen?.nodeOverrides ?? {}) };
+                if (previewPins) {
+                    for (const [cid, ov] of Object.entries(previewPins.classifiers)) {
+                        nodeOv[cid] = {
+                            packageId: drag.pkgId,
+                            x: ov.x,
+                            y: ov.y,
+                            ...(ov.w !== undefined ? { w: ov.w } : {}),
+                            ...(ov.h !== undefined ? { h: ov.h } : {})
+                        };
+                    }
+                }
+                return computeClassLayout(model, lang, {
+                    overrides: { [drag.pkgId]: drag.pending, ...(previewPins?.packages ?? {}) },
+                    frozen: drag.frozen ?? undefined,
+                    nodeOverrides: nodeOv,
+                    ...(previewPins && Object.keys(previewPins.notes).length > 0 ? { noteOverrides: previewPins.notes } : {})
+                });
+            }
+            if (drag.kind === "pkg-move" && drag.pending) {
                 // v1.11 §2.5 (task #102): the frozen frame also pins the ancestors' automatic own nodes
                 // (frozen.nodeOverrides) so a widening parent does not re-centre its column mid-drag.
                 return computeClassLayout(model, lang, {
@@ -881,6 +915,20 @@
         return { classifiers, packages, moved: result.moved };
     }
 
+    /** 0.11.0 §24.3: automatic-note pins ride in the candidate model so preview == commit geometry. */
+    function withNotePins(base: Model, notePins?: Record<string, { x: number; y: number }>): Model {
+        if (!notePins || Object.keys(notePins).length === 0) {
+            return base;
+        }
+        return {
+            ...base,
+            layout: {
+                ...(base.layout ?? {}),
+                notes: { ...(base.layout?.notes ?? {}), ...notePins }
+            }
+        };
+    }
+
     /** v1.11 §2.5 (task #102): pins ride along with the dragged package's override (pins never contain pkgId). */
     function withPackagePins(base: Model, pins: PackageDragPins | null): Model {
         if (!pins || (Object.keys(pins.packages).length === 0 && Object.keys(pins.classifiers).length === 0)) {
@@ -903,7 +951,8 @@
         toastText: string,
         push = false,
         pins: PackageDragPins | null = null,
-        movePkgStart?: { x: number; y: number }
+        movePkgStart?: { x: number; y: number },
+        notePins?: Record<string, { x: number; y: number }>
     ): void {
         // v1.8 §17.5 / §17.6: legalise the commit before leaving the drag view — package moves use the
         // default mode (active = the dragged package), resizes pass `push: true` (pressed shapes yield).
@@ -913,7 +962,7 @@
         // the drag-start relative position serves as the fallback spot.
         const lang = currentExportLang();
         const candidate = modelWithPackagePatch(pkgId, patch);
-        const candidateModel = withPackagePins(candidate.model, pins);
+        const candidateModel = withPackagePins(withNotePins(candidate.model, notePins), pins);
         const legalizeOpts: LegalizeOptions = { push };
         if (!push) {
             legalizeOpts.movePkg = pkgId;
@@ -930,7 +979,7 @@
         const extraLeft = frozenShift && nextShift ? (nextShift.x - frozenShift.x) * zoom : 0;
         const extraTop = frozenShift && nextShift ? (nextShift.y - frozenShift.y) * zoom : 0;
         const view = leaveDragView(extraLeft, extraTop);
-        onCommitPackageLayout(pkgId, finalActive, avoid, pins ?? undefined);
+        onCommitPackageLayout(pkgId, finalActive, avoid, pins ?? undefined, notePins);
         // Clamp to the new (possibly wider) page once the committed layout has rendered.
         if (view && (extraLeft !== 0 || extraTop !== 0)) {
             const targetLeft = view.left + extraLeft;
@@ -1338,6 +1387,16 @@
             const geo = packageStartGeometry(pkgHandles.id);
             if (geo && dir !== "") {
                 const natural = layout.pkgNatural[pkgHandles.id] ?? { w: geo.startOv.w, h: geo.startOv.h };
+                // 0.11.0 §24.3 (AC-397–AC-400): the resize pins every inner member at its screen
+                // position; the shrink lower bound = content bounding box + padding (empty
+                // packages keep the natural minimums).
+                const resizeSnap = freezePackageResize(model, layout, pkgHandles.id);
+                const bounds: { minW: number; minH: number } = resizeSnap
+                    ? packageResizeMinSize(resizeSnap, { minW: natural.w, minH: natural.h }, {
+                          west: dir.includes("w"),
+                          north: dir.includes("n")
+                      })
+                    : { minW: natural.w, minH: natural.h };
                 drag = {
                     kind: "pkg-resize",
                     pkgId: pkgHandles.id,
@@ -1347,10 +1406,11 @@
                     active: false,
                     startOv: geo.startOv,
                     parentId: geo.parentId,
-                    minW: natural.w,
-                    minH: natural.h,
+                    minW: bounds.minW,
+                    minH: bounds.minH,
                     pending: null,
-                    ...makePackageFreeze(pkgHandles.id)
+                    ...makePackageFreeze(pkgHandles.id),
+                    resize: resizeSnap
                 };
                 window.addEventListener("pointermove", onDragMove);
                 window.addEventListener("pointerup", onDragUp);
@@ -1691,13 +1751,25 @@
                     { x: state.startOv.x, y: state.startOv.y }
                 );
             } else {
+                // 0.11.0 §24.3 (AC-397–AC-401): inner members + automatic notes join the outside
+                // pins in the SAME store update, so release keeps every captured shape in place.
+                const resizePins = state.resize ? applyPackageResizeOverrides(state.resize, p) : null;
+                const mergedPins: PackageDragPins | null =
+                    state.pins || resizePins
+                        ? {
+                              packages: { ...(state.pins?.packages ?? {}), ...(resizePins?.packages ?? {}) },
+                              classifiers: { ...(state.pins?.classifiers ?? {}), ...(resizePins?.classifiers ?? {}) }
+                          }
+                        : null;
                 commitPackageLayout(
                     state.pkgId,
                     { x: p.x, y: p.y, w: p.w, h: p.h },
                     frozenShift,
                     tf("toastPackageResized", { pkg: pkgDisplayName(state.pkgId), w: String(p.w), h: String(p.h) }),
                     true,
-                    state.pins
+                    mergedPins,
+                    undefined,
+                    resizePins?.notes
                 );
             }
             return;

@@ -44,7 +44,7 @@
   "kindInterface": "接口",
   "kindPackage": "包",
   "canvasAria": "类图预览",
-  "canvasHint": "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击连线切换类型 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口",
+  "canvasHint": "拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击连线切换类型 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做",
   "canvasCaption": "实时预览 · 类图（与导出 .drawio 同布局 · {w}×{h}）",
   "canvasCaptionEmpty": "实时预览 · 类图（与导出 .drawio 同布局）",
   "zoomToolbarAria": "画布缩放、布局、侧栏与全屏",
@@ -592,5 +592,9 @@
   "helpV10_4": "兼容与边界：本批无新数据字段（schemaVersion 保持 4，旧版可正常打开）；多选只是界面状态、不写工程；不做框选与撤销 / 重做。0.10.0 新增的手势仅 0.10.0 及以上识别（数据格式不变，旧版打开不受影响）。",
   "helpFoot8": "0.10.0 新增口径：规格 v1.15 正式版 §23（Shift 多选整体拖动 / 批量删除 / 「＋」拉线空白快速创建），行为参照 Demo v18。",
   "toastUndo": "已撤销",
-  "toastRedo": "已重做"
+  "toastRedo": "已重做",
+  "cmdLineStyleAuto": "连线样式：设为自动",
+  "cmdLineStyleStraight": "连线样式：设为直线",
+  "cmdLineStyleBend": "连线样式：设为折线",
+  "toastLineStyleSet": "已将连线样式设为「{style}」"
 }

@@ -82,7 +82,8 @@
                     target.name = value;
                 }
             },
-            [`node:${classifierId}`]
+            [`node:${classifierId}`],
+            { coalesce: `name:node:${classifierId}` }
         );
     }
 

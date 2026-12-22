@@ -277,7 +277,9 @@ describe("overlap avoidance on drag / resize commits (v1.8 §17.4 #1–4, §17.5
                 "pkg-order": { x: 28, y: 28 },
                 "pkg-pay": { x: 653, y: 28 },
                 "pkg-product": { x: 386, y: 28, w: 257, h: 182 }
-            }
+            },
+            // 0.11.0 §24.3 (AC-397): the inner member n-product is pinned at its drag-start spot.
+            classifiers: { "n-product": { x: 16, y: 34 } }
         });
         expect(layoutConflicts(state)).toEqual([]);
         expect(updateSpy).toHaveBeenCalledTimes(1);

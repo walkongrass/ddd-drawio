@@ -44,7 +44,7 @@
   "kindInterface": "Interface",
   "kindPackage": "Package",
   "canvasAria": "Class diagram preview",
-  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface",
+  "canvasHint": "Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo",
   "canvasCaption": "Live preview · Class diagram (same layout as the exported .drawio · {w}×{h})",
   "canvasCaptionEmpty": "Live preview · Class diagram (same layout as the exported .drawio)",
   "zoomToolbarAria": "Canvas zoom, layout, panes and fullscreen",
@@ -592,5 +592,9 @@
   "helpV10_4": "Compatibility & scope: no new data fields (schemaVersion stays 4, older versions open the file normally); the multi-selection is view-only state and is never saved; no marquee selection and no undo / redo. The 0.10.0 gestures are recognised by 0.10.0+ only (the data format is unchanged, older versions are unaffected).",
   "helpFoot8": "0.10.0 additions: spec v1.15 final §23 (Shift multi-select group move / batch delete / drag ＋ to blank space to quick-create), behaviour reference Demo v18.",
   "toastUndo": "Undone",
-  "toastRedo": "Redone"
+  "toastRedo": "Redone",
+  "cmdLineStyleAuto": "Line style: set to automatic",
+  "cmdLineStyleStraight": "Line style: set to straight",
+  "cmdLineStyleBend": "Line style: set to bend",
+  "toastLineStyleSet": "Line style set to “{style}”"
 }

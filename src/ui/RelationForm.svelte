@@ -111,12 +111,15 @@
     }
 
     function onLabelInput(value: string): void {
-        store.update((m) => {
-            const target = findRelation(m, relationId);
-            if (target) {
-                target.label = value;
-            }
-        });
+        store.update(
+            (m) => {
+                const target = findRelation(m, relationId);
+                if (target) {
+                    target.label = value;
+                }
+            },
+            { coalesce: `label:rel:${relationId}` }
+        );
     }
 
     function onMultiplicityChange(field: "fromMultiplicity" | "toMultiplicity", value: string): void {

@@ -4,6 +4,7 @@ import "./index.scss";
 import { setMessages, t } from "@/i18n";
 import { createPluginUpdateController, type PluginUpdateController } from "@/model/pluginUpdate";
 import { requestExport } from "@/stores/exportBus";
+import { dispatchLineStyleCommand } from "@/ui/commandBus";
 import { createModelStore, type ModelStore } from "@/stores/modelStore";
 import ModelPanel from "@/ui/ModelPanel.svelte";
 import { PLUGIN_VERSION } from "@/version";
@@ -74,6 +75,14 @@ export default class UmlClassDiagramPlugin extends Plugin {
                 requestExport();
             }
         });
+        // 0.11.0 §24.5 (AC-410–AC-415): the three「连线样式」commands appear in SiYuan's
+        // 设置 → 快捷键 and command palette; only 「设为直线」 carries the default ⌘L
+        // (different scope from the editor's Ctrl+L, so they do not collide). Guards live in
+        // the mounted panel's controller — silent no-op when the class diagram has no single
+        // relation selected (AC-413 / AC-414).
+        this.addCommand({ langKey: "cmdLineStyleAuto", callback: () => dispatchLineStyleCommand("auto") });
+        this.addCommand({ langKey: "cmdLineStyleStraight", hotkey: "⌘L", callback: () => dispatchLineStyleCommand("straight") });
+        this.addCommand({ langKey: "cmdLineStyleBend", callback: () => dispatchLineStyleCommand("bend") });
 
         window.addEventListener("blur", this.onWindowBlur);
         document.addEventListener("visibilitychange", this.onVisibilityChange);
