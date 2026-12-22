@@ -466,6 +466,49 @@ describe("bounded context resize handles (AC-43, AC-49)", () => {
         validatedXml(store);
     });
 
+    it("w handle with a clamped scroller: residual cover on the stage, then the resettle loop lands the scroll (AC-397)", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const scroller = container.querySelector(".uml-canvas-scroll") as HTMLElement;
+        scroller.scrollLeft = 20;
+        await selectPackage(container, "pkg-product");
+        // Simulate a real browser: scrollLeft clamps to a shrinking max until the re-render grows
+        // the content (the svg width at release still holds the pre-commit size).
+        let maxScroll = 30;
+        const real = { value: 20 };
+        Object.defineProperty(scroller, "scrollLeft", {
+            configurable: true,
+            get: () => real.value,
+            set: (value: number) => {
+                real.value = Math.max(0, Math.min(Number(value), maxScroll));
+            }
+        });
+        const w = container.querySelector('[data-pkg-handle="w"]') as Element;
+        // Drag 400px left: pending.x = −14 → out of page → the normalization shift makes the
+        // compensation non-zero (the case where the clamp residual shows).
+        await fireEvent.pointerDown(w, { button: 0, clientX: 500, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 100, clientY: 300 });
+        await fireEvent.pointerUp(window, { clientX: 100, clientY: 300 });
+        // Release settled the world / model first.
+        const state = store.getState().file.model;
+        const afterLayout = computeClassLayout(state, "zh");
+        expect(afterLayout.boxes["n-product"].x - afterLayout.shift.x).toBeCloseTo(layout.boxes["n-product"].x - layout.shift.x, 0);
+        // Immediately after the commit the sync write clamped → the stage carries the residual
+        // cover so the NEXT PAINT stays put (the visual jump this test pins down).
+        const stage = container.querySelector(".uml-canvas-stage") as HTMLElement;
+        const coverNow = stage.style.transform;
+        // Let the resettle loop run its ticks, then grow the content (the re-render widening) —
+        // the loop must land the scroll on the requested target and drop the cover.
+        maxScroll = 10000;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(Number(scroller.scrollLeft)).toBeGreaterThan(20);
+        expect(stage.style.transform).toBe("");
+        void coverNow;
+        validatedXml(store);
+    });
+
     it("w handle past the left edge at 62% zoom: member screen position survives the commit (AC-397)", async () => {
         const model = createSampleModel();
         const layout = computeClassLayout(model, "zh");

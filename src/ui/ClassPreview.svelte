@@ -1002,32 +1002,62 @@
         };
         const beforeScroll = resizeDebugEnabled ? debugScroll() : null;
         const view = leaveDragView(extraLeft, extraTop);
-        if (resizeDebugEnabled) {
-            const after = debugScroll();
-            console.debug(
-                "[uml-resize] pkg=" + pkgId,
-                "frozenShift=" + JSON.stringify(frozenShift),
-                "nextShift=" + JSON.stringify(nextShift),
-                "extraLeft=" + extraLeft,
-                "zoom=" + zoom,
-                "scroll before/after leave=" + JSON.stringify(beforeScroll) + "->" + JSON.stringify(after),
-                "requested=" + ((view ? view.left : -1) + extraLeft)
-            );
-        }
         onCommitPackageLayout(pkgId, finalActive, avoid, pins ?? undefined, notePins);
         // Clamp to the new (possibly wider) page once the committed layout has rendered.
+        //
+        // 0.11.0 AC-397 final fix: the synchronous write above runs BEFORE the store update renders,
+        // so the svg still has its pre-commit width and the browser can CLAMP scrollLeft/Top (real
+        // machine evidence: requested 300, applied 279 — the residual is the visible jump when the
+        // tick re-scroll below does not land). Cover the residual as a stage visual offset until the
+        // re-render lets the scroll land, then drop the cover; a short retry loop re-applies the
+        // scroll in case the first tick still sees the old width.
         if (view && (extraLeft !== 0 || extraTop !== 0)) {
             const targetLeft = view.left + extraLeft;
             const targetTop = view.top + extraTop;
-            void tick().then(() => {
-                if (view.scroller.isConnected) {
-                    view.scroller.scrollLeft = targetLeft;
-                    view.scroller.scrollTop = targetTop;
-                    if (resizeDebugEnabled) {
-                        console.debug("[uml-resize] tick re-scroll", "target=" + targetLeft, "final=" + debugScroll().applied);
-                    }
+            const residualLeft = extraLeft - (view.scroller.scrollLeft - view.left);
+            const residualTop = extraTop - (view.scroller.scrollTop - view.top);
+            const stage = view.stage;
+            const residualCover = stage !== null && (Math.abs(residualLeft) > 0.5 || Math.abs(residualTop) > 0.5);
+            if (residualCover) {
+                stage.style.transform = `translate(${-residualLeft}px, ${-residualTop}px)`;
+            }
+            if (resizeDebugEnabled) {
+                const after = debugScroll();
+                console.debug(
+                    "[uml-resize] pkg=" + pkgId,
+                    "frozenShift=" + JSON.stringify(frozenShift),
+                    "nextShift=" + JSON.stringify(nextShift),
+                    "extraLeft=" + extraLeft,
+                    "zoom=" + zoom,
+                    "scroll before/after leave=" + JSON.stringify(beforeScroll) + "->" + JSON.stringify(after),
+                    "requested=" + targetLeft,
+                    "residual=" + residualLeft + "/" + residualTop,
+                    "cover=" + residualCover
+                );
+            }
+            let attempts = 0;
+            const resettle = async (): Promise<void> => {
+                await tick();
+                if (!view.scroller.isConnected) {
+                    return;
                 }
-            });
+                view.scroller.scrollLeft = targetLeft;
+                view.scroller.scrollTop = targetTop;
+                attempts += 1;
+                const settled =
+                    Math.abs(view.scroller.scrollLeft - targetLeft) <= 0.5 && Math.abs(view.scroller.scrollTop - targetTop) <= 0.5;
+                if (resizeDebugEnabled) {
+                    console.debug("[uml-resize] resettle attempt=" + attempts, "target=" + targetLeft, "final=" + debugScroll().applied, "settled=" + settled);
+                }
+                if (!settled && attempts < 4) {
+                    await resettle();
+                    return;
+                }
+                if (stage) {
+                    stage.style.transform = "";
+                }
+            };
+            void resettle();
         }
         if (toastText !== "") {
             onToast(appendAvoidSuffix(toastText, avoid ? avoidSuffixText(model, result.moved) : ""));
