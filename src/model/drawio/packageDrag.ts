@@ -22,7 +22,7 @@
  *    every other shape exactly where it was.
  */
 
-import type { ClassifierLayoutOverride, Model, PackageLayoutOverride } from "@/model/uml/types";
+import type { ClassifierLayoutOverride, Model, NoteLayoutOverride, PackageLayoutOverride } from "@/model/uml/types";
 import type { Box, ClassLayout, FrozenLayoutFrame, FrozenRootSnapshot, NodeLayoutOverride } from "./classLayout";
 
 /** Manual overrides the commit layer writes to pin the other automatic shapes at their drag-start position. */
@@ -196,4 +196,246 @@ export function freezePackageDrag(model: Model, layout: ClassLayout, pkgId: stri
         },
         pins
     };
+}
+
+// ---- 0.11.0 §24.3: package resize keeps every inner shape at its screen position ----
+
+/** Inner content padding when computing the shrink lower bound (spec AC-399: left/right/bottom 16, top 34 = tab 24 + 10). */
+export const PACKAGE_RESIZE_PAD = 16;
+export const PACKAGE_RESIZE_PAD_TOP = 34;
+
+export interface PackageResizeMemberSnapshot {
+    id: string;
+    /** Drag-start offset to the resized package's origin (override coordinate space). */
+    relX: number;
+    relY: number;
+    /** True when the shape already had a committed override at drag start. */
+    manual: boolean;
+    /** Start box size (layout pixels). */
+    w: number;
+    h: number;
+    /** Committed override w/h carried through to the new override (keeps manual sizes). */
+    ovW?: number;
+    ovH?: number;
+}
+
+/**
+ * Drag-start snapshot for resizing `pkgId` (root or nested). The pending box keeps every inner shape
+ * pixel-identical on screen, so all members are pinned: automatic ones become manual overrides
+ * (schema v4 fields only) and already-manual ones shift by −δ. Every AUTOMATIC note diagram-wide is
+ * also captured (a resized frame changes obstacle geometry for their auto placement), keyed by world
+ * coordinates. Fixing a direct child package's position freezes its whole subtree.
+ */
+export interface PackageResizeSnapshot {
+    pkgId: string;
+    /** Drag-start box in the override coordinate space (world for root, parent-relative for nested). */
+    start: { x: number; y: number; w: number; h: number };
+    /** Drag-start box origin in world coordinates (for note relative geometry). */
+    worldOrigin: { x: number; y: number };
+    /** Direct classifiers (automatic + manual). */
+    classifiers: PackageResizeMemberSnapshot[];
+    /** Direct child packages (automatic + manual); pinning freezes each subtree. */
+    packages: PackageResizeMemberSnapshot[];
+    /** Every automatic note diagram-wide, world coordinates. */
+    autoNotes: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+}
+
+export interface PackageResizePins {
+    /** New parent-relative overrides for direct classifiers (automatic → position-only; manual keeps committed w/h). */
+    classifiers: Record<string, ClassifierLayoutOverride>;
+    /** New parent-relative overrides for direct child packages (automatic → position-only; manual keeps committed w/h). */
+    packages: Record<string, PackageLayoutOverride>;
+    /** World-coordinate overrides pinning every automatic note at its drag-start spot. */
+    notes: Record<string, NoteLayoutOverride>;
+}
+
+/**
+ * Snapshot the drag-start frame for a package resize. Returns `null` when the package or its layout
+ * box is missing. Pure: reads only `model` + `layout`.
+ */
+export function freezePackageResize(model: Model, layout: ClassLayout, pkgId: string): PackageResizeSnapshot | null {
+    const box = layout.pkgBoxes[pkgId];
+    if (!model.packages.some((p) => p.id === pkgId) || !box) {
+        return null;
+    }
+    const sh = layout.shift;
+    const pkgNode = model.packages.find((p) => p.id === pkgId);
+    const parentId = pkgNode?.parentId ?? null;
+    const parentBox = parentId !== null ? layout.pkgBoxes[parentId] : undefined;
+    const relative = !!parentBox;
+    const startX = Math.round(relative ? box.x - parentBox.x : box.x - sh.x);
+    const startY = Math.round(relative ? box.y - parentBox.y : box.y - sh.y);
+    const worldX = Math.round(box.x - sh.x);
+    const worldY = Math.round(box.y - sh.y);
+
+    const classifiers: PackageResizeMemberSnapshot[] = [];
+    for (const c of model.classifiers) {
+        if (c.packageId !== pkgId) {
+            continue;
+        }
+        const memberBox = layout.boxes[c.id];
+        if (!memberBox) {
+            continue;
+        }
+        const ov = model.layout?.classifiers?.[c.id];
+        classifiers.push({
+            id: c.id,
+            relX: Math.round(memberBox.x - box.x),
+            relY: Math.round(memberBox.y - box.y),
+            manual: hasClassifierOverride(model, c.id),
+            w: memberBox.w,
+            h: memberBox.h,
+            ...(ov && isFiniteNumber(ov.w) ? { ovW: Math.round(ov.w) } : {}),
+            ...(ov && isFiniteNumber(ov.h) ? { ovH: Math.round(ov.h) } : {})
+        });
+    }
+
+    const packages: PackageResizeMemberSnapshot[] = [];
+    for (const p of model.packages) {
+        if (p.parentId !== pkgId) {
+            continue;
+        }
+        const memberBox = layout.pkgBoxes[p.id];
+        if (!memberBox) {
+            continue;
+        }
+        const ov = model.layout?.packages?.[p.id];
+        packages.push({
+            id: p.id,
+            relX: Math.round(memberBox.x - box.x),
+            relY: Math.round(memberBox.y - box.y),
+            manual: isManualPackage(model, p.id),
+            w: memberBox.w,
+            h: memberBox.h,
+            ...(ov && isFiniteNumber(ov.w) ? { ovW: Math.round(ov.w) } : {}),
+            ...(ov && isFiniteNumber(ov.h) ? { ovH: Math.round(ov.h) } : {})
+        });
+    }
+
+    const autoNotes: PackageResizeSnapshot["autoNotes"] = [];
+    const committedNotes = model.layout?.notes ?? {};
+    for (const note of model.notes ?? []) {
+        if (committedNotes[note.id] !== undefined) {
+            continue; // manual notes already sit at fixed world coordinates
+        }
+        const noteBox = layout.noteBoxes[note.id];
+        if (!noteBox) {
+            continue;
+        }
+        autoNotes.push({
+            id: note.id,
+            x: Math.round(noteBox.x - sh.x),
+            y: Math.round(noteBox.y - sh.y),
+            w: noteBox.w,
+            h: noteBox.h
+        });
+    }
+
+    return {
+        pkgId,
+        start: { x: startX, y: startY, w: box.w, h: box.h },
+        worldOrigin: { x: worldX, y: worldY },
+        classifiers,
+        packages,
+        autoNotes
+    };
+}
+
+/**
+ * Overrides that keep every captured shape at its drag-start screen position when the package frame
+ * moves from `snapshot.start` to `pending` (override coordinate space; δ = pending origin − start
+ * origin). Members: new relative offset = rel0 − δ (screen-fixed). Notes: world coordinates are
+ * unchanged by definition. Pure.
+ */
+export function applyPackageResizeOverrides(snapshot: PackageResizeSnapshot, pending: { x: number; y: number; w?: number; h?: number }): PackageResizePins {
+    const dx = pending.x - snapshot.start.x;
+    const dy = pending.y - snapshot.start.y;
+    const classifiers: Record<string, ClassifierLayoutOverride> = {};
+    for (const member of snapshot.classifiers) {
+        const next: ClassifierLayoutOverride = { x: Math.round(member.relX - dx), y: Math.round(member.relY - dy) };
+        if (member.ovW !== undefined) {
+            next.w = member.ovW;
+        }
+        if (member.ovH !== undefined) {
+            next.h = member.ovH;
+        }
+        classifiers[member.id] = next;
+    }
+    const packages: Record<string, PackageLayoutOverride> = {};
+    for (const member of snapshot.packages) {
+        const next: PackageLayoutOverride = { x: Math.round(member.relX - dx), y: Math.round(member.relY - dy) };
+        if (member.ovW !== undefined) {
+            next.w = member.ovW;
+        }
+        if (member.ovH !== undefined) {
+            next.h = member.ovH;
+        }
+        packages[member.id] = next;
+    }
+    const notes: Record<string, NoteLayoutOverride> = {};
+    for (const note of snapshot.autoNotes) {
+        notes[note.id] = { x: note.x, y: note.y };
+    }
+    return { classifiers, packages, notes };
+}
+
+/**
+ * Content bounding box relative to the drag-start origin, in the override coordinate space. Notes
+ * are compared in world coordinates translated into the package-relative space via
+ * `worldOrigin`. Returns `null` when there is no content at all.
+ */
+export function packageResizeContentBounds(snapshot: PackageResizeSnapshot): {
+    minRelX: number;
+    minRelY: number;
+    maxRight: number;
+    maxBottom: number;
+} | null {
+    let minRelX = Infinity;
+    let minRelY = Infinity;
+    let maxRight = -Infinity;
+    let maxBottom = -Infinity;
+    const absorb = (relX: number, relY: number, w: number, h: number): void => {
+        minRelX = Math.min(minRelX, relX);
+        minRelY = Math.min(minRelY, relY);
+        maxRight = Math.max(maxRight, relX + w);
+        maxBottom = Math.max(maxBottom, relY + h);
+    };
+    for (const member of snapshot.classifiers) {
+        absorb(member.relX, member.relY, member.w, member.h);
+    }
+    for (const member of snapshot.packages) {
+        absorb(member.relX, member.relY, member.w, member.h);
+    }
+    for (const note of snapshot.autoNotes) {
+        // Notes are world-coordinate; translate into the start-relative space.
+        absorb(note.x - snapshot.worldOrigin.x, note.y - snapshot.worldOrigin.y, note.w, note.h);
+    }
+    if (minRelX === Infinity) {
+        return null;
+    }
+    return { minRelX, minRelY, maxRight, maxBottom };
+}
+
+/**
+ * Shrink lower bound for a resize direction (AC-399 / AC-400). East/south keeps the origin fixed:
+ * the frame must reach `content + padding`. West/north keeps the opposite edge fixed: the moving
+ * edge stops at `leftmost content − padding` / `topmost content − top padding`. An empty package
+ * falls back to the natural minimums the caller passes in (current behaviour).
+ */
+export function packageResizeMinSize(
+    snapshot: PackageResizeSnapshot,
+    natural: { minW: number; minH: number },
+    axis: { west: boolean; north: boolean }
+): { minW: number; minH: number } {
+    const bounds = packageResizeContentBounds(snapshot);
+    if (!bounds) {
+        return { minW: natural.minW, minH: natural.minH };
+    }
+    const minW = axis.west
+        ? Math.round(snapshot.start.w - bounds.minRelX + PACKAGE_RESIZE_PAD)
+        : Math.round(bounds.maxRight + PACKAGE_RESIZE_PAD);
+    const minH = axis.north
+        ? Math.round(snapshot.start.h - bounds.minRelY + PACKAGE_RESIZE_PAD_TOP)
+        : Math.round(bounds.maxBottom + PACKAGE_RESIZE_PAD);
+    return { minW, minH };
 }

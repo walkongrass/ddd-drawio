@@ -30,6 +30,14 @@ import {
 /** Autosave debounce: edits settle for 600ms before writing the active project file. */
 export const SAVE_DEBOUNCE_MS = 600;
 
+/**
+ * 0.11.0 §24.2: undo / redo history limits. In-memory only (never persisted, never in the schema):
+ * at most 50 snapshots, and typed edits carrying the same coalesce key within 1000ms merge into one
+ * step (spec AC-388 / AC-390).
+ */
+export const HISTORY_LIMIT = 50;
+export const COALESCE_MS = 1000;
+
 export interface ModelState {
     /** The active project's file (schema v4). */
     file: ModelFile;
@@ -90,10 +98,25 @@ export interface ModelStore {
     getState(): ModelState;
     /** Loads the workspace (index / backup / legacy migration); never throws (failures land in state.error). */
     load(): Promise<WorkspaceLoadResult | null>;
-    /** Clones the active model, applies the mutator, marks dirty and schedules a save. */
-    update(mutator: (draft: Model) => void): void;
-    /** Replaces the active project's model content (load sample / clear; the project name is kept) and schedules a save. */
+    /**
+     * Clones the active model, applies the mutator, marks dirty and schedules a save.
+     * 0.11.0 §24.2: the pre-edit model is pushed onto the undo stack (one commit = one step);
+     * `opts.coalesce` merges same-key writes within COALESCE_MS into the previous step; a commit
+     * without a real change pushes nothing.
+     */
+    update(mutator: (draft: Model) => void, opts?: { coalesce?: string }): void;
+    /** Replaces the active project's model content (load sample / clear; the project name is kept) and schedules a save. Undoable (§24.2.3). */
     replaceModel(model: Model): void;
+    /** 0.11.0 §24.2: restores the previous snapshot (one step); false when the stack is empty. */
+    undo(): boolean;
+    /** 0.11.0 §24.2: re-applies the most recently undone snapshot; false when the stack is empty. */
+    redo(): boolean;
+    /** 0.11.0 §24.2: closes the open coalesce group (input blur — the next same-key write starts a new step). */
+    endCoalesce(): void;
+    /** 0.11.0 §24.2: whether an undo step is available. */
+    canUndo(): boolean;
+    /** 0.11.0 §24.2: whether a redo step is available. */
+    canRedo(): boolean;
     /** Cancels the pending debounce timer and writes the active project now (serialized). */
     flush(): Promise<boolean>;
     /** Creates an empty project (default name + numbering), appends it and switches to it. */
@@ -146,6 +169,31 @@ function cloneModel(model: Model): Model {
     return structuredClone(model);
 }
 
+/** Structural equality for the pure-JSON model graph (AC-389: a commit without a real change is not a step). */
+function jsonEqual(a: unknown, b: unknown): boolean {
+    if (a === b) {
+        return true;
+    }
+    if (typeof a !== typeof b || a === null || b === null) {
+        return false;
+    }
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+            return false;
+        }
+        return a.every((item, index) => jsonEqual(item, b[index]));
+    }
+    if (typeof a === "object") {
+        const ka = Object.keys(a as Record<string, unknown>);
+        const kb = Object.keys(b as Record<string, unknown>);
+        if (ka.length !== kb.length) {
+            return false;
+        }
+        return ka.every((key) => jsonEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+    }
+    return false;
+}
+
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
@@ -166,6 +214,33 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
     let loadFailed = false;
     /** v1.8 §17.9: moved shape keys of the project opened by the last load / switch / copy / delete-activation. */
     let pendingAvoidMoved: string[] = [];
+
+    /**
+     * 0.11.0 §24.2: undo / redo history of the ACTIVE project (in-memory only; cleared by every
+     * project-level operation). Each entry snapshots the model BEFORE its edit (`model`), plus the
+     * open coalesce group (`key` + `at`), so typed input streams merge into a single step.
+     */
+    interface HistoryEntry {
+        model: Model;
+        key?: string;
+        at: number;
+    }
+    let undoStack: HistoryEntry[] = [];
+    /** Models to re-apply on redo (the state right after each undone edit), newest last. */
+    let redoStack: Model[] = [];
+
+    const resetHistory = (): void => {
+        undoStack = [];
+        redoStack = [];
+    };
+
+    /** Closes the top entry's coalesce group (new key-less write / undo / redo / timeout expiry). */
+    const closeTopCoalesce = (): void => {
+        const top = undoStack[undoStack.length - 1];
+        if (top && top.key !== undefined) {
+            top.key = undefined;
+        }
+    };
 
     const publish = (next: ModelState): void => {
         state = next;
@@ -454,6 +529,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             const persisted = await persistNewProject({ id, name, createdAt }, file);
             if (persisted.ok) {
                 pendingAvoidMoved = moved;
+                resetHistory();
             }
             return persisted;
         });
@@ -473,6 +549,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     indexPersisted = result.indexPersisted;
                     loadFailed = false;
                     revision = 0;
+                    resetHistory();
                     const failedPersist = result.persistError !== undefined;
                     // v1.8 §17.9: startup opens the active project (incl. a legacy model.json migration).
                     const opened = await legalizeOpenedFile(result.index.activeProjectId, result.file);
@@ -501,6 +578,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     loadFailed = true;
                     indexPersisted = false;
                     revision = 0;
+                    resetHistory();
                     publish({
                         ...state,
                         file: createEmptyModelFile(),
@@ -521,9 +599,31 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             });
         },
 
-        update(mutator: (draft: Model) => void): void {
-            const draft = cloneModel(state.file.model);
+        update(mutator: (draft: Model) => void, opts?: { coalesce?: string }): void {
+            const prev = state.file.model;
+            const draft = cloneModel(prev);
             mutator(draft);
+            // AC-389: a commit that does not change the model is not a step (no push, no
+            // revision bump, no dirty flag, no save scheduling).
+            if (jsonEqual(draft, prev)) {
+                return;
+            }
+            const at = now().getTime();
+            const key = opts?.coalesce;
+            const top = undoStack[undoStack.length - 1];
+            const merges = key !== undefined && top !== undefined && top.key === key && at - top.at <= COALESCE_MS;
+            if (merges) {
+                // Same object + same field typed within the window: the existing entry's
+                // pre-edit snapshot stays the undo point for the whole stream.
+                top.at = at;
+            } else {
+                closeTopCoalesce();
+                if (undoStack.length >= HISTORY_LIMIT) {
+                    undoStack.shift();
+                }
+                undoStack.push({ model: prev, key, at });
+            }
+            redoStack = [];
             revision += 1;
             publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
             schedule();
@@ -534,9 +634,58 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
             // Loading the sample / clearing the canvas replaces only the active project's
             // content: the project name (= model.name) is kept (spec v1.4 §10.4 作用域).
             draft.name = state.file.model.name ?? "";
+            closeTopCoalesce();
+            if (undoStack.length >= HISTORY_LIMIT) {
+                undoStack.shift();
+            }
+            undoStack.push({ model: state.file.model, at: now().getTime() });
+            redoStack = [];
             revision += 1;
             publish({ ...state, file: { ...state.file, model: draft }, dirty: true, error: "" });
             schedule();
+        },
+
+        undo(): boolean {
+            const entry = undoStack[undoStack.length - 1];
+            if (entry === undefined) {
+                return false;
+            }
+            undoStack.pop();
+            closeTopCoalesce();
+            redoStack.push(state.file.model);
+            revision += 1;
+            publish({ ...state, file: { ...state.file, model: entry.model }, dirty: true, error: "" });
+            schedule();
+            return true;
+        },
+
+        redo(): boolean {
+            const model = redoStack[redoStack.length - 1];
+            if (model === undefined) {
+                return false;
+            }
+            redoStack.pop();
+            closeTopCoalesce();
+            if (undoStack.length >= HISTORY_LIMIT) {
+                undoStack.shift();
+            }
+            undoStack.push({ model: state.file.model, at: now().getTime() });
+            revision += 1;
+            publish({ ...state, file: { ...state.file, model }, dirty: true, error: "" });
+            schedule();
+            return true;
+        },
+
+        endCoalesce(): void {
+            closeTopCoalesce();
+        },
+
+        canUndo(): boolean {
+            return undoStack.length > 0;
+        },
+
+        canRedo(): boolean {
+            return redoStack.length > 0;
         },
 
         flush(): Promise<boolean> {
@@ -568,7 +717,11 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     updatedAt: createdAt,
                     model: createEmptyModel(name)
                 };
-                return persistNewProject({ id, name, createdAt }, file);
+                const created = await persistNewProject({ id, name, createdAt }, file);
+                if (created.ok) {
+                    resetHistory();
+                }
+                return created;
             });
         },
 
@@ -649,6 +802,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     conflict: "",
                     switching: false
                 });
+                resetHistory();
                 return { ok: true, id };
             });
         },
@@ -672,6 +826,8 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                     if (!saved) {
                         return { ok: false, error: state.error };
                     }
+                    // Project-list rename is not an undoable step and clears both stacks (§24.2.3).
+                    resetHistory();
                     return { ok: true, id };
                 }
                 let loaded: ProjectLoadResult;
@@ -714,6 +870,8 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 } catch (error) {
                     return { ok: false, id, error: errorMessage(error) };
                 }
+                // Renaming a non-active project also clears the history (§24.2.3).
+                resetHistory();
                 return { ok: true, id };
             });
         },
@@ -795,6 +953,7 @@ export function createModelStore(plugin: PluginLike, options: ModelStoreOptions 
                 } else {
                     publish({ ...state, projects: remaining, switching: false });
                 }
+                resetHistory();
                 return { ok: true, id };
             });
         },

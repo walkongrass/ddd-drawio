@@ -950,8 +950,8 @@ describe("0.9.0 help dialog and i18n keys (§22.6.1–§22.6.2, AC-337)", () => 
         "兼容提示：连线样式仅 0.9.0 及以上识别；0.8.1 及更早版本打开并保存含连线样式的工程会丢弃「直线」设置（折线与折点、布局、备注等其余内容保留），建议所有设备升级后再编辑。"
     ];
 
-    it("defines the 7 new zh / en keys with the exact §22.6.1 copy and aligned key sets (592 keys incl. 0.10.0 §23.5 keys)", () => {
-        expect(Object.keys(zhMessages)).toHaveLength(592);
+    it("defines the 7 new zh / en keys with the exact §22.6.1 copy and aligned key sets (594 keys incl. 0.10.0 §23.5 keys)", () => {
+        expect(Object.keys(zhMessages)).toHaveLength(594);
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
         expect(zhMessages.notePickHint).toBe(NOTE_PICK_HINT_ZH);
         expect(enMessages.notePickHint).toBe(NOTE_PICK_HINT_EN);
