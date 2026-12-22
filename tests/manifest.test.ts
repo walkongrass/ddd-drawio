@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.9.0)", () => {
-    it("plugin.json and package.json are version 0.9.0", () => {
-        expect(plugin.version).toBe("0.9.0");
-        expect(pkg.version).toBe("0.9.0");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.10.0)", () => {
+    it("plugin.json and package.json are version 0.10.0", () => {
+        expect(plugin.version).toBe("0.10.0");
+        expect(pkg.version).toBe("0.10.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.9.0 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.10.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -44,11 +44,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.9.0)", () =>
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.9.0, pin every image (incl. the reward QR) to @0.9.0 and state the 0.9.0 notes + compatibility note", () => {
-        expect(readmeZh).toContain("版本 0.9.0");
-        expect(readmeEn).toContain("Version 0.9.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.9.0/images/wechat-reward.png)`);
+    it("both READMEs are version 0.10.0, pin every image (incl. the reward QR) to @0.10.0 and state the 0.9.0 / 0.10.0 notes", () => {
+        expect(readmeZh).toContain("版本 0.10.0");
+        expect(readmeEn).toContain("Version 0.10.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.10.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.9.0/images/");
+        expect(readmeEn).not.toContain("@0.9.0/images/");
         expect(readmeZh).not.toContain("@0.8.1/images/");
         expect(readmeEn).not.toContain("@0.8.1/images/");
         expect(readmeZh).not.toContain("@0.8.0/images/");
@@ -72,6 +74,17 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.9.0)", () =>
         expect(readmeEn).toContain("Add note");
         expect(readmeZh).toContain("更新胶囊");
         expect(readmeEn).toContain("update pill");
+        // 0.10.0: Shift multi-select group move / batch delete / quick create + scope (spec v1.15 §23.7)
+        expect(readmeZh).toContain("0.10.0 多选整体拖动、批量删除与快速创建");
+        expect(readmeEn).toContain("0.10.0 multi-select group move, batch delete and quick create");
+        expect(readmeZh).toContain("Shift 点击画布元素");
+        expect(readmeEn).toContain("Shift+click canvas elements");
+        expect(readmeZh).toContain("Delete / Backspace 弹一次确认框");
+        expect(readmeEn).toContain("Delete / Backspace opens one confirmation dialog");
+        expect(readmeZh).toContain("新建并关联到「源名称」");
+        expect(readmeEn).toContain('a "Create and link to" menu opens in place');
+        expect(readmeZh).toContain("不做框选，无撤销 / 重做");
+        expect(readmeEn).toContain("No marquee selection and no undo / redo");
     });
 
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {

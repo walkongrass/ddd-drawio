@@ -55,7 +55,7 @@ describe("update constants and version constant (§22.4.2)", () => {
         expect(viteConfig).toContain('readFileSync(resolve(import.meta.dirname, "package.json")');
         expect(viteConfig).toMatch(/__APP_VERSION__:\s*JSON\.stringify\(pkg\.version\)/);
         const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
-        expect(pkg.version).toBe("0.9.0");
+        expect(pkg.version).toBe("0.10.0");
     });
 });
 
