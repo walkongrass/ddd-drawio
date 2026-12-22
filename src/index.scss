@@ -1210,6 +1210,12 @@
     }
 }
 
+/* 0.10.0 §23.2.7 (AC-342): multi-selection (≥ 2) hides the ＋ handle even on no-hover devices. */
+.uml-diagram .uml-node.is-multi .uml-lnk-dot {
+    opacity: 0;
+    pointer-events: none;
+}
+
 .uml-diagram .uml-node.is-selected .uml-nd-box {
     stroke: #2563eb;
     stroke-width: 2.4;
@@ -1999,6 +2005,20 @@
     padding: 4px 8px 6px;
     font-size: 11px;
     color: var(--uml-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 0.10.0 §23.3.1 (B2): quick-create menu (data-mode="quick") — title line + container hint line. */
+.uml-create-menu[data-mode="quick"] {
+    width: 190px;
+}
+
+.uml-create-sub {
+    padding: 0 8px 6px;
+    font-size: 11px;
+    color: var(--uml-ink-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2807,6 +2827,16 @@
         pointer-events: all;
         cursor: crosshair;
     }
+}
+
+/* 0.10.0 §23.2.7 (AC-342): multi-selection (≥ 2) hides the use case ＋ handle even on no-hover devices. */
+.uml-uc-diagram .uml-uc-lnk-dot.is-multi {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.uml-uc-diagram .uml-uc-lnk-dot.is-multi .uml-uc-lnk-hit {
+    pointer-events: none;
 }
 
 /* v1.12 §21.2.3 (A3): target highlights while dragging a link — legal lnk-ok (blue), illegal / duplicate / self lnk-bad (red). */

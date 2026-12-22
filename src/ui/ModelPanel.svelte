@@ -6,6 +6,13 @@
     import type { PackageDragPins } from "@/model/drawio/packageDrag";
     import { findFreeSpot, innermostPackageAt } from "@/model/drawio/placement";
     import { removeRoutePoint } from "@/model/drawio/routeEdit";
+    import {
+        classGroupStartFromModel,
+        commitClassGroupMove,
+        commitUcGroupMove,
+        ucGroupStartFromModel
+    } from "@/model/drawio/groupMove";
+    import { quickCreateLinkedClassifier } from "@/model/drawio/quickCreate";
     import { checkExportGate } from "@/model/drawio/classExport";
     import { exportIssueTarget, exportProjectDiagram, type ProjectExportResult } from "@/model/drawio/projectExport";
     import { legalizeUseCase } from "@/model/drawio/useCaseAvoidance";
@@ -32,6 +39,7 @@
         deletePackage,
         deleteRelation,
         duplicateClassifier,
+        findClassifier,
         moveClassifier,
         noteDeleteImpact,
         packageStats,
@@ -44,6 +52,22 @@
         type Selection
     } from "@/model/uml/operations";
     import { createSampleProjectModel } from "@/model/uml/sample";
+    import {
+        formatClassMultiDelete,
+        formatUcMultiDelete,
+        performClassMultiDelete,
+        performUcMultiDelete,
+        planClassMultiDelete,
+        planUcMultiDelete
+    } from "@/model/uml/batchDelete";
+    import {
+        classMultiItemOf,
+        syncMultiSelection,
+        toggleMultiSelection,
+        ucMultiItemOf,
+        type ClassMultiItem,
+        type UcMultiItem
+    } from "@/model/uml/multiSelection";
     import {
         findDuplicateUseCaseRelation,
         hasUseCaseContent,
@@ -176,6 +200,16 @@
     let activeDiagram = $state<"class" | "usecase">("class");
     /** v1.10 §20.2: use case diagram selection (kept independently of the class selection). */
     let ucSelection = $state<UcSelection | null>(null);
+    /**
+     * 0.10.0 §23.2.1: multi-select sets (ordered by click time; the last entry is the primary
+     * selection). One set per diagram, independent (switching diagrams keeps both). Relations never
+     * take part. Any plain single-select path that changes the primary invalidates the set.
+     */
+    let multiSelection = $state<ClassMultiItem[] | null>(null);
+    let ucMultiSelection = $state<UcMultiItem[] | null>(null);
+    const activeClassMulti = $derived(syncMultiSelection(multiSelection, selection));
+    const activeUcMulti = $derived(syncMultiSelection(ucMultiSelection, ucSelection));
+    const multiActiveCount = $derived(activeDiagram === "usecase" ? (activeUcMulti?.length ?? 0) : (activeClassMulti?.length ?? 0));
     /** True while the use case canvas has an active drag (pointer moved ≥ 5px) — Esc / Delete guards. */
     let ucDragging = $state(false);
     let ucCanvasRef: any = $state();
@@ -229,6 +263,20 @@
     let createMenu = $state<CreateMenuState | null>(null);
     let createMenuEl = $state<HTMLDivElement | undefined>();
     let createMenuSize = $state({ w: 0, h: 0 });
+    // ---- 0.10.0 §23.3.1 (B2): 「＋」 link drag released on blank canvas → quick-create menu ----
+    interface QuickMenuState {
+        sourceId: string;
+        clientX: number;
+        clientY: number;
+        /** Release point in page coordinates of the fresh layout. */
+        vx: number;
+        vy: number;
+        /** Innermost package under the release point (null = top level). */
+        pkgId: string | null;
+    }
+    let quickMenu = $state<QuickMenuState | null>(null);
+    let quickMenuEl = $state<HTMLDivElement | undefined>();
+    let quickMenuSize = $state({ w: 0, h: 0 });
     let lastBlankDown = { t: 0, x: 0, y: 0 };
     let lastNameDown = { t: 0, x: 0, y: 0, key: "" };
     let lastMemberDown = { t: 0, x: 0, y: 0, key: "" };
@@ -329,6 +377,20 @@
         return {
             left: Math.min(Math.max(6, createMenu.clientX + 2), Math.max(6, vw - mw - 6)),
             top: Math.min(Math.max(6, createMenu.clientY + 2), Math.max(6, vh - mh - 6))
+        };
+    });
+
+    const quickMenuPos = $derived.by(() => {
+        if (!quickMenu) {
+            return { left: 0, top: 0 };
+        }
+        const mw = quickMenuSize.w > 0 ? quickMenuSize.w : 190;
+        const mh = quickMenuSize.h > 0 ? quickMenuSize.h : 130;
+        const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+        return {
+            left: Math.min(Math.max(6, quickMenu.clientX + 2), Math.max(6, vw - mw - 6)),
+            top: Math.min(Math.max(6, quickMenu.clientY + 2), Math.max(6, vh - mh - 6))
         };
     });
 
@@ -612,6 +674,7 @@
 
     function setUcSelection(next: UcSelection | null): void {
         ucSelection = next;
+        ucMultiSelection = null;
     }
 
     /** Tree use case row click / Enter: select (and switch to the use case view when needed). */
@@ -620,6 +683,7 @@
             setActiveDiagram("usecase");
         }
         ucSelection = { type: next.type, id: next.id };
+        ucMultiSelection = null;
     }
 
     /** v1.10 §20.2: top-bar view tabs — ← / → (and Home / End) switch diagrams and move focus. */
@@ -978,6 +1042,7 @@
         view: "class" | "usecase" = "class",
         boundaryId: string | null = null
     ): Promise<void> {
+        closeQuickMenu();
         createMenu = { clientX, clientY, vx, vy, pkgId, view, boundaryId };
         await tick();
         if (!createMenu) {
@@ -1383,6 +1448,11 @@
         // v1.10 §20.2: the class canvas capture handler is inactive while the use case view is shown
         // (UseCaseCanvas has its own capture handler on its SVG).
         if (activeDiagram !== "class") {
+            return;
+        }
+        // 0.10.0 §23.2.2 (AC-340): Shift presses never count as (or complete) a double-click.
+        if (event.shiftKey) {
+            resetAllPointerTimers();
             return;
         }
         if (notePick) {
@@ -2693,7 +2763,7 @@
     }
 
     function onDocumentMouseDown(event: MouseEvent): void {
-        if (!createMenu && !kindMenu) {
+        if (!createMenu && !kindMenu && !quickMenu) {
             return;
         }
         const target = event.target as Element | null;
@@ -2702,6 +2772,10 @@
         // A press outside a floating menu closes it; the press itself still reaches the canvas / page.
         if (createMenu && !inCreateMenu) {
             closeCreateMenu();
+        }
+        if (quickMenu && !inCreateMenu) {
+            // 0.10.0 §23.3.3 (B6): click outside the quick-create menu closes it without creating anything.
+            closeQuickMenu();
         }
         if (kindMenu && !inKindMenu) {
             closeKindMenu();
@@ -2783,6 +2857,10 @@
             const target = event.target as HTMLElement | null;
             const tag = target && target.tagName ? target.tagName.toUpperCase() : "";
             const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
+            // 0.10.0 §23.2.8 (AC-356): F2 is ignored while a multi-selection (≥ 2) is active.
+            if (multiActiveCount >= 2) {
+                return;
+            }
             if (activeDiagram === "usecase") {
                 if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && !kindMenu && !ucDragging && ucSelection) {
                     event.preventDefault();
@@ -2830,9 +2908,20 @@
                 if (kindMenu || ucDragging) {
                     return;
                 }
+                // 0.10.0 §23.4.1 (AC-367): multi-selection (≥ 2) → one confirmation dialog + batch delete.
+                if (activeUcMulti && activeUcMulti.length >= 2) {
+                    event.preventDefault();
+                    requestDeleteUcMulti(activeUcMulti);
+                    return;
+                }
                 if (requestDeleteUcSelected()) {
                     event.preventDefault();
                 }
+                return;
+            }
+            if (activeClassMulti && activeClassMulti.length >= 2) {
+                event.preventDefault();
+                requestDeleteClassMulti(activeClassMulti);
                 return;
             }
             if (requestDeleteSelected()) {
@@ -2850,6 +2939,13 @@
                 return;
             }
             if (canvasDragging) {
+                return;
+            }
+            if (multiActiveCount >= 2) {
+                // 0.10.0 §23.2.8 (AC-355): Esc clears the whole multi selection (= click blank) right after
+                // drag cancel and before the note-pick state.
+                event.preventDefault();
+                clearMultiSelection();
                 return;
             }
             if (notePick) {
@@ -3154,6 +3250,7 @@
 
     function setSelection(next: Selection | null): void {
         selection = next;
+        multiSelection = null;
     }
 
     function onModelName(value: string): void {
@@ -3179,6 +3276,9 @@
         rightHidden = false;
         selection = null;
         ucSelection = null;
+        multiSelection = null;
+        ucMultiSelection = null;
+        closeQuickMenu();
         activeDiagram = "class";
         canvasDragging = false;
         ucDragging = false;
@@ -3407,6 +3507,9 @@
         store.replaceModel(createSampleProjectModel());
         selection = null;
         ucSelection = null;
+        multiSelection = null;
+        ucMultiSelection = null;
+        closeQuickMenu();
         zoom = 1;
         showToast(t("toastSampleLoaded"));
     }
@@ -3429,6 +3532,9 @@
         store.replaceModel(createEmptyModel());
         selection = null;
         ucSelection = null;
+        multiSelection = null;
+        ucMultiSelection = null;
+        closeQuickMenu();
         zoom = 1;
         showToast(t("toastCleared"));
     }
@@ -3710,6 +3816,229 @@
         });
         selection = target;
         showToast(t("toastNoteDeleted"));
+    }
+
+    // ---- 0.10.0 §23: Shift multi-select, group move, batch delete, quick create ----
+
+    /** Canvas Shift+click toggle result (class) → write the primary selection + multi set together. */
+    function onClassMultiChange(next: { selection: ClassMultiItem | null; multi: ClassMultiItem[] | null }): void {
+        selection = next.selection;
+        multiSelection = next.multi;
+    }
+
+    /** Canvas Shift+click toggle result (use case) → write the primary selection + multi set together. */
+    function onUcMultiChange(next: { selection: UcMultiItem | null; multi: UcMultiItem[] | null }): void {
+        ucSelection = next.selection;
+        ucMultiSelection = next.multi;
+    }
+
+    /** A plain press on an unselected class-canvas element collapses the multi set (then single-drags, AC-344). */
+    function onClassMultiClear(): void {
+        multiSelection = null;
+    }
+
+    /** Esc with an active multi set (≥ 2): clear the whole group selection (= click blank), §23.2.8 / AC-355. */
+    function clearMultiSelection(): void {
+        if (activeDiagram === "usecase") {
+            ucMultiSelection = null;
+            ucSelection = null;
+        } else {
+            multiSelection = null;
+            selection = null;
+        }
+    }
+
+    /** 0.10.0 §23.2.3–§23.2.5: class group drag release — one store.update + toastGroupMoved / toastGroupMoveFailed. */
+    function onClassGroupMoveCommit(items: ClassMultiItem[], delta: { dx: number; dy: number }): void {
+        const lang = english ? "en" : "zh";
+        const outcome = { ok: false, avoided: false, movedKeys: [] as string[] };
+        store.update((m) => {
+            const start = classGroupStartFromModel(m, lang);
+            const result = commitClassGroupMove(m, start, items, delta, lang);
+            outcome.ok = result.ok;
+            outcome.avoided = result.avoided;
+            outcome.movedKeys = result.movedKeys;
+        });
+        if (!outcome.ok) {
+            showToast(t("toastGroupMoveFailed"), 2800);
+            return;
+        }
+        const base = tf("toastGroupMoved", { n: items.length });
+        const suffix = outcome.avoided ? avoidSuffixText(model, outcome.movedKeys) : "";
+        showToast(appendAvoidSuffix(base, suffix), 3400);
+    }
+
+    /** 0.10.0 §23.2.4–§23.2.5: use case group drag release — one store.update + toast. */
+    function onUcGroupMoveCommit(items: UcMultiItem[], delta: { dx: number; dy: number }): void {
+        const outcome = { ok: false, avoided: false, movedKeys: [] as string[] };
+        store.update((m) => {
+            const start = ucGroupStartFromModel(m);
+            if (!start) {
+                return;
+            }
+            const result = commitUcGroupMove(m, start, items, delta);
+            outcome.ok = result.ok;
+            outcome.avoided = result.avoided;
+            outcome.movedKeys = result.movedKeys;
+        });
+        if (!outcome.ok) {
+            showToast(t("toastGroupMoveFailed"), 2800);
+            return;
+        }
+        const base = tf("toastGroupMoved", { n: items.length });
+        const suffix = outcome.avoided ? avoidSuffixText(model, outcome.movedKeys) : "";
+        showToast(appendAvoidSuffix(base, suffix), 3400);
+    }
+
+    /** 0.10.0 §23.4.1 (AC-367–371): multi-selection Delete → one confirmation dialog → batch delete (class). */
+    function requestDeleteClassMulti(items: ClassMultiItem[]): void {
+        const list = items.slice();
+        const plan = planClassMultiDelete(model, list);
+        const text = formatClassMultiDelete(plan);
+        askConfirm(
+            text.title,
+            text.lines,
+            () => {
+                multiSelection = null;
+                selection = null;
+                store.update((m) => {
+                    performClassMultiDelete(m, list);
+                });
+                showToast(tf("toastMultiDeleted", { n: list.length }), 3000);
+            },
+            t("confirmDelete")
+        );
+    }
+
+    /** 0.10.0 §23.4.1 (AC-367–371): multi-selection Delete → one confirmation dialog → batch delete (use case). */
+    function requestDeleteUcMulti(items: UcMultiItem[]): void {
+        const list = items.slice();
+        const plan = planUcMultiDelete(model, list);
+        const text = formatUcMultiDelete(plan);
+        askConfirm(
+            text.title,
+            text.lines,
+            () => {
+                ucMultiSelection = null;
+                ucSelection = null;
+                store.update((m) => {
+                    performUcMultiDelete(m, list);
+                });
+                showToast(tf("toastMultiDeleted", { n: list.length }), 3000);
+            },
+            t("confirmDelete")
+        );
+    }
+
+    // ---- 0.10.0 §23.3.1–§23.3.2: quick-create menu（「＋」 link released on blank canvas） ----
+
+    function closeQuickMenu(): void {
+        quickMenu = null;
+        quickMenuSize = { w: 0, h: 0 };
+    }
+
+    /** 0.10.0 §23.3.1 (B2): opens the quick-create menu at the release point with the container hint line. */
+    async function onOpenQuickCreateMenu(menu: { sourceId: string; clientX: number; clientY: number; vx: number; vy: number }): Promise<void> {
+        if (confirmState || exportState || helpOpen) {
+            return;
+        }
+        const source = findClassifier(model, menu.sourceId);
+        if (!source) {
+            return;
+        }
+        closeCreateMenu();
+        closeKindMenu();
+        const lang = english ? "en" : "zh";
+        const layout = computeClassLayout(model, lang);
+        const pkgId = innermostPackageAt(model, layout.pkgBoxes, { x: menu.vx, y: menu.vy });
+        quickMenu = { sourceId: menu.sourceId, clientX: menu.clientX, clientY: menu.clientY, vx: menu.vx, vy: menu.vy, pkgId };
+        await tick();
+        if (!quickMenu) {
+            return;
+        }
+        if (quickMenuEl) {
+            const w = quickMenuEl.offsetWidth;
+            const h = quickMenuEl.offsetHeight;
+            if (w > 0 || h > 0) {
+                quickMenuSize = { w, h };
+            }
+            quickMenuEl.querySelector<HTMLButtonElement>(".uml-create-item")?.focus();
+        }
+    }
+
+    function onQuickMenuKeyDown(event: KeyboardEvent): void {
+        if (!quickMenu) {
+            return;
+        }
+        // Keys inside the menu never leak to the global canvas shortcuts.
+        event.stopPropagation();
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeQuickMenu();
+            return;
+        }
+        const items = Array.from(quickMenuEl?.querySelectorAll<HTMLButtonElement>(".uml-create-item") ?? []);
+        if (items.length === 0) {
+            return;
+        }
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            items[(index + 1) % items.length].focus();
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            items[(index - 1 + items.length) % items.length].focus();
+        } else if (event.key === "Enter") {
+            event.preventDefault();
+            const item = index >= 0 ? items[index] : items[0];
+            const kind = item.getAttribute("data-quick");
+            if (kind === "class" || kind === "interface") {
+                quickCreateAt(kind);
+            }
+        }
+    }
+
+    /** 0.10.0 §23.3.2 (AC-361): creates the new class / interface + automatic ASSOCIATION in one store.update. */
+    function quickCreateAt(kind: "class" | "interface"): void {
+        const qm = quickMenu;
+        if (!qm) {
+            return;
+        }
+        closeQuickMenu();
+        const source = findClassifier(model, qm.sourceId);
+        if (!source) {
+            return;
+        }
+        const lang = english ? "en" : "zh";
+        const box: { id: string } = { id: "" };
+        afterEdit(
+            (m) => {
+                const res = quickCreateLinkedClassifier(m, qm.sourceId, kind, { x: qm.vx, y: qm.vy }, {
+                    lang,
+                    className: t("newClassName"),
+                    interfaceName: t("newInterfaceName")
+                });
+                if (res.ok) {
+                    box.id = res.id;
+                }
+            },
+            () => (box.id === "" ? null : [`node:${box.id}`])
+        );
+        if (box.id === "") {
+            return;
+        }
+        selection = { type: "classifier", id: box.id };
+        multiSelection = null;
+        void focusFormName("classifier");
+        const created = model.classifiers.find((c) => c.id === box.id);
+        showToast(tf("toastQuickCreated", { name: classifierChipName(created), source: classifierChipName(source) }), 3400);
+    }
+
+    /** 0.10.0 §23.3.3 (B6): right-click closes the quick-create menu without creating anything. */
+    function onWindowContextMenu(): void {
+        if (quickMenu) {
+            closeQuickMenu();
+        }
     }
 
     /** Note label drag release: persist layout.notes[id] = {x, y} (world coordinates) + toast. */
@@ -4116,6 +4445,9 @@
                 {#if notePick}
                     <div class="uml-note-pick-hint" role="status" data-testid="note-pick-hint">{t("notePickHint")}</div>
                 {/if}
+                {#if multiActiveCount >= 2}
+                    <div class="uml-note-pick-hint" role="status" data-testid="multi-hint">{tf("multiSelectedHint", { n: multiActiveCount })}</div>
+                {/if}
                 <div class="uml-cap-right">
                     <span class="uml-cap-hint" title={canvasHintTitle}>{canvasHintText}</span>
                     <div class="uml-zoom-tools" role="toolbar" aria-label={t("zoomToolbarAria")}>
@@ -4265,6 +4597,11 @@
                                 onDeleteRelationRoutePoint={onDeleteRelationRoutePoint}
                                 onToast={showToast}
                                 onDraggingChange={(value) => (canvasDragging = value)}
+                                multiSelection={activeClassMulti}
+                                onMultiChange={onClassMultiChange}
+                                onMultiClear={onClassMultiClear}
+                                onOpenQuickCreateMenu={(menu) => void onOpenQuickCreateMenu(menu)}
+                                onGroupMoveCommit={onClassGroupMoveCommit}
                             />
                             {#if renameUi && renameGeometry}
                                 <div
@@ -4362,6 +4699,9 @@
                                 onRenameCommit={onUcRenameCommit}
                                 onDraggingChange={(value) => (ucDragging = value)}
                                 onBoundaryCommit={onUcBoundaryCommit}
+                                multiSelection={activeUcMulti}
+                                onMultiChange={onUcMultiChange}
+                                onGroupMoveCommit={onUcGroupMoveCommit}
                             />
                             {/if}
                         </div>
@@ -4520,6 +4860,38 @@
         </div>
     {/if}
 
+    {#if quickMenu}
+        <div
+            class="uml-create-menu"
+            role="menu"
+            aria-label={tf("quickCreateTitle", { name: classifierChipName(findClassifier(model, quickMenu.sourceId)) })}
+            tabindex="-1"
+            data-testid="quick-create-menu"
+            data-mode="quick"
+            style={`left:${quickMenuPos.left}px;top:${quickMenuPos.top}px`}
+            bind:this={quickMenuEl}
+            onkeydown={onQuickMenuKeyDown}
+            onmousedown={(event) => event.stopPropagation()}
+            oncontextmenu={(event) => {
+                event.preventDefault();
+                closeQuickMenu();
+            }}
+        >
+            <div class="uml-create-target" data-testid="quick-create-target">
+                {tf("quickCreateTitle", { name: classifierChipName(findClassifier(model, quickMenu.sourceId)) })}
+            </div>
+            <div class="uml-create-sub" data-testid="quick-create-sub">
+                {quickMenu.pkgId !== null ? tf("createMenuInPkg", { pkg: pkgDisplayName(quickMenu.pkgId) }) : t("createMenuTop")}
+            </div>
+            <button class="uml-create-item" type="button" role="menuitem" data-quick="class" data-testid="quick-create-class" onclick={() => quickCreateAt("class")}>
+                <span class="uml-create-ico class" aria-hidden="true">C</span><span>{t("createMenuClass")}</span>
+            </button>
+            <button class="uml-create-item" type="button" role="menuitem" data-quick="interface" data-testid="quick-create-interface" onclick={() => quickCreateAt("interface")}>
+                <span class="uml-create-ico interface" aria-hidden="true">I</span><span>{t("createMenuInterface")}</span>
+            </button>
+        </div>
+    {/if}
+
     {#if kindMenu}
         <div
             class="uml-kind-menu"
@@ -4593,4 +4965,4 @@
 
 </div>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} oncontextmenu={onWindowContextMenu} />

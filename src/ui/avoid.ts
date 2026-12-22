@@ -3,7 +3,7 @@
  * Pure string / name formatting on top of the model-layer solver (`@/model/drawio/avoidance`).
  */
 
-import { isEnglish, tf } from "@/i18n";
+import { isEnglish, t, tf } from "@/i18n";
 import { useCaseAvoidNames } from "@/model/drawio/useCaseAvoidance";
 import type { ClassifierLayoutOverride, Model, PackageLayoutOverride } from "@/model/uml/types";
 import { classifierTreeName, packageTreeName } from "./display";
@@ -57,6 +57,11 @@ export function avoidMovedList(model: Model, moved: readonly string[]): string[]
             const [name] = useCaseAvoidNames(model.useCase, [key]);
             if (name !== undefined) {
                 out.push(name);
+            }
+        } else if (kind === "note") {
+            // 0.10.0 §23.2.5: group-move moved keys may include notes (备注 / Note).
+            if ((model.notes ?? []).some((note) => note.id === id)) {
+                out.push(t("note"));
             }
         }
     }

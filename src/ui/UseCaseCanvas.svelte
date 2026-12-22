@@ -19,8 +19,16 @@
         useCaseNodeKind,
         type UseCaseNodeKind
     } from "@/model/uml/useCase";
+    import { applyUcGroupMove, snapshotUcGroupMove, type UcGroupStart } from "@/model/drawio/groupMove";
+    import {
+        sameSelectionItem,
+        toggleMultiSelection,
+        ucMultiItemOf,
+        type UcMultiItem
+    } from "@/model/uml/multiSelection";
     import type {
         ActorNode,
+        Model,
         SystemBoundary,
         UseCaseBoundaryLayoutOverride,
         UseCaseDiagram,
@@ -81,7 +89,10 @@
         onToast,
         onRenameCommit,
         onDraggingChange,
-        onBoundaryCommit
+        onBoundaryCommit,
+        multiSelection = null,
+        onMultiChange,
+        onGroupMoveCommit
     }: {
         useCase: UseCaseDiagram;
         selection: UcSelection | null;
@@ -96,6 +107,12 @@
         onRenameCommit: (type: UcRenameType, id: string, name: string) => void;
         onDraggingChange?: (dragging: boolean) => void;
         onBoundaryCommit?: (commit: UcBoundaryCommit) => void;
+        /** 0.10.0 §23.2.1: active use case multi-selection (ordered, ≥ 2 entries, synced with the primary selection). */
+        multiSelection?: UcMultiItem[] | null;
+        /** 0.10.0 §23.2.2: Shift+click toggle result (primary selection + multi set) written to the panel state. */
+        onMultiChange?: (next: { selection: UcMultiItem | null; multi: UcMultiItem[] | null }) => void;
+        /** 0.10.0 §23.2.4–§23.2.5: group drag release → commit the whole group at the delta (panel does store.update + toast). */
+        onGroupMoveCommit?: (items: UcMultiItem[], delta: { dx: number; dy: number }) => void;
     } = $props();
 
     const english = isEnglish();
@@ -172,7 +189,29 @@
         pending: { x: number; y: number; w: number; h: number } | null;
     }
 
-    type DragState = MoveDrag | LinkDrag | BoundaryMoveDrag | BoundaryResizeDrag;
+    /**
+     * 0.10.0 §23.2.4–§23.2.5: use case group move (selection ≥ 2, press on any selected actor / use
+     * case / boundary). The preview replays `applyUcGroupMove` on a clone at the pointer delta; the
+     * release calls `onGroupMoveCommit`.
+     */
+    interface UcGroupMoveDrag {
+        kind: "uc-group-move";
+        x0: number;
+        y0: number;
+        active: boolean;
+        pressType: "actor" | "usecase" | "boundary";
+        pressId: string;
+        items: UcMultiItem[];
+        start: UcGroupStart;
+        dx: number;
+        dy: number;
+        /** Shift + press on an already-selected item: release < 5px toggles that item out (§23.2.2 A5). */
+        toggleOut: UcMultiItem | null;
+        /** Plain (non-Shift) press on a selected item: release < 5px collapses to a plain single selection. */
+        collapseOnClick: boolean;
+    }
+
+    type DragState = MoveDrag | LinkDrag | BoundaryMoveDrag | BoundaryResizeDrag | UcGroupMoveDrag;
 
     let svgEl = $state<SVGSVGElement | undefined>();
     let drag = $state<DragState | null>(null);
@@ -204,9 +243,25 @@
     let lastUcDown = { t: 0, x: 0, y: 0, key: "" };
     let lastUcBlank = { t: 0, x: 0, y: 0, key: "" };
 
-    const layout = $derived(
-        computeUseCaseLayout(useCase, { live: dragPos, liveOverrides: liveUcOv ? { useCases: liveUcOv } : null })
-    );
+    /** 0.10.0 §23.2.7: multi-selection active (≥ 2 selected) → hide boundary handles and ＋ handles. */
+    const multiOn = $derived(multiSelection !== null && multiSelection.length >= 2);
+
+    const layout = $derived.by(() => {
+        if (drag && drag.kind === "uc-group-move" && drag.active) {
+            // 0.10.0 §23.2.4: live 1:1 group preview — replay the kernel on a clone of the diagram at the
+            // pointer delta (pins keep outside automatic shapes at their drag-start spots; no real-time yield).
+            const work: Model = {
+                name: "",
+                packages: [],
+                classifiers: [],
+                relations: [],
+                useCase: JSON.parse(JSON.stringify(useCase)) as UseCaseDiagram
+            };
+            applyUcGroupMove(work, drag.start, drag.items, { dx: drag.dx, dy: drag.dy });
+            return computeUseCaseLayout(work.useCase);
+        }
+        return computeUseCaseLayout(useCase, { live: dragPos, liveOverrides: liveUcOv ? { useCases: liveUcOv } : null });
+    });
     const shift = $derived(layout.shift);
 
     function f1(value: number): number {
@@ -240,8 +295,21 @@
         return node ? nodeName(node) : useCaseDisplayName(undefined);
     }
 
+    function isMultiMember(type: UcSelection["type"], id: string): boolean {
+        return multiOn && (multiSelection ?? []).some((it) => it.type === type && it.id === id);
+    }
+
+    /** 0.10.0 §23.2.7 (AC-341): every multi-selected item gets the existing single-selection highlight. */
     function isSelected(type: UcSelection["type"], id: string): boolean {
-        return selection !== null && selection.type === type && selection.id === id;
+        return (selection !== null && selection.type === type && selection.id === id) || isMultiMember(type, id);
+    }
+
+    /** True when the item belongs to the current active selection set (multi set, or the plain single selection). */
+    function isItemInActiveSelection(item: UcMultiItem): boolean {
+        if (multiOn) {
+            return (multiSelection ?? []).some((it) => sameSelectionItem(it, item));
+        }
+        return selection !== null && selection.type !== "relation" && sameSelectionItem(selection, item);
     }
 
     // ---- SVG geometry helpers (ported from Demo v14 / v21) ----
@@ -786,6 +854,20 @@
             d.hover = { kind: target.kind, id: target.id, ok: candidate.ok };
             return;
         }
+        if (d.kind === "uc-group-move") {
+            // 0.10.0 §23.2.4 (AC-345): ≥ 5px activates the 1:1 group preview (÷ zoom).
+            if (!d.active) {
+                if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 5) {
+                    return;
+                }
+                d.active = true;
+                setDragging(true);
+            }
+            const z = zoomScale();
+            d.dx = (event.clientX - d.x0) / z;
+            d.dy = (event.clientY - d.y0) / z;
+            return;
+        }
         if (d.kind === "uc-bnd-move") {
             if (!d.active) {
                 if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 5) {
@@ -889,6 +971,32 @@
             });
             return;
         }
+        if (d.kind === "uc-group-move") {
+            // 0.10.0 §23.2.2 (A5) / §23.2.4–§23.2.5: release < 5px = toggle out (Shift press on a selected
+            // item); ≥ 5px = commit the whole group at the delta (panel does store.update + toast).
+            const wasActive = d.active;
+            const items = d.items;
+            const toggleOut = d.toggleOut;
+            const dx = d.dx;
+            const dy = d.dy;
+            removeDragListeners();
+            drag = null;
+            setDragging(false);
+            if (!wasActive) {
+                if (toggleOut) {
+                    // Shift + press on a selected item, release < 5px → toggle it out.
+                    const primary = items[items.length - 1];
+                    onMultiChange?.(toggleMultiSelection<UcMultiItem>(items, primary, toggleOut));
+                } else if (d.collapseOnClick) {
+                    // Plain click on a selected item → collapse to a plain single selection.
+                    onSelect({ type: d.pressType, id: d.pressId });
+                }
+                // Shift + press on an unselected item: the item was already added on press — pure add.
+                return;
+            }
+            onGroupMoveCommit?.(items, { dx, dy });
+            return;
+        }
         if (d.kind === "uc-bnd-move") {
             const pending = d.pending;
             const wasActive = d.active;
@@ -960,6 +1068,90 @@
 
     // ---- Pointer handlers ----
 
+    // ---- 0.10.0 §23.2.2 / §23.2.4: Shift multi-select + group move (UseCaseCanvas side) ----
+
+    /** Starts a use case group-move drag state with the drag-start snapshot. */
+    function startUcGroupDrag(
+        event: PointerEvent,
+        press: UcMultiItem,
+        items: UcMultiItem[],
+        toggleOut: UcMultiItem | null,
+        collapseOnClick = false
+    ): void {
+        const start = snapshotUcGroupMove(useCase, computeUseCaseLayout(useCase));
+        drag = {
+            kind: "uc-group-move",
+            x0: event.clientX,
+            y0: event.clientY,
+            active: false,
+            pressType: press.type,
+            pressId: press.id,
+            items,
+            start,
+            dx: 0,
+            dy: 0,
+            toggleOut,
+            collapseOnClick
+        };
+        addDragListeners();
+        event.preventDefault();
+    }
+
+    /**
+     * Shift + left click (§23.2.2 A1 / AC-339 / AC-343 / AC-347): toggles actor / use case / system
+     * boundary; handles, relations and blank canvas are ignored (selection unchanged). Selected item
+     * with an active multi set → press starts a group drag (release < 5px toggles it out); unselected
+     * item → joins at once (group drag starts when the set holds ≥ 2 items).
+     */
+    function handleShiftPointerDown(event: PointerEvent, target: Element): void {
+        if (
+            target.closest("[data-uc-bnd-handle]") !== null ||
+            target.closest("[data-uc-lnk-hit]") !== null ||
+            target.closest(".uml-uc-lnk-dot") !== null ||
+            target.closest(".uml-uc-bnd-handle") !== null
+        ) {
+            return;
+        }
+        let item: UcMultiItem | null = null;
+        const actorEl = target.closest("[data-uc-actor]");
+        const useCaseEl = actorEl ? null : target.closest("[data-uc-usecase]");
+        const boundaryEl = actorEl || useCaseEl ? null : target.closest("[data-uc-boundary]");
+        if (actorEl) {
+            const id = actorEl.getAttribute("data-uc-actor") ?? "";
+            if (useCase.actors.some((a) => a.id === id)) {
+                item = { type: "actor", id };
+            }
+        } else if (useCaseEl) {
+            const id = useCaseEl.getAttribute("data-uc-usecase") ?? "";
+            if (useCase.useCases.some((n) => n.id === id)) {
+                item = { type: "usecase", id };
+            }
+        } else if (boundaryEl) {
+            const id = boundaryEl.getAttribute("data-uc-boundary") ?? "";
+            if (useCase.boundaries.some((b) => b.id === id)) {
+                item = { type: "boundary", id };
+            }
+        }
+        if (!item) {
+            return;
+        }
+        const active = multiOn ? (multiSelection ?? []) : null;
+        const primary = active ? active[active.length - 1] : ucMultiItemOf(selection);
+        if (isItemInActiveSelection(item)) {
+            if (active) {
+                startUcGroupDrag(event, item, active.slice(), item);
+            } else {
+                onMultiChange?.(toggleMultiSelection<UcMultiItem>(null, primary, item));
+            }
+            return;
+        }
+        const next = toggleMultiSelection<UcMultiItem>(active, primary, item);
+        onMultiChange?.(next);
+        if (next.multi) {
+            startUcGroupDrag(event, item, next.multi, null);
+        }
+    }
+
     function onSvgPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
@@ -972,6 +1164,13 @@
         }
         const target = event.target as Element | null;
         if (!target || typeof target.closest !== "function") {
+            return;
+        }
+        // 0.10.0 §23.2.2 (A1): Shift + left click toggles the multi-selection of an actor / use case /
+        // boundary; handles, relations and blank canvas are ignored (selection unchanged).
+        if (event.shiftKey) {
+            event.preventDefault();
+            handleShiftPointerDown(event, target);
             return;
         }
         const lnk = target.closest("[data-uc-lnk-hit]");
@@ -990,6 +1189,11 @@
         if (actorEl) {
             const id = actorEl.getAttribute("data-uc-actor") ?? "";
             if (useCase.actors.some((item) => item.id === id)) {
+                // 0.10.0 §23.2.4: pressing a selected actor while a multi set is active starts a group drag.
+                if (multiOn && isMultiMember("actor", id)) {
+                    startUcGroupDrag(event, { type: "actor", id }, (multiSelection ?? []).slice(), null, true);
+                    return;
+                }
                 onSelect({ type: "actor", id });
                 startMoveDrag(event, "actor", id);
             }
@@ -999,6 +1203,10 @@
         if (useCaseEl) {
             const id = useCaseEl.getAttribute("data-uc-usecase") ?? "";
             if (useCase.useCases.some((item) => item.id === id)) {
+                if (multiOn && isMultiMember("usecase", id)) {
+                    startUcGroupDrag(event, { type: "usecase", id }, (multiSelection ?? []).slice(), null, true);
+                    return;
+                }
                 onSelect({ type: "usecase", id });
                 startMoveDrag(event, "usecase", id);
             }
@@ -1020,6 +1228,10 @@
         if (boundaryEl) {
             const id = boundaryEl.getAttribute("data-uc-boundary") ?? "";
             if (useCase.boundaries.some((item) => item.id === id)) {
+                if (multiOn && isMultiMember("boundary", id)) {
+                    startUcGroupDrag(event, { type: "boundary", id }, (multiSelection ?? []).slice(), null, true);
+                    return;
+                }
                 onSelect({ type: "boundary", id });
                 startBoundaryDrag(event, id);
             }
@@ -1038,6 +1250,11 @@
 
     function onCapturePointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
+            resetPointerTimers();
+            return;
+        }
+        // 0.10.0 §23.2.2 (AC-340): Shift presses never count as (or complete) a double-click.
+        if (event.shiftKey) {
             resetPointerTimers();
             return;
         }
@@ -1406,7 +1623,7 @@
         {@const box = layout.boundaryBoxes[boundary.id]}
         {#if box}
             {@const on = isSelected("boundary", boundary.id)}
-            <g class="uml-uc-boundary" class:is-selected={on} class:drop-ok={boundaryDropOk(boundary.id)} data-uc-boundary={boundary.id}>
+            <g class="uml-uc-boundary" class:is-selected={on} class:is-multi={isMultiMember("boundary", boundary.id)} class:drop-ok={boundaryDropOk(boundary.id)} data-uc-boundary={boundary.id}>
                 <rect
                     class="uml-uc-bnd-box"
                     x={f1(box.x)}
@@ -1504,6 +1721,7 @@
             <g
                 class="uml-uc-actor"
                 class:is-selected={on}
+                class:is-multi={isMultiMember("actor", actor.id)}
                 class:lnk-ok={nodeLinkHighlight("actor", actor.id) === "lnk-ok"}
                 class:lnk-bad={nodeLinkHighlight("actor", actor.id) === "lnk-bad"}
                 data-uc-actor={actor.id}
@@ -1549,6 +1767,7 @@
             <g
                 class="uml-uc-usecase"
                 class:is-selected={on}
+                class:is-multi={isMultiMember("usecase", node.id)}
                 class:lnk-ok={nodeLinkHighlight("usecase", node.id) === "lnk-ok"}
                 class:lnk-bad={nodeLinkHighlight("usecase", node.id) === "lnk-bad"}
                 data-uc-usecase={node.id}
@@ -1626,7 +1845,7 @@
     {/each}
 
     <!-- 4c) v1.12 §21.3.5 (B4-A): 8 resize handles of the selected boundary (under the ＋ layer, so the ＋ wins) -->
-    {#if selection && selection.type === "boundary" && layout.boundaryBoxes[selection.id]}
+    {#if !multiOn && selection && selection.type === "boundary" && layout.boundaryBoxes[selection.id]}
         {@const bb = layout.boundaryBoxes[selection.id]}
         {@const zb = zoom > 0 ? zoom : 1}
         {@const hs = Math.max(4, Math.min(18, 8 / zb))}
@@ -1662,8 +1881,8 @@
                 {@const r = LNK.VIS_R / zz}
                 {@const hr = LNK.HIT_R / zz}
                 {@const key = `actor:${actor.id}`}
-                {@const on = lnkVisibleFor(key)}
-                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={isSelected("actor", actor.id)} data-uc-lnk-hit={key}>
+                {@const on = !multiOn && lnkVisibleFor(key)}
+                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={!multiOn && isSelected("actor", actor.id)} data-uc-lnk-hit={key}>
                     <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / zz)} pointer-events="none" />
                     <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
                     <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
@@ -1680,8 +1899,8 @@
                 {@const r = LNK.VIS_R / zz}
                 {@const hr = LNK.HIT_R / zz}
                 {@const key = `usecase:${node.id}`}
-                {@const on = lnkVisibleFor(key)}
-                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={isSelected("usecase", node.id)} data-uc-lnk-hit={key}>
+                {@const on = !multiOn && lnkVisibleFor(key)}
+                <g class="uml-uc-lnk-dot" class:lnk-visible={on} class:uc-lnk-source={lnkPinnedId === key} class:is-sel={!multiOn && isSelected("usecase", node.id)} data-uc-lnk-hit={key}>
                     <circle cx={f1(hx)} cy={f1(hy)} r={f1(r)} fill="#ffffff" stroke={UC_COLORS.accent} stroke-width={f1(1.4 / zz)} pointer-events="none" />
                     <line x1={f1(hx - r * 0.5)} y1={f1(hy)} x2={f1(hx + r * 0.5)} y2={f1(hy)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />
                     <line x1={f1(hx)} y1={f1(hy - r * 0.5)} x2={f1(hx)} y2={f1(hy + r * 0.5)} stroke={UC_COLORS.accent} stroke-width={f1(1.6 / zz)} pointer-events="none" />

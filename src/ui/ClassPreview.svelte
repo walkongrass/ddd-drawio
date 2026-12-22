@@ -21,8 +21,19 @@
     import { innermostPackageAt } from "@/model/drawio/placement";
     import { legalizeModel, type LegalizeOptions, type LegalizeResult } from "@/model/drawio/avoidance";
     import { freezePackageDrag, type PackageDragPins } from "@/model/drawio/packageDrag";
+    import {
+        applyClassGroupMove,
+        snapshotClassGroupMove,
+        type ClassGroupStart
+    } from "@/model/drawio/groupMove";
     import { moveRoutePoint, nearestRouteSegment, translateRouteSegment } from "@/model/drawio/routeEdit";
     import { LAYOUT_COORD_MAX, LAYOUT_COORD_MIN } from "@/model/uml/normalize";
+    import {
+        classMultiItemOf,
+        sameSelectionItem,
+        toggleMultiSelection,
+        type ClassMultiItem
+    } from "@/model/uml/multiSelection";
     import { findClassifier, findPackage, type Selection } from "@/model/uml/operations";
     import { memberFontStyle, type ParsedMember } from "@/model/uml/parseMember";
     import type { Classifier, ClassifierLayoutOverride, Model, ModelLayout, PackageLayoutOverride, RelationKind, RoutePoint } from "@/model/uml/types";
@@ -46,7 +57,12 @@
         onDeleteRelationRoutePoint,
         onToast,
         onDraggingChange,
-        zoom = 1
+        zoom = 1,
+        multiSelection = null,
+        onMultiChange,
+        onMultiClear,
+        onOpenQuickCreateMenu,
+        onGroupMoveCommit
     }: {
         model: Model;
         selection: Selection | null;
@@ -69,6 +85,16 @@
         onDraggingChange?: (dragging: boolean) => void;
         /** Pure view zoom factor (1 = 100%); never persisted or exported. */
         zoom?: number;
+        /** 0.10.0 §23.2.1: active class-diagram multi-selection (ordered, ≥ 2 entries, synced with the primary selection). */
+        multiSelection?: ClassMultiItem[] | null;
+        /** 0.10.0 §23.2.2: Shift+click toggle result (primary selection + multi set) written to the panel state. */
+        onMultiChange?: (next: { selection: ClassMultiItem | null; multi: ClassMultiItem[] | null }) => void;
+        /** 0.10.0 §23.2.2: a plain press on an unselected element collapses (clears) the multi set. */
+        onMultiClear?: () => void;
+        /** 0.10.0 §23.3.1: link drag released on blank canvas → open the quick-create menu at the release point. */
+        onOpenQuickCreateMenu?: (menu: { sourceId: string; clientX: number; clientY: number; vx: number; vy: number }) => void;
+        /** 0.10.0 §23.2.3–§23.2.5: group drag release → commit the whole group at the delta (panel does store.update + toast). */
+        onGroupMoveCommit?: (items: ClassMultiItem[], delta: { dx: number; dy: number }) => void;
     } = $props();
 
     const english = isEnglish();
@@ -196,6 +222,28 @@
         pending: RoutePoint[] | null;
         frozen: FrozenLayoutFrame | null;
     }
+    /**
+     * 0.10.0 §23.2.3–§23.2.5: group move (selection ≥ 2, press on any selected item). The preview
+     * replays `applyClassGroupMove` on a clone of the model at the pointer delta (pins keep every
+     * outside automatic shape at its drag-start spot); the release calls `onGroupMoveCommit`.
+     */
+    interface GroupMoveDragState {
+        kind: "group-move";
+        pressType: "package" | "classifier" | "note";
+        pressId: string;
+        x0: number;
+        y0: number;
+        active: boolean;
+        items: ClassMultiItem[];
+        start: ClassGroupStart;
+        /** Raw world delta (pointer delta ÷ zoom). */
+        dx: number;
+        dy: number;
+        /** Shift + press on an already-selected item: release < 5px toggles that item out (§23.2.2 A5). */
+        toggleOut: ClassMultiItem | null;
+        /** Plain (non-Shift) press on a selected item: release < 5px collapses to a plain single selection. */
+        collapseOnClick: boolean;
+    }
     type DragState =
         | LinkDragState
         | NodeMoveDragState
@@ -204,7 +252,8 @@
         | PkgResizeDragState
         | NodeResizeDragState
         | RouteMoveDragState
-        | RoutePointDragState;
+        | RoutePointDragState
+        | GroupMoveDragState;
     let drag = $state<DragState | null>(null);
 
     // ---- v1.6 §13 (0.4.0 F2): ＋ handle hover grace + hit enhancement (screen px; ÷ zoom in world units) ----
@@ -222,6 +271,13 @@
     const layout = $derived.by(() => {
         const lang = currentExportLang();
         if (drag && drag.active) {
+            if (drag.kind === "group-move") {
+                // 0.10.0 §23.2.3: live 1:1 group preview — replay the kernel on a clone at the pointer delta
+                // (pins keep every outside automatic shape at its drag-start spot; no real-time yield).
+                const work: Model = JSON.parse(JSON.stringify(model)) as Model;
+                applyClassGroupMove(work, drag.start, drag.items, { dx: drag.dx, dy: drag.dy });
+                return computeClassLayout(work, lang);
+            }
             if ((drag.kind === "pkg-move" || drag.kind === "pkg-resize") && drag.pending) {
                 // v1.11 §2.5 (task #102): the frozen frame also pins the ancestors' automatic own nodes
                 // (frozen.nodeOverrides) so a widening parent does not re-centre its column mid-drag.
@@ -909,8 +965,11 @@
         return { size, hit, dirs };
     }
 
+    /** 0.10.0 §23.2.7: multi-selection active (≥ 2 selected) → hide resize handles / ＋ handles / waypoint handles. */
+    const multiOn = $derived(multiSelection !== null && multiSelection.length >= 2);
+
     const pkgHandles = $derived.by(() => {
-        if (selection?.type !== "package") {
+        if (multiOn || selection?.type !== "package") {
             return null;
         }
         const b = layout.pkgBoxes[selection.id];
@@ -923,7 +982,7 @@
     // v0.2.0 §10.10: a selected class / interface shows its own 8 resize handles (a selected package
     // only shows the package handles; nothing is shown when nothing is selected).
     const nodeHandles = $derived.by(() => {
-        if (selection?.type !== "classifier") {
+        if (multiOn || selection?.type !== "classifier") {
             return null;
         }
         const b = layout.boxes[selection.id];
@@ -937,7 +996,7 @@
     // (or while a route drag is in flight — during the drag they render from the transient pending
     // waypoints through the layout, so they never disappear while dragging).
     const routeHandles = $derived.by(() => {
-        if (selection?.type !== "relation") {
+        if (multiOn || selection?.type !== "relation") {
             return null;
         }
         const id = selection.id;
@@ -1043,6 +1102,138 @@
         event.preventDefault();
     }
 
+    // ---- 0.10.0 §23.2 multi-select + group move (ClassPreview side) ----
+
+    /**
+     * Resolves a Shift+click target to a multi item (§23.2.2 A1): note label / dashed note link,
+     * class / interface, package. Handles (resize / ＋ / waypoint), relations and blank canvas → null
+     * (Shift + click = no reaction, selection unchanged).
+     */
+    function shiftMultiItemAt(closest: (selector: string) => Element | null): ClassMultiItem | null {
+        if (
+            closest(".uml-lnk-dot") !== null ||
+            closest("[data-lnk-hit]") !== null ||
+            closest("[data-node-handle]") !== null ||
+            closest("[data-pkg-handle]") !== null ||
+            closest("[data-route-point]") !== null
+        ) {
+            return null;
+        }
+        const noteEl = closest("[data-note]");
+        if (noteEl) {
+            const id = noteEl.getAttribute("data-note") ?? "";
+            return (model.notes ?? []).some((note) => note.id === id) ? { type: "note", id } : null;
+        }
+        const noteLinkEl = closest("[data-note-link]");
+        if (noteLinkEl) {
+            const id = noteLinkEl.getAttribute("data-note-link") ?? "";
+            return (model.notes ?? []).some((note) => note.id === id) ? { type: "note", id } : null;
+        }
+        const nodeEl = closest("[data-node]");
+        if (nodeEl) {
+            const id = nodeEl.getAttribute("data-node") ?? "";
+            return classifierOf(id) ? { type: "classifier", id } : null;
+        }
+        const pkgEl = closest("[data-pkg]");
+        if (pkgEl) {
+            const id = pkgEl.getAttribute("data-pkg") ?? "";
+            return findPackage(model, id) ? { type: "package", id } : null;
+        }
+        return null;
+    }
+
+    /** Starts a group-move drag state with the drag-start snapshot (§23.2.3). */
+    function startGroupDrag(
+        event: PointerEvent,
+        pressType: "package" | "classifier" | "note",
+        pressId: string,
+        items: ClassMultiItem[],
+        toggleOut: ClassMultiItem | null,
+        collapseOnClick = false
+    ): void {
+        const lang = currentExportLang();
+        const start = snapshotClassGroupMove(model, computeClassLayout(model, lang));
+        drag = {
+            kind: "group-move",
+            pressType,
+            pressId,
+            x0: event.clientX,
+            y0: event.clientY,
+            active: false,
+            items,
+            start,
+            dx: 0,
+            dy: 0,
+            toggleOut,
+            collapseOnClick
+        };
+        window.addEventListener("pointermove", onDragMove);
+        window.addEventListener("pointerup", onDragUp);
+        window.addEventListener("pointercancel", onDragCancel);
+        event.preventDefault();
+    }
+
+    /**
+     * Shift + left click (§23.2.1 / §23.2.2 / AC-339 / AC-343 / AC-347):
+     * - on a selected item while a multi set is active → press starts a group drag (≥ 5px);
+     *   a release without moving toggles that item out;
+     * - on a selected item when only a plain single selection exists → toggles it out at once;
+     * - on an unselected item → joins immediately (becomes the primary selection); when the set
+     *   then holds ≥ 2 items a group drag starts (dragging moves the group including the new item,
+     *   releasing without moving simply keeps the added item).
+     */
+    function handleShiftPointerDown(event: PointerEvent, closest: (selector: string) => Element | null): void {
+        const item = shiftMultiItemAt(closest);
+        if (!item) {
+            return;
+        }
+        event.preventDefault();
+        const active = multiOn ? (multiSelection ?? []) : null;
+        const primary = active ? active[active.length - 1] : classMultiItemOf(selection);
+        if (isItemInActiveSelection(item)) {
+            if (active) {
+                startGroupDrag(event, item.type, item.id, active.slice(), item);
+            } else {
+                onMultiChange?.(toggleMultiSelection<ClassMultiItem>(null, primary, item));
+            }
+            return;
+        }
+        const next = toggleMultiSelection<ClassMultiItem>(active, primary, item);
+        onMultiChange?.(next);
+        if (next.multi) {
+            startGroupDrag(event, item.type, item.id, next.multi, null);
+        }
+    }
+
+    /** 0.10.0 §23.2.2 (A5): the drop chip is shown only for the pressed item of a group drag (classifier only). */
+    function groupMoveChip(state: GroupMoveDragState): { text: string; kind: MoveChipKind; x: number; y: number; w: number; h: number; bg: string } | null {
+        if (state.pressType !== "classifier") {
+            return null;
+        }
+        const startBox = state.start.boxes[state.pressId];
+        if (!startBox) {
+            return null;
+        }
+        const cx = startBox.x + startBox.w / 2 + state.dx;
+        const cy = startBox.y + startBox.h / 2 + state.dy;
+        const target = innermostPackageAt(model, state.start.pkgBoxes, { x: cx, y: cy });
+        const current = state.start.classifierPkg[state.pressId] ?? null;
+        const base = moveChip(target, current);
+        const w = Math.round(estTextWidth(base.text, 11.5)) + 18;
+        const h = 22;
+        const bx = startBox.x + state.dx;
+        const by = startBox.y + state.dy;
+        let x = bx + startBox.w + 10;
+        let y = by + 4;
+        if (x + w > layout.width - 4) {
+            x = Math.max(4, bx - w - 10);
+        }
+        x = Math.max(4, x);
+        y = Math.max(4, Math.min(y, layout.height - h - 4));
+        const bg = base.kind === "out" ? "#b45309" : base.kind === "free" ? "#475569" : "#2563eb";
+        return { ...base, x, y, w, h, bg };
+    }
+
     function onPointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
             return;
@@ -1059,11 +1250,26 @@
                 lnkRelease(lnkLastPt ? { ...lnkLastPt } : null);
             }
         }
+        // 0.10.0 §23.2.2 (A1): Shift + left click toggles the multi-selection of an element; handles,
+        // relations and blank canvas are ignored (selection unchanged).
+        if (event.shiftKey) {
+            handleShiftPointerDown(event, closest);
+            return;
+        }
         // v1.5 §11.4: the notes layer is topmost — [data-note] (drag / select) and [data-note-link]
         // (dashed-line hit area → select only) are handled before handles / nodes / edges / packages.
         const noteEl = closest("[data-note]");
         if (noteEl) {
             const noteId = noteEl.getAttribute("data-note") ?? "";
+            // 0.10.0 §23.2.3 (AC-345 / AC-346): pressing a selected note while a multi set is active
+            // starts a group drag; pressing an unselected note collapses the multi set (single drag).
+            if (multiOn && isMultiMember("note", noteId)) {
+                startGroupDrag(event, "note", noteId, (multiSelection ?? []).slice(), null, true);
+                return;
+            }
+            if (multiOn) {
+                onMultiClear?.();
+            }
             const box = layout.noteBoxes[noteId];
             drag = {
                 kind: "note-move",
@@ -1201,6 +1407,15 @@
                 startLinkDrag(sourceId, event);
                 return;
             }
+            // 0.10.0 §23.2.3: pressing a selected class / interface while a multi set is active starts a
+            // group drag; pressing an unselected one collapses the multi set → plain single drag.
+            if (multiOn && isMultiMember("classifier", sourceId)) {
+                startGroupDrag(event, "classifier", sourceId, (multiSelection ?? []).slice(), null, true);
+                return;
+            }
+            if (multiOn) {
+                onMultiClear?.();
+            }
             // Node body → free positioning + package ownership drag (spec v1.3 §2.9).
             const box = layout.boxes[sourceId];
             drag = {
@@ -1253,6 +1468,12 @@
         const pkgEl = closest("[data-pkg]");
         if (pkgEl) {
             const pid = pkgEl.getAttribute("data-pkg") ?? "";
+            // 0.10.0 §23.2.3: pressing a selected package while a multi set is active starts a group drag
+            // (selection kept); any other package press selects it plainly (clears the multi set).
+            if (multiOn && isMultiMember("package", pid)) {
+                startGroupDrag(event, "package", pid, (multiSelection ?? []).slice(), null, true);
+                return;
+            }
             onSelect({ type: "package", id: pid });
             const geo = packageStartGeometry(pid);
             if (geo) {
@@ -1310,6 +1531,20 @@
             return;
         }
         const scale = zoom > 0 ? zoom : 1;
+        if (drag.kind === "group-move") {
+            // 0.10.0 §23.2.3 (AC-345): ≥ 5px activates the 1:1 group preview (÷ zoom); only the pressed
+            // item shows the ownership chip (groupMoveChip in the template).
+            if (!drag.active) {
+                if (dist < 5) {
+                    return;
+                }
+                drag.active = true;
+                enterDragView();
+            }
+            drag.dx = (event.clientX - drag.x0) / scale;
+            drag.dy = (event.clientY - drag.y0) / scale;
+            return;
+        }
         if (drag.kind === "node-move") {
             // node-move (v1.3): the node itself follows the pointer 1:1 (÷ zoom) with a frozen scene;
             // the drop target is the innermost package under the pointer (geometric hit).
@@ -1418,6 +1653,26 @@
         if (state.kind === "link") {
             // v1.6 §13.6: re-evaluate the hover at the release point (node → shows after 90ms, else 400ms grace).
             lnkRelease({ x: event.clientX, y: event.clientY });
+        }
+        if (state.kind === "group-move") {
+            // 0.10.0 §23.2.2 (A5) / §23.2.3–§23.2.5: release < 5px = toggle out (Shift press on a selected
+            // item) or collapse to a plain single selection (plain press); ≥ 5px = commit the whole group.
+            if (!state.active) {
+                if (state.toggleOut) {
+                    // Shift + press on a selected item, release < 5px → toggle it out.
+                    const active = state.items;
+                    const primary = active[active.length - 1];
+                    onMultiChange?.(toggleMultiSelection<ClassMultiItem>(active, primary, state.toggleOut));
+                } else if (state.collapseOnClick) {
+                    // Plain click on a selected item → collapse to a plain single selection.
+                    onSelect({ type: state.pressType, id: state.pressId });
+                }
+                // Shift + press on an unselected item: the item was already added on press — pure add.
+                return;
+            }
+            leaveDragView();
+            onGroupMoveCommit?.(state.items, { dx: state.dx, dy: state.dy });
+            return;
         }
         if (state.kind === "pkg-move" || state.kind === "pkg-resize") {
             if (!state.active || !state.pending) {
@@ -1619,7 +1874,25 @@
         }
         const targetId = nodeUnderPoint(event.clientX, event.clientY);
         if (!targetId) {
-            onToast(t("toastLinkBlank"));
+            // 0.10.0 §23.3.1 (B2) / §23.3.3 (B4): releasing「＋」on blank canvas opens the quick-create menu
+            // at the release point (page coordinates of the fresh layout); releasing outside the canvas
+            // (right panel / toolbar / other panes) keeps the existing cancel hint toast.
+            const rect = svgEl?.getBoundingClientRect();
+            const inside =
+                !!rect &&
+                rect.width > 0 &&
+                rect.height > 0 &&
+                event.clientX >= rect.left &&
+                event.clientX <= rect.right &&
+                event.clientY >= rect.top &&
+                event.clientY <= rect.bottom;
+            if (inside && rect) {
+                const freshLayout = computeClassLayout(model, currentExportLang());
+                const v = clientToViewPoint(rect, zoom, freshLayout.width, event.clientX, event.clientY);
+                onOpenQuickCreateMenu?.({ sourceId: state.sourceId, clientX: event.clientX, clientY: event.clientY, vx: v.x, vy: v.y });
+            } else {
+                onToast(t("toastLinkBlank"));
+            }
             return;
         }
         if (targetId === state.sourceId) {
@@ -1759,18 +2032,29 @@
         return UML_COLORS.accent;
     }
 
+    /** 0.10.0 §23.2.7 (AC-341): every multi-selected item gets the existing single-selection highlight. */
+    function isMultiMember(type: ClassMultiItem["type"], id: string): boolean {
+        return multiOn && (multiSelection ?? []).some((it) => it.type === type && it.id === id);
+    }
     function isSelectedPkg(id: string): boolean {
-        return selection?.type === "package" && selection.id === id;
+        return (selection?.type === "package" && selection.id === id) || isMultiMember("package", id);
     }
     function isSelectedNode(id: string): boolean {
-        return selection?.type === "classifier" && selection.id === id;
+        return (selection?.type === "classifier" && selection.id === id) || isMultiMember("classifier", id);
     }
     function isSelectedEdge(id: string): boolean {
         return selection?.type === "relation" && selection.id === id;
     }
 
     function isSelectedNote(id: string): boolean {
-        return selection?.type === "note" && selection.id === id;
+        return (selection?.type === "note" && selection.id === id) || isMultiMember("note", id);
+    }
+    /** True when the item belongs to the current active selection set (multi set, or the plain single selection). */
+    function isItemInActiveSelection(item: ClassMultiItem): boolean {
+        if (multiOn) {
+            return (multiSelection ?? []).some((it) => sameSelectionItem(it, item));
+        }
+        return !!selection && selection.type !== "relation" && sameSelectionItem(selection, item);
     }
     function nodeHighlight(id: string): "lnk-ok" | "lnk-bad" | null {
         if (!drag || drag.kind !== "link" || !drag.active || drag.hoverId !== id) {
@@ -1797,7 +2081,7 @@
     {#each layout.pkgOrder as pid (pid)}
         {@const pkgBox = layout.pkgBoxes[pid]}
         {#if pkgBox}
-            <g class="uml-pkg-frame" class:is-selected={isSelectedPkg(pid)} class:drop-ok={isDropTarget(pid)} data-pkg={pid}>
+            <g class="uml-pkg-frame" class:is-selected={isSelectedPkg(pid)} class:is-multi={isMultiMember("package", pid)} class:drop-ok={isDropTarget(pid)} data-pkg={pid}>
                 <rect
                     class="uml-pkg-box"
                     x={pkgBox.x}
@@ -1930,10 +2214,11 @@
             <g
                 class="uml-node"
                 class:is-selected={isSelectedNode(classifier.id)}
-                class:lnk-visible={lnkVisibleId === classifier.id}
+                class:is-multi={isMultiMember("classifier", classifier.id)}
+                class:lnk-visible={!multiOn && lnkVisibleId === classifier.id}
                 class:lnk-ok={nodeHighlight(classifier.id) === "lnk-ok"}
                 class:lnk-bad={nodeHighlight(classifier.id) === "lnk-bad"}
-                class:lnk-source={linkSource}
+                class:lnk-source={!multiOn && linkSource}
                 class:iface={isIface}
                 class:class={!isIface}
                 data-node={classifier.id}
@@ -2103,8 +2388,8 @@
             {#if box && metrics}
                 <circle
                     class="uml-lnk-hit"
-                    class:is-on={lnkVisibleId === classifier.id}
-                    class:is-sel={isSelectedNode(classifier.id)}
+                    class:is-on={!multiOn && lnkVisibleId === classifier.id}
+                    class:is-sel={!multiOn && isSelectedNode(classifier.id)}
                     data-lnk-hit={classifier.id}
                     cx={f1(box.x + box.w)}
                     cy={f1(box.y + metrics.headerH / 2)}
@@ -2169,6 +2454,26 @@
         </g>
     {/if}
 
+    <!-- 0.10.0 §23.2.2 (A5): group drag — only the pressed item shows the ownership chip (class / interface). -->
+    {#if drag && drag.kind === "group-move" && drag.active}
+        {@const gchip = groupMoveChip(drag)}
+        {#if gchip}
+            <g class="uml-node-chip" data-testid="group-chip" data-kind={gchip.kind} pointer-events="none">
+                <rect data-role="chip-bg" x={f1(gchip.x)} y={f1(gchip.y)} width={gchip.w} height={gchip.h} rx="6" fill={gchip.bg} />
+                <text
+                    data-role="chip-text"
+                    x={f1(gchip.x + gchip.w / 2)}
+                    y={f1(gchip.y + gchip.h / 2 + 0.5)}
+                    text-anchor="middle"
+                    dominant-baseline="central"
+                    font-size="11.5"
+                    font-weight="600"
+                    fill="#ffffff">{gchip.text}</text
+                >
+            </g>
+        {/if}
+    {/if}
+
     <!-- v1.5 §11.2: notes layer — topmost SVG layer (after the handles). Dashed links are drawn
          first (a 10px transparent hit area + the visible purple dashed line), then every note label
          box (rx=4 rounded rect + one <tspan> per pre-wrapped line). -->
@@ -2201,7 +2506,7 @@
         {@const box = layout.noteBoxes[note.id]}
         {@const lines = layout.noteLines[note.id] ?? []}
         {#if box}
-            <g class="uml-note" class:is-selected={isSelectedNote(note.id)} data-note={note.id}>
+            <g class="uml-note" class:is-selected={isSelectedNote(note.id)} class:is-multi={isMultiMember("note", note.id)} data-note={note.id}>
                 <rect
                     class="uml-note-box"
                     x={f1(box.x)}

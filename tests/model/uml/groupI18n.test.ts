@@ -58,8 +58,8 @@ describe("0.10.0 §23.5 i18n keys (AC-374 / AC-378)", () => {
         expect(zh.ucCanvasHint.startsWith("双击空白新建")).toBe(true);
     });
 
-    it("keeps zh / en key sets aligned (586 keys per locale)", () => {
+    it("keeps zh / en key sets aligned (592 keys per locale)", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        expect(Object.keys(zh)).toHaveLength(586);
+        expect(Object.keys(zh)).toHaveLength(592);
     });
 });
