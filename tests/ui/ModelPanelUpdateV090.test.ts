@@ -386,7 +386,7 @@ describe("0.9.0 D4 i18n — 9 update keys with the exact §22.6.1 copy (AC-336)"
             expect(zhMessages[key], `zh ${key}`).toBe(zh[key]);
             expect(enMessages[key], `en ${key}`).toBe(en[key]);
         }
-        expect(Object.keys(zhMessages)).toHaveLength(568);
-        expect(Object.keys(enMessages)).toHaveLength(568);
+        expect(Object.keys(zhMessages)).toHaveLength(586);
+        expect(Object.keys(enMessages)).toHaveLength(586);
     });
 });
