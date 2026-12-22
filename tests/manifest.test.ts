@@ -88,7 +88,7 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.11.0)", () =
         expect(readmeZh).toContain("不做框选，无撤销 / 重做");
         expect(readmeEn).toContain("No marquee selection and no undo / redo");
         // 0.11.0: undo / redo + resize keeps inner shapes + bounded-context naming + line-style shortcuts (spec v1.16 §24.8)
-        expect(readmeZh).toContain("0.11.0 撤销 / 重做、调整包大小内部不动、「限界上下文」称呼与连线样式快捷键");
+        expect(readmeZh).toContain("0.11.0 撤销 / 重做、调整限界上下文大小内部不动、「限界上下文」称呼与连线样式快捷键");
         expect(readmeEn).toContain('0.11.0 undo / redo, resize keeps inner shapes, "bounded context" naming');
         expect(readmeZh).toContain("兼容说明（0.11.0）");
         expect(readmeEn).toContain("Compatibility (0.11.0)");

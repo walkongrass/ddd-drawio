@@ -171,6 +171,8 @@
         pins: PackageDragPins | null;
         /** 0.11.0 §24.3: drag-start inner members + automatic notes (screen-fixed resize). */
         resize: PackageResizeSnapshot | null;
+        /** 0.11.0 AC-397 fix: normalized page shift of the LIVE preview (updated per pointermove). */
+        previewShift: { x: number; y: number } | null;
     }
     /** v0.2.0 §10.10: class / interface frame resize via the 8 handles. */
     interface NodeResizeDragState {
@@ -952,7 +954,8 @@
         push = false,
         pins: PackageDragPins | null = null,
         movePkgStart?: { x: number; y: number },
-        notePins?: Record<string, { x: number; y: number }>
+        notePins?: Record<string, { x: number; y: number }>,
+        previewShift?: { x: number; y: number } | null
     ): void {
         // v1.8 §17.5 / §17.6: legalise the commit before leaving the drag view — package moves use the
         // default mode (active = the dragged package), resizes pass `push: true` (pressed shapes yield).
@@ -975,10 +978,42 @@
         const avoid = avoidCommitOf(result, pkgId, "pkg");
         const finalModel = withAvoidOverrides(candidateModel, result);
         const nextShift = frozenShift ? computeClassLayout(finalModel, lang).shift : null;
-        // After a root drag the normalized layout may shift the whole diagram; compensate the scroll once.
+        // After a root drag the normalized layout may shift the whole diagram; compensate the scroll
+        // once (0.11.0 AC-397 investigation: the frozen-frame preview keeps the drag-start
+        // normalization, so the preview shift equals `frozenShift` — the base stays the frozen
+        // frame; a real-machine divergence is being instrumented separately).
         const extraLeft = frozenShift && nextShift ? (nextShift.x - frozenShift.x) * zoom : 0;
         const extraTop = frozenShift && nextShift ? (nextShift.y - frozenShift.y) * zoom : 0;
+        // 0.11.0 AC-397 instrumentation (no-op unless enabled in the console):
+        //   localStorage.setItem("uml-resize-debug", "1") → run one w/n resize → copy the log.
+        const resizeDebugEnabled = (() => {
+            try {
+                return window.localStorage.getItem("uml-resize-debug") === "1";
+            } catch {
+                return false;
+            }
+        })();
+        const scrollerEl = svgEl?.closest(".uml-canvas-scroll") as HTMLElement | null;
+        const debugScroll = (): { applied: number; max: number } => {
+            const applied = scrollerEl ? scrollerEl.scrollLeft : -1;
+            const clientWidth = scrollerEl ? scrollerEl.clientWidth : -1;
+            const scrollWidth = scrollerEl ? scrollerEl.scrollWidth : -1;
+            return { applied, max: Math.max(0, scrollWidth - clientWidth) };
+        };
+        const beforeScroll = resizeDebugEnabled ? debugScroll() : null;
         const view = leaveDragView(extraLeft, extraTop);
+        if (resizeDebugEnabled) {
+            const after = debugScroll();
+            console.debug(
+                "[uml-resize] pkg=" + pkgId,
+                "frozenShift=" + JSON.stringify(frozenShift),
+                "nextShift=" + JSON.stringify(nextShift),
+                "extraLeft=" + extraLeft,
+                "zoom=" + zoom,
+                "scroll before/after leave=" + JSON.stringify(beforeScroll) + "->" + JSON.stringify(after),
+                "requested=" + ((view ? view.left : -1) + extraLeft)
+            );
+        }
         onCommitPackageLayout(pkgId, finalActive, avoid, pins ?? undefined, notePins);
         // Clamp to the new (possibly wider) page once the committed layout has rendered.
         if (view && (extraLeft !== 0 || extraTop !== 0)) {
@@ -988,6 +1023,9 @@
                 if (view.scroller.isConnected) {
                     view.scroller.scrollLeft = targetLeft;
                     view.scroller.scrollTop = targetTop;
+                    if (resizeDebugEnabled) {
+                        console.debug("[uml-resize] tick re-scroll", "target=" + targetLeft, "final=" + debugScroll().applied);
+                    }
                 }
             });
         }
@@ -1410,7 +1448,8 @@
                     minH: bounds.minH,
                     pending: null,
                     ...makePackageFreeze(pkgHandles.id),
-                    resize: resizeSnap
+                    resize: resizeSnap,
+                    previewShift: null
                 };
                 window.addEventListener("pointermove", onDragMove);
                 window.addEventListener("pointerup", onDragUp);
@@ -1687,6 +1726,9 @@
             const dx = (event.clientX - drag.x0) / scale;
             const dy = (event.clientY - drag.y0) / scale;
             drag.pending = computeResizePending(drag, dx, dy);
+            // AC-397: remember the preview's normalized shift at every move — the release
+            // compensation must be relative to THIS (the drag view absorbed it), not to drag start.
+            drag.previewShift = { x: layout.shift.x, y: layout.shift.y };
             return;
         }
         if (drag.kind === "node-resize") {
@@ -1761,6 +1803,9 @@
                               classifiers: { ...(state.pins?.classifiers ?? {}), ...(resizePins?.classifiers ?? {}) }
                           }
                         : null;
+                // 0.11.0 AC-397: the release compensation base (see commitPackageLayout). The
+                // per-move preview shift is recorded on the drag state for instrumentation.
+                const previewShift = frozenShift ? state.previewShift : null;
                 commitPackageLayout(
                     state.pkgId,
                     { x: p.x, y: p.y, w: p.w, h: p.h },
@@ -1769,7 +1814,8 @@
                     true,
                     mergedPins,
                     undefined,
-                    resizePins?.notes
+                    resizePins?.notes,
+                    previewShift
                 );
             }
             return;

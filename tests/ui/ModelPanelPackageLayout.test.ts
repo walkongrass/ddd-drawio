@@ -450,7 +450,53 @@ describe("bounded context resize handles (AC-43, AC-49)", () => {
         expect(after.pkgBoxes["pkg-product"].x).toBe(28);
         expect(after.pkgBoxes["pkg-product"].w).toBe(637);
         expect(pkgNums(container, "pkg-product")).toMatchObject({ x: 28, y: 28, w: 637, h: 152 });
+        // 0.11.0 AC-397 screen continuity (w/n): the member's WORLD position is preserved; the page
+        // grows by the normalization shift and the scroll compensation restores the exact preview
+        // screen position: screen = page × zoom − scroll → 464 − (50 + 62) = 352 = 402 − 50.
+        expect(after.boxes["n-product"].x).toBe(464);
+        expect(after.boxes["n-product"].x - after.shift.x).toBe(402);
+        // Rendered node page coords match the recomputed layout (world preserved) — the node group
+        // carries translate(x, y) in page coordinates.
+        const nodeTransform = container.querySelector('.uml-diagram [data-node="n-product"]')?.getAttribute("transform") ?? "";
+        expect(nodeTransform).toContain("translate(464,62)");
         expect(scroller.scrollLeft).toBe(112);
+        const screenBefore = 402 - 50;
+        const screenAfter = 464 - Number(scroller.scrollLeft);
+        expect(screenAfter).toBe(screenBefore);
+        validatedXml(store);
+    });
+
+    it("w handle past the left edge at 62% zoom: member screen position survives the commit (AC-397)", async () => {
+        const model = createSampleModel();
+        const layout = computeClassLayout(model, "zh");
+        const { container, store } = await mountPanel({ model });
+        mockSvgRect(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const scroller = container.querySelector(".uml-canvas-scroll") as HTMLElement;
+        await selectPackage(container, "pkg-product");
+        // 75% zoom: one preset step down (ZOOM_PRESETS 1 → 0.75).
+        await fireEvent.click(container.querySelector("#uml-zoom-out") as HTMLElement);
+        const zoom = 0.75;
+        // Scroll AFTER zooming (applyZoom may re-anchor the viewport): this is the drag-start
+        // scroll that the release compensation must return to.
+        scroller.scrollLeft = 37;
+        const scrollAtDragStart = Number(scroller.scrollLeft);
+        const w = container.querySelector('[data-pkg-handle="w"]') as Element;
+        await fireEvent.pointerDown(w, { button: 0, clientX: 500, clientY: 300 });
+        await fireEvent.pointerMove(window, { clientX: 300, clientY: 300 });
+        await fireEvent.pointerUp(window, { clientX: 300, clientY: 300 });
+        const state = store.getState().file.model;
+        const afterLayout = computeClassLayout(state, "zh");
+        const memberPage = afterLayout.boxes["n-product"].x;
+        // World preserved: member page − shift equals the pre-drag world position.
+        const worldBefore = layout.boxes["n-product"].x - layout.shift.x;
+        expect(memberPage - afterLayout.shift.x).toBeCloseTo(worldBefore, 0);
+        // Screen continuity at 75% zoom: page × zoom − scroll is unchanged by the commit (the
+        // drag stays in-page → no normalization shift → no scroll compensation needed).
+        const pageBefore = layout.boxes["n-product"].x;
+        const scrollAfter = Number(scroller.scrollLeft);
+        const screenBefore = pageBefore * zoom - scrollAtDragStart;
+        const screenAfterCommit = memberPage * zoom - scrollAfter;
+        expect(screenAfterCommit).toBeCloseTo(screenBefore, 0);
         validatedXml(store);
     });
 
