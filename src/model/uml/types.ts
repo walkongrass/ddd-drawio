@@ -92,6 +92,75 @@ export interface Model {
      * Storage envelope stays schemaVersion 4.
      */
     useCase?: UseCaseDiagram;
+    /**
+     * 0.12.0 (spec v1.17 §25.3): optional sequence diagrams stored in the same project file.
+     * Array order = tree order = export page order. Present only when the array is non-empty
+     * (empty arrays drop the key → class-only / class + use case projects stay byte-identical).
+     * Storage envelope stays schemaVersion 4.
+     */
+    sequence?: SequenceDiagram[];
+}
+
+// ---- Sequence diagram (spec v1.17 §25.3, v0.12.0) ----
+
+export const SEQ_MESSAGE_KINDS = ["sync", "async", "reply"] as const;
+
+export type SeqMessageKind = (typeof SEQ_MESSAGE_KINDS)[number];
+
+export function isSeqMessageKind(value: unknown): value is SeqMessageKind {
+    return typeof value === "string" && (SEQ_MESSAGE_KINDS as readonly string[]).includes(value);
+}
+
+/** One-way reference from a sequence participant to a class-diagram classifier or use case diagram use case (E1–E6). */
+export interface SeqParticipantRef {
+    kind: "classifier" | "usecase";
+    id: string;
+}
+
+/** One sequence diagram participant (header box + lifeline). Export cell ids seq-participant-{id} / seq-lifeline-{id}. */
+export interface SeqParticipant {
+    /** Prefix sp-; unique within the diagram (shared namespace with messages / notes). */
+    id: string;
+    /** Required, <= 40 code points; snapshot of the referenced object's name when `ref` is set. */
+    name: string;
+    /** Optional one-way reference; dropped by normalize when the target no longer exists (the name snapshot is kept). */
+    ref?: SeqParticipantRef;
+}
+
+/** One sequence message (sync call / async call / reply). Export cells seq-msg-{id} + seq-msg-label-{id}. */
+export interface SeqMessage {
+    /** Prefix sm-; unique within the diagram. */
+    id: string;
+    kind: SeqMessageKind;
+    /** Participant id; sync / async may target itself (self-call), reply may not. */
+    fromId: string;
+    toId: string;
+    /** Required (trim non-empty), <= 60 code points. */
+    label: string;
+}
+
+/** One note anchored to the top (messageId = null) or below a message row. Export cell seq-note-{id}. */
+export interface SeqNote {
+    /** Prefix sn-; unique within the diagram. */
+    id: string;
+    /** Required, <= 200 code points (normalized like class-diagram notes). */
+    text: string;
+    /** Anchor message id, or null = top of the diagram (before the first message). */
+    messageId: string | null;
+}
+
+/** One sequence diagram (model.sequence[], spec v1.17 §25.3.1). No manual layout field in v1. */
+export interface SequenceDiagram {
+    /** Prefix sd-; unique across model.sequence. */
+    id: string;
+    /** Required, <= 40 code points; export page name. */
+    name: string;
+    /** Array order = left-to-right columns. */
+    participants: SeqParticipant[];
+    /** Array order = top-to-bottom rows. */
+    messages: SeqMessage[];
+    /** Present only when non-empty. */
+    notes?: SeqNote[];
 }
 
 // ---- Use case diagram (spec v1.10 §20.1, v0.7.0) ----

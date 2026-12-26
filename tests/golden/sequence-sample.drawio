@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-20T09:00:00.000Z" agent="siyuan-uml-class-diagram" version="24.7.17" type="device">
+  <diagram id="sequence-diagram-sd-order" name="下单流程">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="646" pageHeight="436" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="seq-participant-sp-customer" value="顾客" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=12;fontColor=#1f2328;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="28" y="28" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-participant-sp-order" value="订单服务" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=12;fontColor=#1f2328;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="199" y="28" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-participant-sp-stock" value="库存服务" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=12;fontColor=#1f2328;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="350" y="28" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-participant-sp-pay" value="支付网关" style="rounded=1;arcSize=22;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=12;fontColor=#1f2328;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="498" y="28" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-lifeline-sp-customer" value="" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#6c8ebf;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="88" y="64" as="sourcePoint" />
+            <mxPoint x="88" y="408" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-lifeline-sp-order" value="" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#6c8ebf;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="259" y="64" as="sourcePoint" />
+            <mxPoint x="259" y="408" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-lifeline-sp-stock" value="" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#6c8ebf;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="410" y="64" as="sourcePoint" />
+            <mxPoint x="410" y="408" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-lifeline-sp-pay" value="" style="edgeStyle=none;rounded=0;html=1;startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;strokeColor=#6c8ebf;strokeWidth=1.2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="558" y="64" as="sourcePoint" />
+            <mxPoint x="558" y="408" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-act-sm-1" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1;" vertex="1" parent="1">
+          <mxGeometry x="254" y="92" width="10" height="292" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-act-sm-2" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1;" vertex="1" parent="1">
+          <mxGeometry x="405" y="136" width="10" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-act-sm-4" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1;" vertex="1" parent="1">
+          <mxGeometry x="553" y="238" width="10" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-act-sm-6" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1;" vertex="1" parent="1">
+          <mxGeometry x="254" y="326" width="10" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-1" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=block;endFill=1;endSize=8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="88" y="92" as="sourcePoint" />
+            <mxPoint x="254" y="92" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-1" value="placeOrder(items)" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="110.5" y="76" width="121" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-2" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=block;endFill=1;endSize=8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="264" y="136" as="sourcePoint" />
+            <mxPoint x="405" y="136" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-2" value="reserve(items)" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="283" y="120" width="103" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-3" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="415" y="180" as="sourcePoint" />
+            <mxPoint x="254" y="180" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-3" value="reserved" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="301.5" y="164" width="66" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-4" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=block;endFill=1;endSize=8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="264" y="238" as="sourcePoint" />
+            <mxPoint x="553" y="238" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-4" value="pay(orderId, amount)" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="338.5" y="222" width="140" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-5" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="563" y="282" as="sourcePoint" />
+            <mxPoint x="254" y="282" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-5" value="paid" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="388" y="266" width="41" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-6" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=open;endFill=0;endSize=10;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="264" y="326" as="sourcePoint" />
+            <mxPoint x="264" y="344" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="300" y="326" />
+              <mxPoint x="300" y="344" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-6" value="publish OrderPlaced" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="312" y="310" width="134" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-msg-sm-7" value="" style="edgeStyle=none;rounded=0;html=1;strokeColor=#475569;strokeWidth=1.5;startArrow=none;endArrow=open;endFill=0;endSize=10;dashed=1;dashPattern=6 4;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="264" y="384" as="sourcePoint" />
+            <mxPoint x="88" y="384" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq-msg-label-sm-7" value="orderId" style="text;html=1;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#334155;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="146" y="368" width="60" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-note-sn-1" value="校验库存后发起支付" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="410" y="194" width="126" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="seq-note-sn-2" value="下单成功后异步发布领域事件" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#f5f0ff;strokeColor=#9c85d6;strokeWidth=1.2;fontSize=11.5;fontColor=#4a3a7a;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;spacingTop=4;spacingBottom=4;resizable=0;rotatable=0;" vertex="1" parent="1">
+          <mxGeometry x="259" y="340" width="172" height="28" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

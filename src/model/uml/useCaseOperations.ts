@@ -10,6 +10,7 @@
  */
 
 import { collectIds, createId } from "./ids";
+import { clearSeqRefsToUseCase } from "./sequenceOperations";
 import {
     USE_CASE_LABEL_MAX,
     USE_CASE_NAME_MAX,
@@ -475,6 +476,8 @@ export function deleteUseCase(model: Model, id: string): UseCaseDeleteImpact | n
         cleanupUseCaseLayout(useCase);
     }
     pruneEmptyUseCase(model);
+    // v1.17 §25.6 / AC-429: sequence participants referencing this use case drop their ref (name snapshot kept).
+    clearSeqRefsToUseCase(model, id);
     return { removedRelations: before - useCase.relations.length };
 }
 

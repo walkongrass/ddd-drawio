@@ -1,4 +1,4 @@
-import type { Classifier, ClassRelation, MemberLine, Model, PackageNode, UseCaseDiagram } from "./types";
+import type { Classifier, ClassRelation, MemberLine, Model, PackageNode, SequenceDiagram, UseCaseDiagram } from "./types";
 
 function lines(classifierKey: string, field: "a" | "m", texts: string[]): MemberLine[] {
     return texts.map((text, index) => ({ id: `m-${classifierKey}-${field}${index + 1}`, text }));
@@ -177,6 +177,49 @@ export function createUseCaseSample(): UseCaseDiagram {
 export function createSampleProjectModel(): Model {
     const model = createSampleModel();
     model.useCase = createUseCaseSample();
+    return model;
+}
+
+/**
+ * Built-in sequence diagram sample "下单流程" (spec v1.17 §25.8 / AC-423): 1 diagram, 4
+ * participants, 7 messages (sync ×3, async ×1 self-call, reply ×3) and 2 notes. Ids are fixed
+ * because the sequence golden files depend on them (sd-order / sp-* / sm-1..sm-7 / sn-1..sn-2).
+ */
+export function createSequenceSample(): SequenceDiagram[] {
+    return [
+        {
+            id: "sd-order",
+            name: "下单流程",
+            participants: [
+                { id: "sp-customer", name: "顾客" },
+                { id: "sp-order", name: "订单服务" },
+                { id: "sp-stock", name: "库存服务" },
+                { id: "sp-pay", name: "支付网关" }
+            ],
+            messages: [
+                { id: "sm-1", kind: "sync", fromId: "sp-customer", toId: "sp-order", label: "placeOrder(items)" },
+                { id: "sm-2", kind: "sync", fromId: "sp-order", toId: "sp-stock", label: "reserve(items)" },
+                { id: "sm-3", kind: "reply", fromId: "sp-stock", toId: "sp-order", label: "reserved" },
+                { id: "sm-4", kind: "sync", fromId: "sp-order", toId: "sp-pay", label: "pay(orderId, amount)" },
+                { id: "sm-5", kind: "reply", fromId: "sp-pay", toId: "sp-order", label: "paid" },
+                { id: "sm-6", kind: "async", fromId: "sp-order", toId: "sp-order", label: "publish OrderPlaced" },
+                { id: "sm-7", kind: "reply", fromId: "sp-order", toId: "sp-customer", label: "orderId" }
+            ],
+            notes: [
+                { id: "sn-1", text: "校验库存后发起支付", messageId: "sm-3" },
+                { id: "sn-2", text: "下单成功后异步发布领域事件", messageId: "sm-6" }
+            ]
+        }
+    ];
+}
+
+/**
+ * Full "加载示例" model (spec v1.17 §25.8): class diagram + use case diagram + sequence diagram.
+ * The older factories stay untouched so the 13 class / use case golden files remain byte-identical.
+ */
+export function createFullSampleModel(): Model {
+    const model = createSampleProjectModel();
+    model.sequence = createSequenceSample();
     return model;
 }
 

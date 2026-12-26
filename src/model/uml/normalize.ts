@@ -1,8 +1,10 @@
+import { normalizeNoteText } from "./noteText";
 import { singleLineText } from "./parseMember";
+import { normalizeSequence } from "./sequence";
 import { hasUseCaseContent, normalizeUseCase } from "./useCase";
+
 import {
     DEFAULT_RELATION_KIND,
-    LIMITS,
     MAX_ROUTE_POINTS,
     isNoteTargetKind,
     isRelationKind,
@@ -20,6 +22,8 @@ import {
     type PackageNode,
     type RoutePoint
 } from "./types";
+
+export { normalizeNoteText } from "./noteText";
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -209,21 +213,6 @@ export const LAYOUT_SIZE_MAX = 4000;
 /** v0.2.0 §10.10: classifier w / h clamp range (effective lower bound = natural content size). */
 export const CLASSIFIER_SIZE_MIN = 1;
 export const CLASSIFIER_SIZE_MAX = 100000;
-
-/**
- * Canonical note text normalization (spec v1.5 §11.1): \r\n? → \n, strip trailing whitespace on
- * every line, trim overall, truncate to LIMITS.noteText code points. Empty result = invalid note.
- */
-export function normalizeNoteText(raw: unknown): string {
-    const unified = asString(raw).replace(/\r\n?/g, "\n");
-    const trimmed = unified
-        .split("\n")
-        .map((line) => line.trimEnd())
-        .join("\n")
-        .trim();
-    const chars = Array.from(trimmed);
-    return chars.length > LIMITS.noteText ? chars.slice(0, LIMITS.noteText).join("") : trimmed;
-}
 
 /**
  * Normalizes `Model.notes` (spec v1.5 §11.1). Items are kept in array order; an item with a
@@ -447,6 +436,13 @@ export function normalizeModel(raw: unknown): Model {
     const useCase = normalizeUseCase(source.useCase);
     if (hasUseCaseContent(useCase)) {
         result.useCase = useCase;
+    }
+    // v1.17 §25.3.2: optional sequence diagrams — refs resolve against the normalized id sets
+    // (classifiers / use case useCases); the key appears only when the array is non-empty.
+    const ucIds = new Set((result.useCase?.useCases ?? []).map((node) => node.id));
+    const sequence = normalizeSequence(source.sequence, classifierIds, ucIds);
+    if (sequence.length > 0) {
+        result.sequence = sequence;
     }
     return result;
 }

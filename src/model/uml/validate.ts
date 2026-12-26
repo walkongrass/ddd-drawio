@@ -13,10 +13,11 @@ import {
     type Model,
     type RelationKind
 } from "./types";
+import { hasSequenceContent, seqRefResolves } from "./sequence";
 import { hasUseCaseContent, useCaseKindAllowed } from "./useCase";
 
-/** Empty-model gate text (spec v1.10 §20.8.4: triggered only when BOTH diagrams are empty). */
-export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界";
+/** Empty-model gate text (spec v1.17 §25.9 AC-452: triggered only when all three diagrams are empty). */
+export const EMPTY_MODEL_MESSAGE = "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界，或 1 张带参与者的时序图";
 
 export type IssueSeverity = "error";
 
@@ -27,9 +28,27 @@ export interface ValidationIssue {
     /** Indexed path into the model, e.g. "classifiers[0].name". */
     path: string;
     /** Kind of the object to locate in the UI, when the issue can be attached to one. */
-    ownerKind?: "model" | "package" | "classifier" | "relation" | "note" | "ucActor" | "ucBoundary" | "ucUseCase" | "ucRelation";
+    ownerKind?:
+        | "model"
+        | "package"
+        | "classifier"
+        | "relation"
+        | "note"
+        | "ucActor"
+        | "ucBoundary"
+        | "ucUseCase"
+        | "ucRelation"
+        | "seqDiagram"
+        | "seqParticipant"
+        | "seqMessage"
+        | "seqNote";
     /** Id of the owning object when the issue can be attached to one. */
     ownerId?: string;
+    /**
+     * v1.17 §25.5 AC-445: for sequence diagram issues — object-level issues carry the diagram id
+     * here (ownerId = participant / message / note id); diagram-level issues set both to the diagram id.
+     */
+    ownerDiagramId?: string;
     /** Human-readable message (zh-CN; UI may localize by `code`). */
     message: string;
 }
@@ -147,13 +166,23 @@ export function duplicateRelationMessage(model: Model, kind: RelationKind, fromI
  */
 export function validateModel(model: Model): ValidationIssue[] {
     const errors: ValidationIssue[] = [];
-    const error = (code: string, path: string, message: string, ownerKind?: ValidationIssue["ownerKind"], ownerId?: string): void => {
+    const error = (
+        code: string,
+        path: string,
+        message: string,
+        ownerKind?: ValidationIssue["ownerKind"],
+        ownerId?: string,
+        ownerDiagramId?: string
+    ): void => {
         const issue: ValidationIssue = { severity: "error", code, path, message };
         if (ownerKind !== undefined) {
             issue.ownerKind = ownerKind;
         }
         if (ownerId !== undefined) {
             issue.ownerId = ownerId;
+        }
+        if (ownerDiagramId !== undefined) {
+            issue.ownerDiagramId = ownerDiagramId;
         }
         errors.push(issue);
     };
@@ -220,8 +249,13 @@ export function validateModel(model: Model): ValidationIssue[] {
         }
     });
 
-    // ---- Empty model (v1.10 §20.8.4: only when BOTH diagrams are empty) ----
-    if (model.packages.length === 0 && model.classifiers.length === 0 && !hasUseCaseContent(model.useCase)) {
+    // ---- Empty model (v1.17 §25.9 AC-452: only when all three diagrams are empty) ----
+    if (
+        model.packages.length === 0 &&
+        model.classifiers.length === 0 &&
+        !hasUseCaseContent(model.useCase) &&
+        !hasSequenceContent(model.sequence)
+    ) {
         error("model.empty", "model", EMPTY_MODEL_MESSAGE, "model");
     }
 
@@ -374,6 +408,54 @@ export function validateModel(model: Model): ValidationIssue[] {
                 return;
             }
             seenUseCaseRelations.add(key);
+        });
+    }
+
+    // ---- Sequence diagrams (spec v1.17 §25.9 AC-451; guards hand-edited JSON — normalize drops these) ----
+    // Order inside the sequence section: per diagram → name → participants → messages → notes.
+    if (model.sequence) {
+        model.sequence.forEach((diagram, dIndex) => {
+            const dPath = `sequence[${dIndex}]`;
+            if ((diagram.name ?? "").trim() === "") {
+                error("seq.name.required", `${dPath}.name`, "时序图名称不能为空", "seqDiagram", diagram.id, diagram.id);
+            }
+            const participantIds = new Set(diagram.participants.map((participant) => participant.id));
+            diagram.participants.forEach((participant, pIndex) => {
+                // A participant bound to a live classifier / use case takes its display name from the
+                // target (blank snapshot is valid); standalone or dangling-ref participants need a name.
+                if ((participant.name ?? "").trim() === "" && !seqRefResolves(model, participant.ref)) {
+                    error(
+                        "seq.participant.name.required",
+                        `${dPath}.participants[${pIndex}].name`,
+                        "参与者名称不能为空",
+                        "seqParticipant",
+                        participant.id,
+                        diagram.id
+                    );
+                }
+            });
+            diagram.messages.forEach((message, mIndex) => {
+                const mPath = `${dPath}.messages[${mIndex}]`;
+                if (!participantIds.has(message.fromId) || !participantIds.has(message.toId)) {
+                    error(
+                        "seq.message.endpoint.invalid",
+                        mPath,
+                        "消息的发送方 / 接收方不存在",
+                        "seqMessage",
+                        message.id,
+                        diagram.id
+                    );
+                } else if (message.kind === "reply" && message.fromId === message.toId) {
+                    error("seq.message.reply.self", mPath, "返回消息不能发给自己", "seqMessage", message.id, diagram.id);
+                } else if ((message.label ?? "").trim() === "") {
+                    error("seq.message.label.required", `${mPath}.label`, "消息文字不能为空", "seqMessage", message.id, diagram.id);
+                }
+            });
+            (diagram.notes ?? []).forEach((note, nIndex) => {
+                if ((note.text ?? "").trim() === "") {
+                    error("seq.note.text.required", `${dPath}.notes[${nIndex}].text`, "注释内容不能为空", "seqNote", note.id, diagram.id);
+                }
+            });
         });
     }
 

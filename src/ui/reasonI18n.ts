@@ -23,9 +23,18 @@ const FIXED: Record<string, string> = {
     "关联类不能是该关系的起点或终点": "The association class cannot be an endpoint of this relation",
     "存在无效的关系": "Invalid relation",
     "存在重复的关系": "Duplicate relation",
+    "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界，或 1 张带参与者的时序图":
+        "Empty model: add at least 1 class, interface or bounded context, or 1 use case, actor or system boundary, or 1 sequence diagram with participants",
     "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界":
         "Empty model: add at least 1 class, interface or bounded context, or 1 use case, actor or system boundary",
     "模型为空：至少添加 1 个类、接口或限界上下文": "Empty model: add at least 1 class, interface or bounded context",
+    // ---- Sequence diagram (v1.17 §25.9 AC-451) ----
+    时序图名称不能为空: "Sequence diagram name cannot be empty",
+    // 参与者名称不能为空 is shared with the use case actor (existing mapping above).
+    消息文字不能为空: "Message text cannot be empty",
+    "消息的发送方 / 接收方不存在": "The message sender or receiver does not exist",
+    返回消息不能发给自己: "A reply cannot target itself",
+    注释内容不能为空: "Note cannot be empty",
     // ---- Use case diagram (v1.10 §20) ----
     参与者名称不能为空: "Actor name cannot be empty",
     用例名称不能为空: "Use case name cannot be empty",

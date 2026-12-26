@@ -733,7 +733,7 @@ describe("clear model & load sample confirm copy covers both diagrams (AC-285)",
         await fireEvent.click(formEl(container).querySelector('[data-act="sample"]') as HTMLElement);
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         const dialog = byTestId(container, "confirm-dialog");
-        expect(dialog.textContent).toContain("类图 + 用例图示例");
+        expect(dialog.textContent).toContain("类图 + 用例图 + 时序图示例");
         await fireEvent.click(byTestId(container, "confirm-ok"));
         await waitFor(() => expect(store.getState().file.model.useCase?.actors).toHaveLength(4));
         expect(store.getState().file.model.packages).toHaveLength(3);
@@ -833,8 +833,8 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 describe("D3 i18n keys (zh_CN / en_US)", () => {
     it("zh / en key sets stay aligned (568 keys incl. 0.9.0 line-style, note-pick, help & update keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(604);
-        expect(Object.keys(enMessages).length).toBe(604);
+        expect(Object.keys(zhMessages).length).toBe(700);
+        expect(Object.keys(enMessages).length).toBe(700);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();

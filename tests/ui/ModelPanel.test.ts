@@ -58,7 +58,7 @@ describe("ModelPanel — empty state and sample model", () => {
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
         const dialog = byTestId(container, "confirm-dialog");
         expect(dialog.textContent).toContain("加载示例模型");
-        expect(within(dialog).getAllByTestId("confirm-line")[0].textContent).toBe("将把当前工程的内容替换为示例模型（类图 + 用例图示例），当前类图与用例图内容会被覆盖。");
+        expect(within(dialog).getAllByTestId("confirm-line")[0].textContent).toBe("将把当前工程的内容替换为示例模型（类图 + 用例图 + 时序图示例），当前类图、用例图与时序图内容会被覆盖。");
         // Cancel keeps the model.
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(queryByTestId(container, "confirm-dialog")).toBeNull();

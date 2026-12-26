@@ -53,6 +53,20 @@ export function collectIds(model: Model): Set<string> {
             ids.add(relation.id);
         }
     }
+    if (model.sequence) {
+        for (const diagram of model.sequence) {
+            ids.add(diagram.id);
+            for (const participant of diagram.participants) {
+                ids.add(participant.id);
+            }
+            for (const message of diagram.messages) {
+                ids.add(message.id);
+            }
+            for (const note of diagram.notes ?? []) {
+                ids.add(note.id);
+            }
+        }
+    }
     return ids;
 }
 

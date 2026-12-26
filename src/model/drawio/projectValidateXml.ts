@@ -1,7 +1,7 @@
 /**
  * Structural validator for multi-page .drawio files (product spec v1.10 §20.8.2 / AC-277):
- * generalises `validateClassXml` (which stays single-page for the 0.6.0 tests) to 1..2
- * `<diagram>` pages sharing one `<mxfile>`. Per page: unique cell ids, complete parent /
+ * generalises `validateClassXml` (which stays single-page for the 0.6.0 tests) to 1..N
+ * `<diagram>` pages sharing one `<mxfile>` (class → use case → sequence, v1.17 §25.5). Per page: unique cell ids, complete parent /
  * source / target references and every vertex (after accumulating nested relative
  * coordinates) inside the page bounds.
  */

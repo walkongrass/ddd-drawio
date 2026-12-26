@@ -24,10 +24,10 @@ describe("validateModel — baseline", () => {
     it("reports the empty model and helpers", () => {
         const empty = createEmptyModel("空模型");
         expect(validateModel(empty).map((i) => [i.code, i.message])).toEqual([
-            ["model.empty", "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界"]
+            ["model.empty", "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界，或 1 张带参与者的时序图"]
         ]);
         expect(canExport(empty)).toBe(false);
-        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界");
+        expect(firstErrorMessage(empty)).toBe("模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界，或 1 张带参与者的时序图");
     });
 
     it("orders issues: model name → bounded contexts → classifiers → empty model → relations", () => {

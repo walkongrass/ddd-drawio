@@ -31,7 +31,7 @@
         }
     }
 
-    /** Counts line for one export page: class page = 0.6.0 wording (notes suffix when > 0); use case page = §20.9 counts. */
+    /** Counts line for one export page: class page = 0.6.0 wording (notes suffix when > 0); use case page = §20.9 counts; sequence page = v1.17 §25.5 counts. */
     function pageCountsText(page: ExportPage): string {
         if (page.kind === "useCase") {
             return tf("exportUcCounts", {
@@ -40,6 +40,13 @@
                 boundaries: page.counts.boundaries,
                 relations: page.counts.relations
             });
+        }
+        if (page.kind === "sequence") {
+            const counts = page.counts;
+            if (counts.notes > 0) {
+                return tf("seqExportCounts", { participants: counts.participants, messages: counts.messages, notes: counts.notes });
+            }
+            return tf("seqExportCountsNoNotes", { participants: counts.participants, messages: counts.messages });
         }
         const counts = page.counts;
         const base = tf("exportCounts", {
@@ -69,14 +76,30 @@
             : `${result.width} × ${result.height}`
     );
 
-    /** Single class page keeps the 0.6.0 hint verbatim; multi-page / use-case-only use the v1.10 texts. */
-    const hintKey = $derived(
-        result.pages.length === 1 && result.pages[0].kind === "class"
-            ? "exportHint"
-            : result.pages[0].kind === "class"
-              ? "exportHintBoth"
-              : "exportHintUseCaseOnly"
+    /**
+     * Hint decision table (v1.17 §25.5): [class] → exportHint (0.6.0 verbatim); [useCase] →
+     * exportHintUseCaseOnly; [class, useCase] → exportHintBoth; [sequence] → exportHintSeqOnly;
+     * any other multi-page combination (sequence diagrams included) → exportHintMulti.
+     */
+    const hintKey = $derived.by(() => {
+        const kinds = result.pages.map((page) => page.kind).join(",");
+        if (kinds === "class") return "exportHint";
+        if (kinds === "useCase") return "exportHintUseCaseOnly";
+        if (kinds === "class,useCase") return "exportHintBoth";
+        if (kinds === "sequence") return "exportHintSeqOnly";
+        return "exportHintMulti";
+    });
+
+    const hintText = $derived(
+        hintKey === "exportHintMulti"
+            ? tf("exportHintMulti", { n: result.pages.length, pages: result.pages.map((page) => page.name).join(" + ") })
+            : t(hintKey)
     );
+
+    /** Stable key for the page list (several sequence diagrams share kind "sequence"). */
+    function pageKey(page: ExportPage): string {
+        return "key" in page && page.key ? page.key : `${page.kind}-${page.name}`;
+    }
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
@@ -95,7 +118,7 @@
         </div>
         <div class="uml-pmbody">
             <div class="uml-export-sum-title">{result.pages.length > 1 ? t("exportSummaryTitleMulti") : t("exportSummaryTitle")}</div>
-            {#each result.pages as page, i (page.kind)}
+            {#each result.pages as page, i (pageKey(page))}
                 <div class="uml-export-row" data-testid="export-page-row" data-page-kind={page.kind}>
                     <span class="uml-export-num">{i + 1}</span>
                     <div class="uml-export-rowtext">
@@ -119,7 +142,7 @@
             {#if error}
                 <div class="uml-export-err" role="alert" data-testid="export-error">{error}</div>
             {/if}
-            <div class="uml-export-hint">{t(hintKey)}</div>
+            <div class="uml-export-hint">{hintText}</div>
         </div>
         <div class="uml-pmfoot">
             <button class="uml-btn" type="button" data-testid="export-cancel" disabled={busy} onclick={onClose}>{t("exportCancel")}</button>

@@ -5,13 +5,12 @@ import { byTestId, mountPanel, queryByTestId } from "./helpers";
 
 const sample = createSampleModel;
 
+// v0.12.0 adds real sequence diagrams (规格 v1.17 §25); only the other future-only kinds stay forbidden.
 const FORBIDDEN_PLACEHOLDER_COPY = [
     "活动图",
-    "时序图",
     "即将支持",
     "后续版本规划",
     "Activity Diagram",
-    "Sequence Diagram",
     "Coming soon",
     "Roadmap"
 ];

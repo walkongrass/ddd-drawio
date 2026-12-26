@@ -26,8 +26,8 @@ function sourceFiles(dir: string): string[] {
 describe("i18n dictionaries (zh_CN / en_US)", () => {
     it("have exactly the same key set", () => {
         expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort());
-        // 0.11.0 D3: 604 keys per locale (598 from D2 + helpH5V11 + helpV11_1..4 + helpFoot9).
-        expect(Object.keys(zh).length).toBe(604);
+        // 0.12.0 D1 (v1.17 §25.7 AC-459): 700 keys per locale (604 from 0.11.0 + 96 sequence keys).
+        expect(Object.keys(zh).length).toBe(700);
     });
 
     it("have non-empty strings with matching placeholders", () => {
@@ -113,7 +113,8 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
             ["en", en]
         ] as const) {
             for (const [key, value] of Object.entries(dict)) {
-                for (const forbidden of ["活动图", "时序图", "即将支持", "后续版本规划", "Activity Diagram", "Sequence Diagram", "Coming soon", "Roadmap", "coming soon"]) {
+                // v0.12.0 adds real sequence diagrams (规格 v1.17 §25); only the other future-only kinds stay forbidden.
+                for (const forbidden of ["活动图", "即将支持", "后续版本规划", "Activity Diagram", "Coming soon", "Roadmap", "coming soon"]) {
                     expect(value, `${lang} ${key} still mentions ${forbidden}`).not.toContain(forbidden);
                 }
             }

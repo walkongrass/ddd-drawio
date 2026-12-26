@@ -9,6 +9,7 @@ import {
     normalizeNoteText
 } from "./normalize";
 import { singleLineText } from "./parseMember";
+import { clearSeqRefsToClassifier } from "./sequenceOperations";
 import {
     DEFAULT_RELATION_KIND,
     LIMITS,
@@ -799,6 +800,10 @@ export function deletePackage(model: Model, id: string): DeletePackageResult | n
             (note.targetKind === "classifier" && removedClassifierIds.has(note.targetId)) ||
             (note.targetKind === "relation" && removedRelationIds.has(note.targetId))
     );
+    // v1.17 §25.6 / AC-429: cascade to sequence participants referencing any removed classifier.
+    for (const removedId of removedClassifierIds) {
+        clearSeqRefsToClassifier(model, removedId);
+    }
     return {
         packages: removedPackageCount,
         classifiers: removedClassifierIds.size,
@@ -936,6 +941,8 @@ export function deleteClassifier(model: Model, id: string): number | null {
             (note.targetKind === "classifier" && note.targetId === id) ||
             (note.targetKind === "relation" && removedRelationIds.has(note.targetId))
     );
+    // v1.17 §25.6 / AC-429: sequence participants referencing this classifier drop their ref (name snapshot kept).
+    clearSeqRefsToClassifier(model, id);
     return beforeRelations - model.relations.length;
 }
 

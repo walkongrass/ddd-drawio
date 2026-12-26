@@ -3,7 +3,7 @@ import { createSampleProjectModel, createUseCaseSample } from "@/model/uml/sampl
 import { createEmptyModel, type Model } from "@/model/uml/types";
 import { canExport, firstErrorMessage, validateModel } from "@/model/uml/validate";
 
-export const EMPTY_MODEL_MESSAGE_V110 = "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界";
+export const EMPTY_MODEL_MESSAGE_V110 = "模型为空：至少添加 1 个类、接口或限界上下文，或 1 个用例、参与者或系统边界，或 1 张带参与者的时序图";
 
 function useCaseOnlyModel(): Model {
     const model = createEmptyModel("用例图工程");
