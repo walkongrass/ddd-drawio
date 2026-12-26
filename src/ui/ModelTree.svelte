@@ -3,6 +3,7 @@
     import { noun, t, tf } from "@/i18n";
     import type { Selection } from "@/model/uml/operations";
     import { modelCounts } from "@/model/uml/sample";
+    import { hasSequenceContent } from "@/model/uml/sequence";
     import { hasUseCaseContent, useCaseCounts } from "@/model/uml/useCase";
     import type { ClassifierKind, Model, PackageNode } from "@/model/uml/types";
     import {
@@ -10,7 +11,15 @@
         boundaryTreeName,
         classifierTreeName,
         packageTreeName,
+        seqDiagramTreeName,
+        seqMessageSub,
+        seqMessageTreeName,
+        seqParticipantHasLiveRef,
+        seqParticipantTreeName,
+        seqNoteTreeName,
         useCaseTreeName,
+        type SeqSelection,
+        type SeqSelectionType,
         type UcSelection
     } from "./display";
 
@@ -20,19 +29,24 @@
     /** v1.10 §20.3: category rows + use case tree toggle keys. */
     const CAT_CLASS_KEY = "cat:class";
     const CAT_USECASE_KEY = "cat:usecase";
+    /** v1.17 §25.2 (0.12.0): third category + per-diagram collapse keys (`sd:<id>`). */
+    const CAT_SEQUENCE_KEY = "cat:sequence";
     const UC_GROUP_ACTORS = "ucgroup:actors";
     const UC_GROUP_UNASSIGNED = "ucgroup:unassigned";
 
-    type ActiveDiagram = "class" | "usecase";
+    type ActiveDiagram = "class" | "usecase" | "sequence";
 
     let {
         model,
         selection,
         ucSelection,
+        seqSelection,
+        activeSeqId = null,
         activeDiagram,
         collapsed,
         onSelect,
         onSelectUc,
+        onSelectSeq,
         onActivateCat,
         onToggle,
         onAddPackage,
@@ -40,16 +54,24 @@
         onAddInterface,
         onAddActor,
         onAddUseCase,
-        onAddBoundary
+        onAddBoundary,
+        onAddSeqDiagram,
+        onAddSeqParticipant,
+        onAddSeqMessage
     }: {
         model: Model;
         selection: Selection | null;
         ucSelection: UcSelection | null;
+        seqSelection?: SeqSelection | null;
+        /** v1.17 §25.2 A3: active sequence diagram id (pure view state; first diagram when absent). */
+        activeSeqId?: string | null;
         activeDiagram: ActiveDiagram;
         /** v1.9 §19 / v1.10 §20.3: collapsed tree keys — pure view state, never persisted. */
         collapsed: string[];
         onSelect: (selection: Selection) => void;
         onSelectUc: (selection: { type: "actor" | "usecase" | "boundary"; id: string }) => void;
+        /** v1.17 §25.2 A2: select a sequence object (the panel switches the view / active diagram). */
+        onSelectSeq?: (selection: { type: SeqSelectionType; id: string; diagramId: string }) => void;
         onActivateCat: (view: ActiveDiagram) => void;
         onToggle: (key: string) => void;
         onAddPackage: () => void;
@@ -58,6 +80,9 @@
         onAddActor: () => void;
         onAddUseCase: () => void;
         onAddBoundary: () => void;
+        onAddSeqDiagram?: () => void;
+        onAddSeqParticipant?: () => void;
+        onAddSeqMessage?: () => void;
     } = $props();
 
     interface TreeRow {
@@ -79,21 +104,41 @@
     const ucCounts = $derived(useCaseCounts(model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }));
     const hasClassContent = $derived(model.packages.length > 0 || model.classifiers.length > 0);
     const hasUcContent = $derived(hasUseCaseContent(model.useCase));
-    const bothEmpty = $derived(!hasClassContent && !hasUcContent);
+    /** v1.17 §25.2 A2 / AC-419: sequence branch — "has content" = any diagram exists (even a new empty one). */
+    const seqList = $derived(model.sequence ?? []);
+    const hasSeqContent = $derived(seqList.length > 0);
+    const bothEmpty = $derived(!hasClassContent && !hasUcContent && !hasSeqContent);
     const classCatCollapsed = $derived(collapsed.includes(CAT_CLASS_KEY));
     const ucCatCollapsed = $derived(collapsed.includes(CAT_USECASE_KEY));
+    const seqCatCollapsed = $derived(collapsed.includes(CAT_SEQUENCE_KEY));
+
+    /** v1.17 §25.2 A3 / AC-420: counts for the current sequence diagram (「0 张时序图」 without any diagram). */
+    const seqCountsText = $derived.by(() => {
+        if (seqList.length === 0) {
+            return t("seqCountsZero");
+        }
+        const active = activeSeqId ?? seqList[0].id;
+        const diagram = seqList.find((item) => item.id === active) ?? seqList[0];
+        return tf("treeCountsSequence", {
+            diagrams: seqList.length,
+            participants: diagram.participants.length,
+            messages: diagram.messages.length
+        });
+    });
 
     const countsText = $derived(
-        activeDiagram === "usecase"
-            ? tf("treeCountsUseCase", { actors: ucCounts.actors, useCases: ucCounts.useCases, boundaries: ucCounts.boundaries })
-            : tf("treeCounts", {
-                  pkgs: counts.packages,
-                  classes: counts.classes,
-                  interfaces: counts.interfaces,
-                  pkgsNoun: noun("treeNounPackage", counts.packages),
-                  classesNoun: noun("treeNounClass", counts.classes),
-                  interfacesNoun: noun("treeNounInterface", counts.interfaces)
-              })
+        activeDiagram === "sequence"
+            ? seqCountsText
+            : activeDiagram === "usecase"
+              ? tf("treeCountsUseCase", { actors: ucCounts.actors, useCases: ucCounts.useCases, boundaries: ucCounts.boundaries })
+              : tf("treeCounts", {
+                    pkgs: counts.packages,
+                    classes: counts.classes,
+                    interfaces: counts.interfaces,
+                    pkgsNoun: noun("treeNounPackage", counts.packages),
+                    classesNoun: noun("treeNounClass", counts.classes),
+                    interfacesNoun: noun("treeNounInterface", counts.interfaces)
+                })
     );
 
     // ---- Class diagram rows (under the 类图 category: depth shifted +1) ----
@@ -225,6 +270,21 @@
         return ucSelection !== null && ucSelection.type === type && ucSelection.id === id;
     }
 
+    function isSeqSelected(type: SeqSelectionType, id: string): boolean {
+        return seqSelection !== null && seqSelection?.type === type && seqSelection?.id === id;
+    }
+
+    /** v1.17 §25.2 A2: diagram row is highlighted when selected or when it is the active diagram with no selection. */
+    function isSeqDiagramOn(diagramId: string): boolean {
+        if (activeDiagram !== "sequence") {
+            return false;
+        }
+        if (seqSelection) {
+            return seqSelection.type === "seqDiagram" && seqSelection.id === diagramId;
+        }
+        return activeSeqId === null || activeSeqId === undefined ? seqList[0]?.id === diagramId : activeSeqId === diagramId;
+    }
+
     function pad(depth: number): string {
         return `${6 + depth * 14}px`;
     }
@@ -241,7 +301,7 @@
     }
 
     function catAria(cat: ActiveDiagram, collapsedState: boolean): string {
-        const name = t(cat === "class" ? "viewTabClass" : "viewTabUseCase");
+        const name = t(cat === "class" ? "viewTabClass" : cat === "usecase" ? "viewTabUseCase" : "viewTabSequence");
         return collapsedState ? tf("treeToggleUcAriaExpand", { name }) : tf("treeToggleUcAria", { name });
     }
 
@@ -297,6 +357,23 @@
         const id = raw.slice(sep + 1);
         if (type === "actor" || type === "usecase" || type === "boundary") {
             onSelectUc({ type, id });
+        }
+    }
+
+    /** v1.17 §25.2 A2: sequence rows carry `data-seq-sel="diagram|participant|message|note:<id>"` + `data-seq-diagram="<sd id>"`. */
+    function selectSeqRowEl(el: Element): void {
+        const raw = el.getAttribute("data-seq-sel") ?? "";
+        const sep = raw.indexOf(":");
+        if (sep < 0) {
+            return;
+        }
+        const kind = raw.slice(0, sep);
+        const id = raw.slice(sep + 1);
+        const diagramId = el.getAttribute("data-seq-diagram") ?? "";
+        const type: SeqSelectionType | null =
+            kind === "diagram" ? "seqDiagram" : kind === "participant" ? "seqParticipant" : kind === "message" ? "seqMessage" : kind === "note" ? "seqNote" : null;
+        if (type) {
+            onSelectSeq?.({ type, id, diagramId: kind === "diagram" ? id : diagramId });
         }
     }
 
@@ -358,6 +435,29 @@
             lastCatClick = { t: now, key };
             onActivateCat(cat);
             focusRowEl(catRowEl);
+            return;
+        }
+        // v1.17 §25.2 A2 (0.12.0): sequence rows — diagram / participant / message / note: click selects
+        // (and switches to the sequence view); a double click on a diagram row toggles its children.
+        const seqRowEl = target.closest("[data-seq-sel]");
+        if (seqRowEl) {
+            lastCatClick = { t: 0, key: "" };
+            const raw = seqRowEl.getAttribute("data-seq-sel") ?? "";
+            selectSeqRowEl(seqRowEl);
+            const sdKey = seqRowEl.hasAttribute("aria-expanded") ? seqRowEl.getAttribute("data-tree-row") : null;
+            const now = performance.now();
+            if (sdKey) {
+                if (lastRowClick.t !== 0 && lastRowClick.key === `S:${raw}` && now - lastRowClick.t < 450) {
+                    lastRowClick = { t: 0, key: "" };
+                    onToggle(sdKey);
+                    focusRowEl(seqRowEl);
+                    return;
+                }
+                lastRowClick = { t: now, key: `S:${raw}` };
+            } else {
+                lastRowClick = { t: 0, key: "" };
+            }
+            focusRowEl(seqRowEl);
             return;
         }
         // v1.10 §20.3.3: use case element rows (boundary / actor / use case) — select; a double
@@ -428,7 +528,7 @@
         if (!target || typeof target.closest !== "function") {
             return;
         }
-        const row = target.closest("[data-tree-cat],[data-uc-sel],[data-tree-group],[data-tree-row],[data-sel]");
+        const row = target.closest("[data-tree-cat],[data-uc-sel],[data-seq-sel],[data-tree-group],[data-tree-row],[data-sel]");
         if (!row) {
             return;
         }
@@ -472,6 +572,11 @@
                 focusRowEl(row);
                 return;
             }
+            if (row.hasAttribute("data-seq-sel")) {
+                selectSeqRowEl(row);
+                focusRowEl(row);
+                return;
+            }
             // Package rows (even collapsible ones) and classifier rows: Enter / Space only selects.
             selectClassRowEl(row);
             focusRowEl(row);
@@ -484,15 +589,19 @@
         <span class="uml-pane-title">{t("paneTitleTree")}</span>
         <span class="uml-pane-sub" data-testid="tree-counts">{countsText}</span>
     </div>
-    <div class="uml-tree-tools">
+    <div class="uml-tree-tools" data-tools={activeDiagram}>
         {#if activeDiagram === "class"}
             <button class="uml-btn sm" type="button" title={t("addPackageTitle")} data-testid="add-package" onclick={onAddPackage}>{t("addPackage")}</button>
             <button class="uml-btn sm" type="button" title={t("addClassTitle")} data-testid="add-class" onclick={onAddClass}>{t("addClass")}</button>
             <button class="uml-btn sm" type="button" title={t("addInterfaceTitle")} data-testid="add-interface" onclick={onAddInterface}>{t("addInterface")}</button>
-        {:else}
+        {:else if activeDiagram === "usecase"}
             <button class="uml-btn sm" type="button" title={t("ucAddActorTitle")} data-testid="add-actor" onclick={onAddActor}>{t("ucAddActor")}</button>
             <button class="uml-btn sm" type="button" title={t("ucAddUseCaseTitle")} data-testid="add-usecase" onclick={onAddUseCase}>{t("ucAddUseCase")}</button>
             <button class="uml-btn sm" type="button" title={t("ucAddBoundaryTitle")} data-testid="add-boundary" onclick={onAddBoundary}>{t("ucAddBoundary")}</button>
+        {:else}
+            <button class="uml-btn sm" type="button" title={t("seqAddDiagramTitle")} data-testid="btn-add-seq-diagram" onclick={onAddSeqDiagram}>{t("seqAddDiagram")}</button>
+            <button class="uml-btn sm" type="button" title={t("seqAddParticipantTitle")} data-testid="btn-add-seq-participant" onclick={onAddSeqParticipant}>{t("seqAddParticipant")}</button>
+            <button class="uml-btn sm" type="button" title={t("seqAddMessageTitle")} data-testid="btn-add-seq-message" onclick={onAddSeqMessage}>{t("seqAddMessage")}</button>
         {/if}
     </div>
     <div class="uml-tree" role="tree" aria-label={t("treeAria")} bind:this={treeEl}>
@@ -774,17 +883,176 @@
                     {/if}
                 {/if}
             {/if}
+
+            <!-- v1.17 §25.2 A2 (0.12.0): fixed third category row 时序图 -->
+            <button
+                class="uml-t-cat-row"
+                class:on={activeDiagram === "sequence"}
+                type="button"
+                role="treeitem"
+                tabindex="0"
+                aria-level="1"
+                aria-expanded={seqCatCollapsed ? "false" : "true"}
+                aria-selected={activeDiagram === "sequence" ? "true" : "false"}
+                data-tree-cat="sequence"
+                data-tree-row={CAT_SEQUENCE_KEY}
+                data-testid="tree-cat-sequence"
+                style={`padding-left:${pad(0)}`}
+            >
+                <span
+                    class="uml-t-arrow"
+                    class:is-collapsed={seqCatCollapsed}
+                    role="img"
+                    data-tree-toggle={CAT_SEQUENCE_KEY}
+                    title={arrowTitle(seqCatCollapsed)}
+                    aria-label={catAria("sequence", seqCatCollapsed)}
+                ></span>
+                <span class="uml-t-ico seq" aria-hidden="true">S</span>
+                <span class="uml-t-name">{t("viewTabSequence")}</span>
+            </button>
+            {#if !seqCatCollapsed}
+                {#if !hasSeqContent}
+                    <div class="uml-t-cat-empty" data-testid="tree-cat-sequence-empty">{t("treeCatSequenceEmpty")}</div>
+                {:else}
+                    {#each seqList as diagram (diagram.id)}
+                        {@const sdKey = `sd:${diagram.id}`}
+                        {@const kidCount = diagram.participants.length + diagram.messages.length + (diagram.notes ?? []).length}
+                        {@const sdCollapsed = kidCount > 0 && collapsed.includes(sdKey)}
+                        <button
+                            class="uml-t-row uml-t-seq-row uml-t-seq-diagram"
+                            class:on={isSeqDiagramOn(diagram.id)}
+                            type="button"
+                            role="treeitem"
+                            tabindex="0"
+                            aria-level="2"
+                            aria-expanded={kidCount > 0 ? (sdCollapsed ? "false" : "true") : undefined}
+                            aria-selected={isSeqDiagramOn(diagram.id) ? "true" : "false"}
+                            data-seq-sel={`diagram:${diagram.id}`}
+                            data-seq-diagram={diagram.id}
+                            data-seq-row="diagram"
+                            data-tree-row={kidCount > 0 ? sdKey : undefined}
+                            data-testid={`tree-sd-${diagram.id}`}
+                            style={`padding-left:${pad(1)}`}
+                        >
+                            {#if kidCount > 0}
+                                <span
+                                    class="uml-t-arrow"
+                                    class:is-collapsed={sdCollapsed}
+                                    role="img"
+                                    data-tree-toggle={sdKey}
+                                    title={arrowTitle(sdCollapsed)}
+                                    aria-label={ucRowAria(seqDiagramTreeName(diagram), sdCollapsed)}
+                                ></span>
+                            {:else}
+                                <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                            {/if}
+                            <span class="uml-t-seq-ico diagram" aria-hidden="true">
+                                <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                    <rect x="2" y="2.5" width="14" height="13" rx="2" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1.2" />
+                                    <path d="M5 6h8M5 9h8M5 12h8" stroke="#075985" stroke-width="1.2" />
+                                </svg>
+                            </span>
+                            <span class="uml-t-name">{seqDiagramTreeName(diagram)}</span>
+                            <span class="uml-t-sub">{t("treeSubSequence")}</span>
+                        </button>
+                        {#if !sdCollapsed}
+                            {#each diagram.participants as participant (participant.id)}
+                                <button
+                                    class="uml-t-row uml-t-seq-row uml-t-seq-participant"
+                                    class:on={isSeqSelected("seqParticipant", participant.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isSeqSelected("seqParticipant", participant.id) ? "true" : "false"}
+                                    data-seq-sel={`participant:${participant.id}`}
+                                    data-seq-diagram={diagram.id}
+                                    data-seq-row="participant"
+                                    data-testid={`tree-seq-participant-${participant.id}`}
+                                    style={`padding-left:${pad(2)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-seq-ico participant" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <rect x="2" y="4" width="14" height="10" rx="2.5" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.3" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{seqParticipantTreeName(model, participant)}</span>
+                                    {#if seqParticipantHasLiveRef(model, participant)}
+                                        <span class="uml-t-sub">{t("seqRefBadge")}</span>
+                                    {/if}
+                                </button>
+                            {/each}
+                            {#each diagram.messages as message (message.id)}
+                                <button
+                                    class="uml-t-row uml-t-seq-row uml-t-seq-message"
+                                    class:on={isSeqSelected("seqMessage", message.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isSeqSelected("seqMessage", message.id) ? "true" : "false"}
+                                    data-seq-sel={`message:${message.id}`}
+                                    data-seq-diagram={diagram.id}
+                                    data-seq-row="message"
+                                    data-testid={`tree-seq-message-${message.id}`}
+                                    style={`padding-left:${pad(2)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-seq-ico message" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <path d="M2 9h11" stroke={message.kind === "reply" ? "#475569" : "#2563eb"} stroke-width="1.4" stroke-dasharray={message.kind === "reply" ? "3 2" : "0"} />
+                                            <path d="M11 6l4 3-4 3" fill="none" stroke={message.kind === "reply" ? "#475569" : "#2563eb"} stroke-width="1.4" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{seqMessageTreeName(message)}</span>
+                                    <span class="uml-t-sub">{seqMessageSub(model, diagram, message)}</span>
+                                </button>
+                            {/each}
+                            {#each diagram.notes ?? [] as note (note.id)}
+                                <button
+                                    class="uml-t-row uml-t-seq-row uml-t-seq-note"
+                                    class:on={isSeqSelected("seqNote", note.id)}
+                                    type="button"
+                                    role="treeitem"
+                                    tabindex="0"
+                                    aria-level="3"
+                                    aria-selected={isSeqSelected("seqNote", note.id) ? "true" : "false"}
+                                    data-seq-sel={`note:${note.id}`}
+                                    data-seq-diagram={diagram.id}
+                                    data-seq-row="note"
+                                    data-testid={`tree-seq-note-${note.id}`}
+                                    style={`padding-left:${pad(2)}`}
+                                >
+                                    <span class="uml-t-arrow is-leaf" aria-hidden="true"></span>
+                                    <span class="uml-t-seq-ico note" aria-hidden="true">
+                                        <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                                            <rect x="3" y="3" width="12" height="12" rx="2.5" fill="#f5f0ff" stroke="#9c85d6" stroke-width="1.3" />
+                                        </svg>
+                                    </span>
+                                    <span class="uml-t-name">{seqNoteTreeName(note)}</span>
+                                    <span class="uml-t-sub">{t("seqPillNote")}</span>
+                                </button>
+                            {/each}
+                        {/if}
+                    {/each}
+                {/if}
+            {/if}
         {/if}
     </div>
-    <div class="uml-tree-legend">
+    <div class="uml-tree-legend" data-tree-legend={activeDiagram}>
         {#if activeDiagram === "class"}
             <span><i class="uml-lg-sq class"></i>{t("legendClass")}</span>
             <span><i class="uml-lg-sq iface"></i>{t("legendInterface")}</span>
             <span><i class="uml-lg-sq pkg"></i>{t("legendPackage")}</span>
-        {:else}
+        {:else if activeDiagram === "usecase"}
             <span><i class="uml-lg-sq uc-actor"></i>{t("ucLegendActor")}</span>
             <span><i class="uml-lg-sq uc-usecase"></i>{t("ucLegendUseCase")}</span>
             <span><i class="uml-lg-sq uc-boundary"></i>{t("ucLegendBoundary")}</span>
+        {:else}
+            <span><i class="uml-lg-sq seq-participant"></i>{t("seqLegendParticipant")}</span>
+            <span><i class="uml-lg-sq seq-message"></i>{t("seqLegendMessage")}</span>
+            <span><i class="uml-lg-sq seq-note"></i>{t("seqLegendNote")}</span>
         {/if}
     </div>
 </aside>

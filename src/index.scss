@@ -2918,6 +2918,102 @@
     color: #7c5a12;
 }
 
+
+/* ---------- v0.12.0 §25 (0.12.0): sequence diagram view ---------- */
+
+.uml-pill.seq-diagram {
+    background: #e0f2fe;
+    color: #075985;
+    border: 1px solid #7dd3fc;
+}
+
+.uml-pill.seq-participant {
+    background: #dae8fc;
+    color: #1f2328;
+    border: 1px solid #6c8ebf;
+}
+
+.uml-pill.seq-message {
+    background: #eef2f7;
+    color: #334155;
+    border: 1px solid #94a3b8;
+}
+
+.uml-pill.seq-note {
+    background: #f5f0ff;
+    color: #4a3a7a;
+    border: 1px solid #9c85d6;
+}
+
+.uml-ftextarea {
+    width: 100%;
+    border: 1px solid var(--uml-line);
+    border-radius: 6px;
+    background: var(--uml-panel);
+    padding: 6px 8px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    resize: vertical;
+    min-height: 64px;
+}
+
+.uml-ftextarea:focus {
+    outline: 2px solid var(--uml-accent);
+    outline-offset: 1px;
+    border-color: transparent;
+}
+
+.uml-ftextarea.is-invalid {
+    border-color: var(--uml-danger);
+    box-shadow: 0 0 0 2px var(--uml-danger-soft);
+}
+
+.uml-t-ico.seq {
+    background: #e0f2fe;
+    color: #075985;
+    border: 1px solid #7dd3fc;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.uml-t-seq-ico {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.uml-lg-sq.seq-participant {
+    background: #dae8fc;
+    border: 1px solid #6c8ebf;
+}
+
+.uml-lg-sq.seq-message {
+    background: #475569;
+    border: 1px solid #475569;
+}
+
+.uml-lg-sq.seq-note {
+    background: #f5f0ff;
+    border: 1px solid #9c85d6;
+}
+
+/* Sequence canvas: fixed light "paper" like the other diagrams; read-only (click to select only). */
+.uml-seq-diagram {
+    background: #ffffff;
+    border-radius: 6px;
+}
+
+.uml-seq-diagram .uml-seq-participant,
+.uml-seq-diagram .uml-seq-label,
+.uml-seq-diagram .uml-seq-note,
+.uml-seq-diagram .uml-seq-message {
+    cursor: pointer;
+}
+
 @media (max-width: 760px) {
     .uml-top-mid {
         flex-wrap: wrap;

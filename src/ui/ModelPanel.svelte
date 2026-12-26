@@ -17,6 +17,7 @@
     import { exportIssueTarget, exportProjectDiagram, type ProjectExportResult } from "@/model/drawio/projectExport";
     import { legalizeUseCase } from "@/model/drawio/useCaseAvoidance";
     import { UC_GEOM, computeUseCaseLayout, ucUseCaseBox } from "@/model/drawio/useCaseLayout";
+    import { computeSequenceLayout } from "@/model/drawio/sequenceLayout";
     import {
         initialUpdateState,
         truncateUpdateReason,
@@ -54,7 +55,24 @@
         type Selection
     } from "@/model/uml/operations";
     import type { NoteLayoutOverride } from "@/model/uml/types";
-    import { createSampleProjectModel } from "@/model/uml/sample";
+    import { createSampleProjectModel, createFullSampleModel } from "@/model/uml/sample";
+    import { hasSequenceContent, seqMessageLabelText, seqParticipantDisplayName } from "@/model/uml/sequence";
+    import {
+        addSeqMessage,
+        addSeqNote,
+        addSeqParticipant,
+        addSequenceDiagram,
+        deleteSeqDiagram,
+        deleteSeqMessage,
+        deleteSeqNote,
+        deleteSeqParticipant,
+        findSeqDiagram,
+        findSeqMessage,
+        findSeqNote,
+        findSeqParticipant,
+        seqParticipantImpact
+    } from "@/model/uml/sequenceOperations";
+    import type { SequenceDiagram } from "@/model/uml/types";
     import {
         formatClassMultiDelete,
         formatUcMultiDelete,
@@ -154,6 +172,8 @@
     import UpdateNoticeButton from "@/ui/UpdateNoticeButton.svelte";
     import UseCaseCanvas, { type UcBoundaryCommit, type UcLinkCreated, type UcMoveCommit } from "@/ui/UseCaseCanvas.svelte";
     import UseCaseForms from "@/ui/UseCaseForms.svelte";
+    import SequencePreview from "@/ui/SequencePreview.svelte";
+    import SequenceForms from "@/ui/SequenceForms.svelte";
     import {
         actorTreeName,
         boundaryTreeName,
@@ -161,10 +181,12 @@
         classifierTreeName,
         packageTreeName,
         relShort,
+        seqDiagramTreeName,
         shortKindLabel,
         ucNodeTreeName,
         ucRelShort,
         useCaseTreeName,
+        type SeqSelection,
         type UcSelection
     } from "@/ui/display";
     import {
@@ -206,10 +228,16 @@
     const english = isEnglish();
 
     let selection = $state<Selection | null>(null);
-    /** v1.10 §20.2: active diagram — pure view state, never persisted. */
-    let activeDiagram = $state<"class" | "usecase">("class");
+    /** v1.10 §20.2: active diagram — pure view state, never persisted. v1.17 §25.2 (0.12.0): three views. */
+    let activeDiagram = $state<"class" | "usecase" | "sequence">("class");
     /** v1.10 §20.2: use case diagram selection (kept independently of the class selection). */
     let ucSelection = $state<UcSelection | null>(null);
+    /** v1.17 §25.2 A1 (0.12.0): sequence diagram selection + active diagram id (pure view state). */
+    let seqSelection = $state<SeqSelection | null>(null);
+    let activeSeqId = $state<string | null>(null);
+    let seqFormRef: any = $state();
+    /** Focus target requested after creating a sequence object (consumed once the form mounts). */
+    let seqFocusTarget = $state<"diagram" | "participant" | "message" | "note" | null>(null);
     /**
      * 0.10.0 §23.2.1: multi-select sets (ordered by click time; the last entry is the primary
      * selection). One set per diagram, independent (switching diagrams keeps both). Relations never
@@ -219,7 +247,7 @@
     let ucMultiSelection = $state<UcMultiItem[] | null>(null);
     const activeClassMulti = $derived(syncMultiSelection(multiSelection, selection));
     const activeUcMulti = $derived(syncMultiSelection(ucMultiSelection, ucSelection));
-    const multiActiveCount = $derived(activeDiagram === "usecase" ? (activeUcMulti?.length ?? 0) : (activeClassMulti?.length ?? 0));
+    const multiActiveCount = $derived(activeDiagram === "usecase" ? (activeUcMulti?.length ?? 0) : activeDiagram === "class" ? (activeClassMulti?.length ?? 0) : 0);
     /** True while the use case canvas has an active drag (pointer moved ≥ 5px) — Esc / Delete guards. */
     let ucDragging = $state(false);
     let ucCanvasRef: any = $state();
@@ -321,12 +349,41 @@
         multiSelection: ClassMultiItem[] | null;
         ucSelection: UcSelection | null;
         ucMultiSelection: UcMultiItem[] | null;
+        /** v1.17 §25.8 / AC-430: sequence selection + active diagram id. */
+        seqSelection: SeqSelection | null;
+        activeSeqId: string | null;
     }
 
     const undoViewHooks = {
-        get: (): UndoViewSnapshot => ({ selection, multiSelection, ucSelection, ucMultiSelection }),
+        get: (): UndoViewSnapshot => ({ selection, multiSelection, ucSelection, ucMultiSelection, seqSelection, activeSeqId }),
         set: (view: unknown): void => restoreUndoView(view)
     };
+
+    /** v1.17 §25.5 / AC-430: sequence single-select stays only when the object still exists in its diagram. */
+    function validSeqSelection(sel: SeqSelection | null, diagramId: string | null): SeqSelection | null {
+        if (!sel) {
+            return null;
+        }
+        const diagram = findSeqDiagram(model, sel.type === "seqDiagram" ? sel.id : diagramId);
+        if (!diagram) {
+            return null;
+        }
+        if (sel.type === "seqDiagram") {
+            return sel;
+        }
+        if (sel.type === "seqParticipant") {
+            return findSeqParticipant(diagram, sel.id) ? sel : null;
+        }
+        if (sel.type === "seqMessage") {
+            return findSeqMessage(diagram, sel.id) ? sel : null;
+        }
+        return findSeqNote(diagram, sel.id) ? sel : null;
+    }
+
+    /** Fallback active diagram id: first diagram that exists, else null (AC-430). */
+    function fallbackActiveSeqId(): string | null {
+        return model.sequence && model.sequence.length > 0 ? model.sequence[0].id : null;
+    }
 
     /** Single-select stays only when the referenced object still exists (AC-395); missing → null. */
     function validSelection(sel: Selection | null): Selection | null {
@@ -364,6 +421,27 @@
         if (ucMultiSelection !== null && ucMultiSelection.length === 0) {
             ucMultiSelection = null;
         }
+        // v1.17 §25.8 / AC-430 (0.12.0): sequence selection + active diagram id. A missing diagram
+        // falls back to the first surviving one (or null); an object that no longer exists (in its
+        // owning diagram) clears the selection; a surviving object keeps / points the active diagram.
+        const restoredSeqId = view.activeSeqId ?? null;
+        let seqId = restoredSeqId !== null && findSeqDiagram(model, restoredSeqId) ? restoredSeqId : fallbackActiveSeqId();
+        const rawSeqSel = view.seqSelection ?? null;
+        let nextSeqSel: SeqSelection | null = null;
+        if (rawSeqSel) {
+            if (rawSeqSel.type === "seqDiagram") {
+                nextSeqSel = findSeqDiagram(model, rawSeqSel.id) ? rawSeqSel : null;
+            } else {
+                const ownerOf = (id: string | null) => (id !== null && validSeqSelection(rawSeqSel, id) !== null ? id : null);
+                const owner = ownerOf(seqId) ?? (model.sequence ?? []).find((diagram) => validSeqSelection(rawSeqSel, diagram.id) !== null)?.id ?? null;
+                nextSeqSel = owner !== null ? rawSeqSel : null;
+                if (owner !== null) {
+                    seqId = owner;
+                }
+            }
+        }
+        activeSeqId = seqId;
+        seqSelection = nextSeqSel;
     }
 
     function classifierStillExists(item: ClassMultiItem): boolean {
@@ -604,6 +682,7 @@
     const selectedRelation = $derived(selection?.type === "relation" ? model.relations.find((item) => item.id === selection?.id) ?? null : null);
     const selectedNote = $derived(selection?.type === "note" ? (model.notes ?? []).find((item) => item.id === selection?.id) ?? null : null);
     const isEmptyModel = $derived(model.packages.length === 0 && model.classifiers.length === 0);
+    // v1.17 §25.2 A7 (0.12.0): 「加载示例」 confirm is skipped when ALL THREE diagrams are empty.
     const classHasManualLayout = $derived(
         Object.keys(model.layout?.packages ?? {}).length > 0 ||
             Object.keys(model.layout?.classifiers ?? {}).length > 0 ||
@@ -613,23 +692,45 @@
             // without bend points) can be reset back to automatic.
             model.relations.some((relation) => relation.lineStyle === "straight" || relation.lineStyle === "bend")
     );
+    /** v1.17 §25.2 A1 (0.12.0): sequence helpers — current diagram, existence checks, counts. */
+    const seqDiagrams = $derived(model.sequence ?? []);
+    const seqHasContent = $derived(hasSequenceContent(model.sequence));
+    /** Active sequence diagram: activeSeqId if it still exists, else the first diagram (or null). */
+    const activeSeqDiagram = $derived.by<SequenceDiagram | null>(() => {
+        if (seqDiagrams.length === 0) {
+            return null;
+        }
+        return (activeSeqId ? seqDiagrams.find((item) => item.id === activeSeqId) : undefined) ?? seqDiagrams[0];
+    });
+    const seqActiveEmpty = $derived(!activeSeqDiagram || activeSeqDiagram.participants.length === 0);
+    const seqAnyEmpty = $derived(!seqHasContent);
+    /** v1.17 §25.2 A5: caption size of the sequence canvas — from the same layout source as the export. */
+    const seqCanvasSize = $derived.by(() => {
+        if (!activeSeqDiagram || seqActiveEmpty) {
+            return { w: 0, h: 0 };
+        }
+        const info = computeSequenceLayout(activeSeqDiagram, model);
+        return { w: info.width, h: info.height };
+    });
     // ---- v1.10 §20.2–§20.5: use case diagram view state / derived values ----
     const ucEmpty = $derived(!hasUseCaseContent(model.useCase));
     const isEmptyBoth = $derived(isEmptyModel && ucEmpty);
+    /** v1.17 §25.2 A7: all three diagrams empty → 加载示例 loads directly (no confirm). */
+    const isEmptyAll = $derived(isEmptyBoth && seqAnyEmpty);
     const hasUcManualLayout = $derived(
         Object.keys(model.useCase?.layout?.actors ?? {}).length > 0 ||
             Object.keys(model.useCase?.layout?.useCases ?? {}).length > 0 ||
             Object.keys(model.useCase?.layout?.boundaries ?? {}).length > 0
     );
-    /** 「重置布局」: enabled only when the ACTIVE diagram has manual overrides (§20.5.4 / AC-266). */
-    const hasManualLayout = $derived(activeDiagram === "usecase" ? hasUcManualLayout : classHasManualLayout);
-    const activeEmpty = $derived(activeDiagram === "usecase" ? ucEmpty : isEmptyModel);
+    /** 「重置布局」: enabled only when the ACTIVE diagram has manual overrides (§20.5.4 / AC-266); disabled in the sequence view (AC-421). */
+    const hasManualLayout = $derived(activeDiagram === "sequence" ? false : activeDiagram === "usecase" ? hasUcManualLayout : classHasManualLayout);
+    const activeEmpty = $derived(activeDiagram === "sequence" ? seqActiveEmpty : activeDiagram === "usecase" ? ucEmpty : isEmptyModel);
     const ucLayoutInfo = $derived(computeUseCaseLayout(model.useCase));
     const ucLayoutSize = $derived({ w: ucLayoutInfo.width, h: ucLayoutInfo.height });
     const ucCounts = $derived(useCaseCounts(model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }));
-    const canvasAriaText = $derived(activeDiagram === "usecase" ? t("ucCanvasAria") : t("canvasAria"));
-    const canvasHintText = $derived(activeDiagram === "usecase" ? t("ucCanvasHint") : t("canvasHint"));
-    const canvasHintTitle = $derived(activeDiagram === "usecase" ? t("ucCanvasHintTitle") : undefined);
+    const canvasAriaText = $derived(activeDiagram === "sequence" ? t("seqCanvasAria") : activeDiagram === "usecase" ? t("ucCanvasAria") : t("canvasAria"));
+    const canvasHintText = $derived(activeDiagram === "sequence" ? t("seqCanvasHint") : activeDiagram === "usecase" ? t("ucCanvasHint") : t("canvasHint"));
+    const canvasHintTitle = $derived(activeDiagram === "sequence" ? t("seqCanvasHintTitle") : activeDiagram === "usecase" ? t("ucCanvasHintTitle") : undefined);
     const selectedUcUseCase = $derived(ucSelection?.type === "usecase" ? findUseCase(model, ucSelection.id) ?? null : null);
     const zoomPct = $derived(zoomPercent(zoom));
     const zoomAtMin = $derived(zoom <= ZOOM_MIN + 1e-6);
@@ -658,13 +759,17 @@
     const currentLayout = $derived.by(() => computeClassLayout(displayModel, english ? "en" : "zh"));
     const layoutSize = $derived({ w: currentLayout.width, h: currentLayout.height });
     const canvasCaptionText = $derived(
-        activeDiagram === "usecase"
-            ? ucEmpty
-                ? t("ucCanvasCaptionEmpty")
-                : tf("ucCanvasCaption", { w: ucLayoutSize.w, h: ucLayoutSize.h })
-            : isEmptyModel
-              ? t("canvasCaptionEmpty")
-              : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })
+        activeDiagram === "sequence"
+            ? seqActiveEmpty
+                ? t("seqCanvasCaptionEmpty")
+                : tf("seqCanvasCaption", { w: seqCanvasSize.w, h: seqCanvasSize.h })
+            : activeDiagram === "usecase"
+              ? ucEmpty
+                  ? t("ucCanvasCaptionEmpty")
+                  : tf("ucCanvasCaption", { w: ucLayoutSize.w, h: ucLayoutSize.h })
+              : isEmptyModel
+                ? t("canvasCaptionEmpty")
+                : tf("canvasCaption", { w: layoutSize.w, h: layoutSize.h })
     );
 
     // If the edited element disappears from the model (deleted / model replaced), close its editor
@@ -706,6 +811,28 @@
                         : findUseCaseRelation(model, usel.id) !== undefined;
             if (!exists) {
                 ucSelection = null;
+            }
+        }
+        // v1.17 §25.2 A1 (0.12.0): a stale sequence selection (deleted object / removed diagram) is cleared;
+        // activeSeqId pointing at a removed diagram falls back to the first diagram or null.
+        if (activeSeqId !== null && !findSeqDiagram(model, activeSeqId)) {
+            activeSeqId = fallbackActiveSeqId();
+        }
+        const ssel = seqSelection;
+        if (ssel) {
+            const curDiagramId = activeSeqDiagram?.id ?? null;
+            if (ssel.type === "seqDiagram") {
+                if (!findSeqDiagram(model, ssel.id)) {
+                    seqSelection = null;
+                }
+            } else if (validSeqSelection(ssel, curDiagramId) === null) {
+                // The object may have moved to another diagram (undo of a delete focused elsewhere).
+                const owner = (model.sequence ?? []).find((diagram) => validSeqSelection(ssel, diagram.id) !== null);
+                if (owner) {
+                    activeSeqId = owner.id;
+                } else {
+                    seqSelection = null;
+                }
             }
         }
         // v1.5 §11.4: a cascade delete removes notes — clear a stale note selection.
@@ -847,7 +974,7 @@
      * top-left, floating menus / inline editors close and in-flight drags cancel (the inactive canvas
      * unmounts); both selections (class / use case) and the tree collapse state are kept.
      */
-    function setActiveDiagram(view: "class" | "usecase"): void {
+    function setActiveDiagram(view: "class" | "usecase" | "sequence"): void {
         if (view === activeDiagram) {
             return;
         }
@@ -889,24 +1016,59 @@
         ucMultiSelection = null;
     }
 
+    /** v1.17 §25.2 A1 (0.12.0): sequence selection (canvas / list / tree) — clears class / use case multi sets. */
+    function setSeqSelection(next: SeqSelection | null): void {
+        seqSelection = next;
+        seqFocusTarget = null;
+    }
+
+    /** v1.17 §25.2 A2 (0.12.0): tree sequence row click — select, switch to the sequence view and
+     *  activate the owning diagram when the object does not live in the current one (AC-419 / AC-457). */
+    function onTreeSelectSeq(next: { type: SeqSelection["type"]; id: string; diagramId: string }): void {
+        const owner = findSeqDiagram(model, next.type === "seqDiagram" ? next.id : next.diagramId);
+        const current = activeSeqDiagram;
+        let diagramId = owner?.id ?? null;
+        if (next.type !== "seqDiagram" && owner && current && current.id !== owner.id) {
+            // Only switch the active diagram when the object is not in the current one.
+            const existsInCurrent = validSeqSelection({ type: next.type, id: next.id }, current.id) !== null;
+            diagramId = existsInCurrent ? current.id : owner.id;
+        }
+        if (diagramId !== null) {
+            activeSeqId = diagramId;
+        }
+        if (activeDiagram !== "sequence") {
+            setActiveDiagram("sequence");
+        }
+        seqSelection = { type: next.type, id: next.id };
+        seqFocusTarget = null;
+    }
+
     /** v1.10 §20.2: top-bar view tabs — ← / → (and Home / End) switch diagrams and move focus. */
-    function onViewTabKeyDown(event: KeyboardEvent, current: "class" | "usecase"): void {
-        let next: "class" | "usecase" | null = null;
+    const VIEW_TAB_ORDER: Array<"class" | "usecase" | "sequence"> = ["class", "usecase", "sequence"];
+    const VIEW_TAB_IDS: Record<"class" | "usecase" | "sequence", string> = {
+        class: "uml-tab-class",
+        usecase: "uml-tab-usecase",
+        sequence: "uml-tab-sequence"
+    };
+
+    function onViewTabKeyDown(event: KeyboardEvent, current: "class" | "usecase" | "sequence"): void {
+        const index = VIEW_TAB_ORDER.indexOf(current);
+        let next: "class" | "usecase" | "sequence" | null = null;
         if (event.key === "ArrowLeft") {
-            next = current === "usecase" ? "class" : "usecase";
+            next = VIEW_TAB_ORDER[(index + VIEW_TAB_ORDER.length - 1) % VIEW_TAB_ORDER.length];
         } else if (event.key === "ArrowRight") {
-            next = current === "class" ? "usecase" : "class";
+            next = VIEW_TAB_ORDER[(index + 1) % VIEW_TAB_ORDER.length];
         } else if (event.key === "Home") {
             next = "class";
         } else if (event.key === "End") {
-            next = "usecase";
+            next = "sequence";
         }
         if (next === null) {
             return;
         }
         event.preventDefault();
         setActiveDiagram(next);
-        const id = next === "class" ? "uml-tab-class" : "uml-tab-usecase";
+        const id = VIEW_TAB_IDS[next];
         void tick().then(() => {
             document.getElementById(id)?.focus();
         });
@@ -2888,6 +3050,275 @@
         return true;
     }
 
+    // ---- v1.17 §25.2 / §25.5 / §25.8 (0.12.0): sequence actions ----
+
+    /** Sequence commit wrapper: every sequence edit goes through store.update (= one undo step). */
+    const seqCommit = (mutate: (m: Model) => void, _active: EditActive = null, opts: { toast?: boolean; coalesce?: string } = {}): EditOutcome => {
+        store.update(mutate, opts.coalesce !== undefined ? { coalesce: opts.coalesce } : undefined);
+        return { moved: [], toast: "", suffix: "" };
+    };
+
+    function focusSeqFormField(target: "diagram" | "participant" | "message" | "note"): void {
+        seqFocusTarget = target;
+        void tick().then(() => {
+            if (seqFocusTarget !== target) {
+                return;
+            }
+            if (target === "diagram") {
+                seqFormRef?.focusName?.();
+            } else if (target === "participant") {
+                seqFormRef?.focusParticipantName?.();
+            } else if (target === "message") {
+                seqFormRef?.focusLabel?.();
+            } else {
+                seqFormRef?.focusNoteText?.();
+            }
+        });
+    }
+
+    /** Active sequence diagram id for edits: the resolved diagram (falls back to the first). */
+    function currentSeqId(): string | null {
+        return activeSeqDiagram?.id ?? null;
+    }
+
+    /** v1.17 §25.2 A3 / AC-458: ＋ 时序图 → new 新时序图, select it, focus the name input. */
+    function addSeqDiagram(): void {
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addSequenceDiagram(m, t("seqNewDiagramName"));
+            box.id = created.id;
+        });
+        if (box.id === "") {
+            return;
+        }
+        if (activeDiagram !== "sequence") {
+            setActiveDiagram("sequence");
+        }
+        activeSeqId = box.id;
+        seqSelection = { type: "seqDiagram", id: box.id };
+        showToast(t("seqToastCreatedDiagram"));
+        focusSeqFormField("diagram");
+    }
+
+    /** v1.17 §25.2 A3 / AC-458: ＋ 参与者 → new 新参与者 in the current diagram, select it, focus the name input. */
+    function addSeqParticipantAction(): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            showToast(t("seqToastNeedDiagram"));
+            return;
+        }
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addSeqParticipant(m, diagramId, t("seqNewParticipantName"));
+            if (created) {
+                box.id = created.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        if (activeDiagram !== "sequence") {
+            setActiveDiagram("sequence");
+        }
+        activeSeqId = diagramId;
+        seqSelection = { type: "seqParticipant", id: box.id };
+        showToast(t("seqToastCreatedParticipant"));
+        focusSeqFormField("participant");
+    }
+
+    /** v1.17 §25.2 A3 / AC-458: ＋ 消息 → default sync first → second (self-call with one participant), select + focus label. */
+    function addSeqMessageAction(): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            showToast(t("seqToastNeedDiagram"));
+            return;
+        }
+        const diagram = activeSeqDiagram;
+        if (!diagram || diagram.participants.length === 0) {
+            showToast(t("seqToastNeedParticipant"));
+            return;
+        }
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addSeqMessage(m, diagramId, { kind: "sync", label: "" });
+            if (created) {
+                box.id = created.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        if (activeDiagram !== "sequence") {
+            setActiveDiagram("sequence");
+        }
+        activeSeqId = diagramId;
+        seqSelection = { type: "seqMessage", id: box.id };
+        showToast(t("seqToastCreatedMessage"));
+        focusSeqFormField("message");
+    }
+
+    /** v1.17 §25.6 / AC-454–458: adds a note (top by default, or anchored after `anchorMessageId`). */
+    function addSeqNoteAction(anchorMessageId: string | null): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            showToast(t("seqToastNeedDiagram"));
+            return;
+        }
+        const diagram = activeSeqDiagram;
+        if (!diagram || diagram.participants.length === 0) {
+            showToast(t("seqToastNeedParticipant"));
+            return;
+        }
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addSeqNote(m, diagramId, anchorMessageId, t("seqNewNoteText"));
+            if (created) {
+                box.id = created.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        if (activeDiagram !== "sequence") {
+            setActiveDiagram("sequence");
+        }
+        activeSeqId = diagramId;
+        seqSelection = { type: "seqNote", id: box.id };
+        showToast(t("seqToastCreatedNote"));
+        focusSeqFormField("note");
+    }
+
+    /** v1.17 §25.2 A2 / AC-450: switch the active sequence diagram from the diagram form's select. */
+    function switchSeqDiagram(diagramId: string): void {
+        if (!findSeqDiagram(model, diagramId)) {
+            return;
+        }
+        activeSeqId = diagramId;
+        seqSelection = { type: "seqDiagram", id: diagramId };
+        seqFocusTarget = null;
+    }
+
+    function openDeleteSeqDiagramConfirm(diagramId: string): void {
+        const diagram = findSeqDiagram(model, diagramId);
+        if (!diagram) {
+            return;
+        }
+        const lines = [
+            tf("seqDeleteDiagramLine", {
+                name: seqDiagramTreeName(diagram),
+                participants: diagram.participants.length,
+                messages: diagram.messages.length,
+                notes: (diagram.notes ?? []).length
+            })
+        ];
+        askConfirm(t("seqDeleteDiagramTitle"), lines, () => {
+            store.update((m) => {
+                deleteSeqDiagram(m, diagramId);
+            });
+            const after = store.getState().file.model;
+            if (seqSelection && (seqSelection.type === "seqDiagram" ? seqSelection.id === diagramId : validSeqSelection(seqSelection, diagramId) !== null)) {
+                seqSelection = null;
+            }
+            activeSeqId = after.sequence && after.sequence.length > 0 ? after.sequence[0].id : null;
+            seqFocusTarget = null;
+            showToast(t("seqToastDeletedDiagram"));
+        });
+    }
+
+    function openDeleteSeqParticipantConfirm(diagramId: string, participantId: string): void {
+        const diagram = findSeqDiagram(model, diagramId);
+        const p = findSeqParticipant(diagram, participantId);
+        if (!diagram || !p) {
+            return;
+        }
+        const impact = seqParticipantImpact(model, diagramId, participantId);
+        const lines = [tf("seqDeleteParticipantLine", { name: seqParticipantDisplayName(model, p) })];
+        if (impact.msgs > 0) {
+            lines.push(tf("seqDeleteParticipantImpact", { msgs: impact.msgs, notes: impact.notes }));
+        }
+        askConfirm(t("seqDeleteParticipantTitle"), lines, () => {
+            store.update((m) => {
+                deleteSeqParticipant(m, diagramId, participantId);
+            });
+            if (seqSelection && seqSelection.type === "seqParticipant" && seqSelection.id === participantId) {
+                seqSelection = null;
+            }
+            showToast(t("seqToastDeletedParticipant"));
+        });
+    }
+
+    function openDeleteSeqMessageConfirm(diagramId: string, messageId: string): void {
+        const diagram = findSeqDiagram(model, diagramId);
+        const msg = findSeqMessage(diagram, messageId);
+        if (!diagram || !msg) {
+            return;
+        }
+        const lines = [tf("seqDeleteMessageLine", { label: seqMessageLabelText(msg) })];
+        askConfirm(t("seqDeleteMessageTitle"), lines, () => {
+            store.update((m) => {
+                deleteSeqMessage(m, diagramId, messageId);
+            });
+            if (seqSelection && seqSelection.type === "seqMessage" && seqSelection.id === messageId) {
+                seqSelection = null;
+            }
+            showToast(t("seqToastDeletedMessage"));
+        });
+    }
+
+    /** v1.17 §25.2 / AC-454: notes delete without a confirmation dialog. */
+    function deleteSeqNoteAction(diagramId: string, noteId: string): void {
+        const diagram = findSeqDiagram(model, diagramId);
+        if (!diagram || !findSeqNote(diagram, noteId)) {
+            return;
+        }
+        store.update((m) => {
+            deleteSeqNote(m, diagramId, noteId);
+        });
+        if (seqSelection && seqSelection.type === "seqNote" && seqSelection.id === noteId) {
+            seqSelection = null;
+        }
+        showToast(t("seqToastDeletedNote"));
+    }
+
+    /** v1.17 §25.2 / AC-454: Delete / Backspace in the sequence view — same paths as the right-panel buttons. */
+    function requestDeleteSeqSelected(): boolean {
+        const sel = seqSelection;
+        const diagramId = activeSeqDiagram?.id ?? null;
+        if (!sel || diagramId === null) {
+            return false;
+        }
+        const diagram = activeSeqDiagram;
+        if (!diagram) {
+            return false;
+        }
+        if (sel.type === "seqDiagram") {
+            if (sel.id !== diagram.id && !findSeqDiagram(model, sel.id)) {
+                return false;
+            }
+            openDeleteSeqDiagramConfirm(sel.id);
+            return true;
+        }
+        if (sel.type === "seqParticipant") {
+            if (!findSeqParticipant(diagram, sel.id)) {
+                return false;
+            }
+            openDeleteSeqParticipantConfirm(diagram.id, sel.id);
+            return true;
+        }
+        if (sel.type === "seqMessage") {
+            if (!findSeqMessage(diagram, sel.id)) {
+                return false;
+            }
+            openDeleteSeqMessageConfirm(diagram.id, sel.id);
+            return true;
+        }
+        if (!findSeqNote(diagram, sel.id)) {
+            return false;
+        }
+        deleteSeqNoteAction(diagram.id, sel.id);
+        return true;
+    }
+
     // ---- v1.10 §20.7: use case relation-kind picker (reuses the §18 picker component) ----
 
     async function openUcKindMenu(relationId: string, clientX: number, clientY: number): Promise<void> {
@@ -3102,6 +3533,28 @@
                 }
                 return;
             }
+            if (activeDiagram === "sequence") {
+                // v1.17 §25.2 (0.12.0): F2 jumps to the selected sequence object's name / label field in the right form.
+                const ssel = seqSelection;
+                if (!inField && !confirmState && !exportState && !helpOpen && !projectMenuOpen && ssel) {
+                    const exists = ssel.type === "seqDiagram" ? findSeqDiagram(model, ssel.id) !== undefined : validSeqSelection(ssel, activeSeqDiagram?.id ?? null) !== null;
+                    if (exists) {
+                        event.preventDefault();
+                        void tick().then(() => {
+                            if (ssel.type === "seqDiagram") {
+                                seqFormRef?.focusName?.();
+                            } else if (ssel.type === "seqParticipant") {
+                                seqFormRef?.focusParticipantName?.();
+                            } else if (ssel.type === "seqMessage") {
+                                seqFormRef?.focusLabel?.();
+                            } else {
+                                seqFormRef?.focusNoteText?.();
+                            }
+                        });
+                    }
+                }
+                return;
+            }
             const sel = selection;
             if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && sel) {
                 if (sel.type === "classifier" && model.classifiers.some((item) => item.id === sel.id)) {
@@ -3153,6 +3606,13 @@
                 }
                 return;
             }
+            if (activeDiagram === "sequence") {
+                // v1.17 §25.2 / AC-454 (0.12.0): same entry points as the right-panel delete buttons.
+                if (requestDeleteSeqSelected()) {
+                    event.preventDefault();
+                }
+                return;
+            }
             if (activeClassMulti && activeClassMulti.length >= 2) {
                 event.preventDefault();
                 requestDeleteClassMulti(activeClassMulti);
@@ -3180,6 +3640,12 @@
                 // drag cancel and before the note-pick state.
                 event.preventDefault();
                 clearMultiSelection();
+                return;
+            }
+            if (activeDiagram === "sequence" && seqSelection) {
+                // v1.17 §25.2 A5 (0.12.0): Esc clears the sequence selection (= click blank).
+                event.preventDefault();
+                seqSelection = null;
                 return;
             }
             if (notePick) {
@@ -3320,7 +3786,7 @@
         if (activeEmpty || !scrollEl) {
             return;
         }
-        const size = activeDiagram === "usecase" ? ucLayoutSize : layoutSize;
+        const size = activeDiagram === "sequence" ? seqCanvasSize : activeDiagram === "usecase" ? ucLayoutSize : layoutSize;
         const fit = fitZoom(size.w, size.h, scrollEl.clientWidth, scrollEl.clientHeight);
         await applyZoom(fit);
         if (scrollEl) {
@@ -3515,6 +3981,10 @@
         ucSelection = null;
         multiSelection = null;
         ucMultiSelection = null;
+        // v1.17 §25.8 / AC-430 (0.12.0): a project change clears the sequence selection + active diagram.
+        seqSelection = null;
+        activeSeqId = null;
+        seqFocusTarget = null;
         closeQuickMenu();
         activeDiagram = "class";
         canvasDragging = false;
@@ -3740,19 +4210,24 @@
         exitNotePick();
         ucCanvasRef?.cancelDrag?.();
         collapsedTree = [];
-        // v1.10 §20.1.3: 加载示例 loads BOTH the class diagram sample and the use case diagram sample.
-        store.replaceModel(createSampleProjectModel());
+        // v1.10 §20.1.3 / v1.17 §25.2 A7 (0.12.0): 加载示例 loads class + use case + sequence samples.
+        store.replaceModel(createFullSampleModel());
         selection = null;
         ucSelection = null;
         multiSelection = null;
         ucMultiSelection = null;
+        seqSelection = null;
+        seqFocusTarget = null;
+        // The first sequence diagram becomes the active one after the sample loads (AC-423).
+        const loadedSeq = store.getState().file.model.sequence;
+        activeSeqId = loadedSeq && loadedSeq.length > 0 ? loadedSeq[0].id : null;
         closeQuickMenu();
         zoom = 1;
         showToast(t("toastSampleLoaded"));
     }
 
     function requestLoadSample(): void {
-        if (isEmptyBoth) {
+        if (isEmptyAll) {
             doLoadSample();
             return;
         }
@@ -3771,6 +4246,10 @@
         ucSelection = null;
         multiSelection = null;
         ucMultiSelection = null;
+        // v1.17 §25.8 / AC-455 (0.12.0): 清空模型 clears the sequence diagrams + view state too.
+        seqSelection = null;
+        activeSeqId = null;
+        seqFocusTarget = null;
         closeQuickMenu();
         zoom = 1;
         showToast(t("toastCleared"));
@@ -4325,6 +4804,10 @@
         if (!hasManualLayout) {
             return;
         }
+        if (activeDiagram === "sequence") {
+            // v1.17 §25.2 A5 (0.12.0): the sequence view has no manual layout — the button stays disabled.
+            return;
+        }
         if (activeDiagram === "usecase") {
             askConfirm(
                 t("confirmResetUcTitle"),
@@ -4421,6 +4904,22 @@
             const sel = target.selection;
             if (sel.type === "actor" || sel.type === "usecase" || sel.type === "boundary" || sel.type === "relation") {
                 ucSelection = { type: sel.type, id: sel.id };
+            }
+            return;
+        }
+        if (target.diagram === "sequence") {
+            // v1.17 §25.5 / AC-445 (0.12.0): active diagram first (when it still exists) → switch to the
+            // sequence view → select the object (diagram / participant / message / note).
+            if (target.diagramId && findSeqDiagram(model, target.diagramId)) {
+                activeSeqId = target.diagramId;
+            }
+            if (activeDiagram !== "sequence") {
+                setActiveDiagram("sequence");
+            }
+            const ssel = target.selection;
+            if (ssel.type === "seqDiagram" || ssel.type === "seqParticipant" || ssel.type === "seqMessage" || ssel.type === "seqNote") {
+                seqSelection = { type: ssel.type, id: ssel.id };
+                seqFocusTarget = null;
             }
             return;
         }
@@ -4631,6 +5130,19 @@
                     onclick={() => setActiveDiagram("usecase")}
                     onkeydown={(event) => onViewTabKeyDown(event, "usecase")}>{t("viewTabUseCase")}</button
                 >
+                <button
+                    id="uml-tab-sequence"
+                    class="uml-view-tab"
+                    class:is-on={activeDiagram === "sequence"}
+                    type="button"
+                    role="tab"
+                    data-view="sequence"
+                    data-testid="view-tab-sequence"
+                    aria-selected={activeDiagram === "sequence" ? "true" : "false"}
+                    tabindex={activeDiagram === "sequence" ? 0 : -1}
+                    onclick={() => setActiveDiagram("sequence")}
+                    onkeydown={(event) => onViewTabKeyDown(event, "sequence")}>{t("viewTabSequence")}</button
+                >
             </div>
             <span class="uml-save" data-testid="save-status" data-state={saveState} title={storeState.error || ""}>
                 {saveText}
@@ -4676,10 +5188,13 @@
             {model}
             {selection}
             {ucSelection}
+            seqSelection={seqSelection}
+            activeSeqId={activeSeqId ?? activeSeqDiagram?.id ?? null}
             {activeDiagram}
             collapsed={collapsedTree}
             onSelect={setSelection}
             onSelectUc={onTreeSelectUc}
+            onSelectSeq={onTreeSelectSeq}
             onActivateCat={(view) => setActiveDiagram(view)}
             onToggle={toggleTreeKey}
             onAddPackage={addTopPackage}
@@ -4688,6 +5203,9 @@
             onAddActor={onAddUcActor}
             onAddUseCase={onAddUcUseCase}
             onAddBoundary={onAddUcBoundary}
+            onAddSeqDiagram={addSeqDiagram}
+            onAddSeqParticipant={addSeqParticipantAction}
+            onAddSeqMessage={addSeqMessageAction}
         />
 
         <section class="uml-pane uml-canvas-pane" aria-label={canvasAriaText} data-view={activeDiagram}>
@@ -4744,7 +5262,7 @@
                             id="uml-reset-layout"
                             class="uml-btn ghost sm"
                             type="button"
-                            disabled={!hasManualLayout}
+                            disabled={activeDiagram === "sequence" ? true : !hasManualLayout}
                             title={activeDiagram === "usecase" ? t("confirmResetUcTitle") : t("resetLayoutTitle")}
                             onclick={requestResetLayout}>{t("resetLayout")}</button
                         >
@@ -4817,7 +5335,7 @@
                                 </button>
                             </div>
                         </div>
-                        {:else}
+                        {:else if activeDiagram === "usecase"}
                         <div class="uml-empty-state" data-testid="uc-empty-state" data-view="usecase">
                             <div class="uml-empty-ico" aria-hidden="true">✦</div>
                             <h4>{t("ucEmptyTitle")}</h4>
@@ -4827,6 +5345,20 @@
                                     {t("ucEmptyAddActor")}
                                 </button>
                                 <button id="uml-uc-empty-sample" class="uml-btn" type="button" data-testid="uc-empty-sample" onclick={requestLoadSample}>
+                                    {t("emptySample")}
+                                </button>
+                            </div>
+                        </div>
+                        {:else}
+                        <div class="uml-empty-state" data-testid="seq-empty-state" data-view="sequence">
+                            <div class="uml-empty-ico" aria-hidden="true">✦</div>
+                            <h4>{t("seqEmptyTitle")}</h4>
+                            <p>{t("seqEmptyDesc")}</p>
+                            <div class="uml-empty-acts">
+                                <button id="uml-seq-empty-add" class="uml-btn primary" type="button" data-testid="seq-empty-add" onclick={addSeqDiagram}>
+                                    {t("seqEmptyAdd")}
+                                </button>
+                                <button id="uml-seq-empty-sample" class="uml-btn" type="button" data-testid="seq-empty-sample" onclick={requestLoadSample}>
                                     {t("emptySample")}
                                 </button>
                             </div>
@@ -4936,7 +5468,7 @@
                                     <div id="inline-note-err" class="inline-note-err" role="alert" hidden={!noteError}>{t("noteRequired")}</div>
                                 </div>
                             {/if}
-                            {:else}
+                            {:else if activeDiagram === "usecase"}
                             <UseCaseCanvas
                                 bind:this={ucCanvasRef}
                                 useCase={model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }}
@@ -4956,6 +5488,15 @@
                                 onMultiChange={onUcMultiChange}
                                 onGroupMoveCommit={onUcGroupMoveCommit}
                             />
+                            {:else if activeSeqDiagram}
+                            <SequencePreview
+                                diagram={activeSeqDiagram}
+                                model={model}
+                                selection={seqSelection}
+                                {zoom}
+                                interactive={!confirmState && !helpOpen && !exportState}
+                                onSelect={setSeqSelection}
+                            />
                             {/if}
                         </div>
                     {/if}
@@ -4965,7 +5506,29 @@
         </section>
 
         <aside id="uml-form" class="uml-pane uml-form-pane" aria-label={t("formAria")}>
-            {#if activeDiagram === "usecase"}
+            {#if activeDiagram === "sequence"}
+                {#key `${activeSeqDiagram?.id ?? "none"}:${seqSelection ? `${seqSelection.type}:${seqSelection.id}` : "model"}`}
+                    <SequenceForms
+                        bind:this={seqFormRef}
+                        {store}
+                        selection={seqSelection}
+                        activeSeqId={activeSeqDiagram?.id ?? null}
+                        commitEdit={seqCommit}
+                        onSelect={setSeqSelection}
+                        onSwitchDiagram={switchSeqDiagram}
+                        onToast={showToast}
+                        onModelName={onModelName}
+                        onLoadSample={requestLoadSample}
+                        onClear={requestClearModel}
+                        onDeleteDiagram={openDeleteSeqDiagramConfirm}
+                        onDeleteParticipant={openDeleteSeqParticipantConfirm}
+                        onDeleteMessage={openDeleteSeqMessageConfirm}
+                        onDeleteNote={deleteSeqNoteAction}
+                        onAddDiagram={addSeqDiagram}
+                        onAddNote={addSeqNoteAction}
+                    />
+                {/key}
+            {:else if activeDiagram === "usecase"}
                 {#key ucSelection ? `${ucSelection.type}:${ucSelection.id}` : "model"}
                     <UseCaseForms
                         bind:this={ucFormRef}

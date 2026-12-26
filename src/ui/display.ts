@@ -1,10 +1,17 @@
 import { isEnglish, t } from "@/i18n";
+import { seqParticipantDisplayName, seqRefResolves, type SeqMessageKind, type SeqParticipantRef } from "@/model/uml/sequence";
 import { USE_CASE_RELATION_SHORT_ZH } from "@/model/uml/useCase";
 import type {
     ActorNode,
     Classifier,
+    ClassifierKind,
+    Model,
     PackageNode,
     RelationKind,
+    SeqMessage,
+    SeqNote,
+    SeqParticipant,
+    SequenceDiagram,
     SystemBoundary,
     UseCaseDiagram,
     UseCaseNode,
@@ -96,6 +103,85 @@ export function ucSelectionKindLabel(type: UcSelectionType): string {
         default:
             return t("ucKindRelation");
     }
+}
+
+export type SeqSelectionType = "seqDiagram" | "seqParticipant" | "seqMessage" | "seqNote";
+
+/** Sequence diagram selection (active diagram = sequence), v1.17 §25.2 / §25.5 (0.12.0). */
+export interface SeqSelection {
+    type: SeqSelectionType;
+    id: string;
+}
+
+/** Short kind label shown in the left tree for a sequence message (同步 / 异步 / 返回). */
+export function seqMsgKindShort(kind: SeqMessageKind): string {
+    if (kind === "async") {
+        return t("seqMsgKindShortAsync");
+    }
+    if (kind === "reply") {
+        return t("seqMsgKindShortReply");
+    }
+    return t("seqMsgKindShortSync");
+}
+
+/** Arrow glyph for a sequence message kind shown in the form title (──▶ / ──▷ / - -▷). */
+export function seqMsgKindGlyph(kind: SeqMessageKind): string {
+    if (kind === "async") {
+        return "──▷";
+    }
+    if (kind === "reply") {
+        return "- -▷";
+    }
+    return "──▶";
+}
+
+/** Kind label of a referenced sequence participant target (类 / 接口 / 用例 — AC-446 / §25.7; en class / interface / use case). */
+export function seqRefKindLabel(ref: SeqParticipantRef, classifierKind?: ClassifierKind): string {
+    const english = isEnglish();
+    if (ref.kind === "usecase") {
+        return english ? "use case" : "用例";
+    }
+    if (classifierKind === "interface") {
+        return english ? "interface" : "接口";
+    }
+    return english ? "class" : "类";
+}
+
+/** Tree / form title of a sequence diagram (placeholder 未命名时序图 when blank). */
+export function seqDiagramTreeName(diagram: Pick<SequenceDiagram, "name"> | null | undefined): string {
+    const trimmed = (diagram?.name ?? "").trim();
+    return trimmed !== "" ? trimmed : t("seqUnnamedDiagram");
+}
+
+/** Tree / form title of a sequence participant: the live display name (follows references; 未命名参与者 placeholder). */
+export function seqParticipantTreeName(model: Pick<Model, "classifiers" | "useCase">, participant: SeqParticipant): string {
+    return seqParticipantDisplayName(model, participant);
+}
+
+/** Tree / message-form title text (placeholder （未填消息） when blank). */
+export function seqMessageTreeName(message: Pick<SeqMessage, "label"> | null | undefined): string {
+    const trimmed = (message?.label ?? "").trim();
+    return trimmed !== "" ? trimmed : t("seqUnnamedMessage");
+}
+
+/** Tree / note-form title text. */
+export function seqNoteTreeName(note: Pick<SeqNote, "text"> | null | undefined): string {
+    const trimmed = (note?.text ?? "").trim();
+    return trimmed !== "" ? trimmed : t("seqPillNote");
+}
+
+/** Short sub label shown after a sequence message row: 「同步 · 源→目标」. */
+export function seqMessageSub(model: Pick<Model, "classifiers" | "useCase">, diagram: SequenceDiagram, message: SeqMessage): string {
+    const from = diagram.participants.find((participant) => participant.id === message.fromId);
+    const to = diagram.participants.find((participant) => participant.id === message.toId);
+    const fromName = from ? seqParticipantDisplayName(model, from) : "?";
+    const toName = to ? seqParticipantDisplayName(model, to) : "?";
+    return `${seqMsgKindShort(message.kind)} · ${fromName}→${toName}`;
+}
+
+/** Whether the participant's ref currently resolves to a live classifier / use case (for the 「· 引用」 tree badge). */
+export function seqParticipantHasLiveRef(model: Pick<Model, "classifiers" | "useCase">, participant: SeqParticipant): boolean {
+    return seqRefResolves(model, participant.ref);
 }
 
 /** Localized short relation name (继承 / Inheritance …). */

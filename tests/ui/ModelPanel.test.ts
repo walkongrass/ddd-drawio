@@ -21,13 +21,14 @@ describe("ModelPanel — empty state and sample model", () => {
         const err = byTestId(container, "model-name-error");
         expect(err.hidden).toBe(false);
         expect(err.textContent).toBe("工程名称不能为空");
-        // v1.10 §20.2: the two real diagram tabs (类图 | 用例图) replace the old placeholder tabs (AC-241).
+        // v1.10 §20.2 / v1.17 §25.2 (0.12.0): three real diagram tabs (类图 | 用例图 | 时序图).
         const tabs = container.querySelectorAll('[role="tab"]');
-        expect(tabs).toHaveLength(2);
+        expect(tabs).toHaveLength(3);
         expect(container.querySelector('[role="tablist"]')).not.toBeNull();
         expect(tabs[0].getAttribute("data-view")).toBe("class");
         expect(tabs[0].getAttribute("aria-selected")).toBe("true");
         expect(tabs[1].getAttribute("data-view")).toBe("usecase");
+        expect(tabs[2].getAttribute("data-view")).toBe("sequence");
     });
 
     it("loads the sample model from the empty state (AC-01)", async () => {

@@ -1253,8 +1253,8 @@ describe("large nested model: only visible rows are rendered, toggle stays O(vis
         await clickTreeArrow(container, "pkg:p-0");
         await waitFor(() => expect(rowCount(container)).toBe(1));
         expect(treeRowKeys(container)).toEqual(["package:p-0"]);
-        // v1.10 §20.3.1: the two category arrows (cat:class / cat:usecase) + the collapsed root package arrow.
-        expect(container.querySelectorAll(".uml-tree [data-tree-toggle]")).toHaveLength(3);
+        // v1.10 §20.3.1 / v1.17 §25.2: the three category arrows (class / usecase / sequence) + the collapsed root package arrow.
+        expect(container.querySelectorAll(".uml-tree [data-tree-toggle]")).toHaveLength(4);
         await clickTreeArrow(container, "pkg:p-0");
         await waitFor(() => expect(rowCount(container)).toBe(60));
         // Deepest row aria-level / indent (level +1 under 类图): p-29 is depth 29 → level 31, padding-left 6 + 30×14 = 426px.
