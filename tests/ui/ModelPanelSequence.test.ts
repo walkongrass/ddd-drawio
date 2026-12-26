@@ -1092,3 +1092,87 @@ describe("project copy & English chrome", () => {
         void enMessages;
     });
 });
+
+// ---------------------------------------------------------------------------
+// Extra guards: reply receiver list, sample note buttons, Esc / F2 in sequence view
+// ---------------------------------------------------------------------------
+
+describe("extra guards — reply receiver list, form add-note / add-diagram buttons, Esc, F2", () => {
+    it("a reply's receiver dropdown excludes its sender (the handler still guards man-made changes)", async () => {
+        const { container, store } = await mountSeq();
+        await fireEvent.click(byTestId(container, "tree-seq-message-sm-3"));
+        await waitFor(() => expect(formPill(container)).toBe("消息"));
+        const to = formEl(container).querySelector('select[data-bind-change="seq.to"]') as HTMLSelectElement;
+        expect(Array.from(to.options).map((o) => o.value)).toEqual(["sp-customer", "sp-order", "sp-pay"]);
+        expect(Array.from(to.options).map((o) => o.textContent)).toEqual(["顾客", "订单服务", "支付网关"]);
+        const fromSel = formEl(container).querySelector('select[data-bind-change="seq.from"]') as HTMLSelectElement;
+        expect(fromSel.options[3].value).toBe("sp-pay");
+        const before = structuredClone(store.getState().file.model.sequence![0].messages.find((m) => m.id === "sm-3"));
+        // man-made change to a self-target is rejected and the select reverts
+        const from = formEl(container).querySelector('select[data-bind-change="seq.from"]') as HTMLSelectElement;
+        from.value = "sp-order";
+        await fireEvent.change(from);
+        expect(toastOf(container)).toBe("返回消息不能发给自己：发送方与接收方不能相同");
+        expect(store.getState().file.model.sequence![0].messages.find((m) => m.id === "sm-3")).toEqual(before);
+    });
+
+    it("diagram form buttons: ＋ 注释 creates a top note; ＋ 时序图 creates a second diagram and switches to it", async () => {
+        const { container, store } = await mountSeq();
+        await fireEvent.click(container.querySelector('[data-act="seq-add-note-form"]') as HTMLElement);
+        let diag = store.getState().file.model.sequence![0];
+        expect(diag.notes).toHaveLength(3);
+        expect(diag.notes![2]).toMatchObject({ text: "新注释", messageId: null });
+        expect(toastOf(container)).toBe("已新建注释");
+        await waitFor(() => expect(formPill(container)).toBe("注释"));
+        // select the diagram row again → ＋ 时序图 in the diagram form
+        await fireEvent.click(byTestId(container, "tree-sd-sd-order"));
+        await waitFor(() => expect(formPill(container)).toBe("时序图"));
+        await fireEvent.click(container.querySelector('[data-act="seq-add-diagram-form"]') as HTMLElement);
+        expect(store.getState().file.model.sequence).toHaveLength(2);
+        expect(store.getState().file.model.sequence![1].name).toBe("新时序图");
+        await waitFor(() => expect(formTitle(container)).toBe("新时序图"));
+        expect(toastOf(container)).toBe("已新建时序图");
+        // switching back via the diagram select
+        const switcher = formEl(container).querySelector('select[data-bind-change="seq.activeId"]') as HTMLSelectElement;
+        await fireEvent.change(switcher, { target: { value: "sd-order" } });
+        await waitFor(() => expect(formTitle(container)).toBe("下单流程"));
+    });
+
+    it("Esc clears the sequence selection; F2 focuses the matching form field", async () => {
+        const { container } = await mountSeq();
+        await fireEvent.click(byTestId(container, "tree-seq-message-sm-2"));
+        await waitFor(() => expect(formPill(container)).toBe("消息"));
+        await fireEvent.keyDown(window, { key: "F2" });
+        await waitFor(() => expect(document.activeElement).toBe(formEl(container).querySelector('input[data-bind="seq.label"]')));
+        expect(byTestId(container, "view-tab-sequence").getAttribute("aria-selected")).toBe("true");
+        // blur, then Esc clears the selection (diagram form shown)
+        (document.activeElement as HTMLElement).blur();
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(formPill(container)).toBe("时序图"));
+        expect(formTitle(container)).toBe("下单流程");
+        // F2 on a participant focuses its name input
+        await fireEvent.click(byTestId(container, "tree-seq-participant-sp-stock"));
+        await waitFor(() => expect(formPill(container)).toBe("参与者"));
+        await fireEvent.keyDown(window, { key: "F2" });
+        await waitFor(() => expect(document.activeElement).toBe(formEl(container).querySelector('input[data-bind="seq.participantName"]')));
+    });
+
+    it("cascade: deleting the referenced class clears the participant's ref but keeps its name snapshot", async () => {
+        const { container, store } = await mountSeq();
+        await fireEvent.click(byTestId(container, "tree-seq-participant-sp-stock"));
+        const select = formEl(container).querySelector('select[data-testid="seq-ref-select"]') as HTMLSelectElement;
+        await fireEvent.change(select, { target: { value: "classifier:n-product" } });
+        await waitFor(() => expect(store.getState().file.model.sequence![0].participants[2].ref).toEqual({ kind: "classifier", id: "n-product" }));
+        expect(store.getState().file.model.sequence![0].participants[2].name).toBe("商品 Product");
+        await fireEvent.click(byTestId(container, "view-tab-class"));
+        await fireEvent.click(container.querySelector('.uml-tree [data-sel="classifier:n-product"]') as HTMLElement);
+        await fireEvent.click(formEl(container).querySelector('[data-act="del-node"]') as HTMLElement);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        const p = store.getState().file.model.sequence![0].participants[2];
+        expect(p.ref).toBeUndefined();
+        expect(p.name).toBe("商品 Product");
+        // validation does not complain about the cleared ref
+        await fireEvent.click(container.querySelector("#uml-btn-export") as HTMLButtonElement);
+        await waitFor(() => expect(byTestId(container, "export-dialog")).not.toBeNull());
+    });
+});
