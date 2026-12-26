@@ -28,7 +28,7 @@
   "addPackageTitle": "New top-level bounded context",
   "addClassTitle": "New class in the current bounded context",
   "addInterfaceTitle": "New interface in the current bounded context",
-  "treeEmpty": "No elements yet. Use ＋ Bounded Context / + Class / + Interface / + Sequence Diagram above, or load the sample model.",
+  "treeEmpty": "No elements yet. Use ＋ Bounded Context / ＋ Class / ＋ Interface / ＋ Sequence Diagram above, or load the sample model.",
   "legendClass": "Class",
   "legendInterface": "Interface",
   "legendPackage": "Bounded Context (nested)",

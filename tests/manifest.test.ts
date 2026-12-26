@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.12.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.11.0)", () => {
-    it("plugin.json and bounded context.json are version 0.11.0", () => {
-        expect(plugin.version).toBe("0.11.0");
-        expect(pkg.version).toBe("0.11.0");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.12.0)", () => {
+    it("plugin.json and package.json are version 0.12.0", () => {
+        expect(plugin.version).toBe("0.12.0");
+        expect(pkg.version).toBe("0.12.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.11.0 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.12.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -44,11 +44,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.11.0)", () =
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.11.0, pin every image (incl. the reward QR) to @0.11.0 and state the 0.9.0 / 0.10.0 / 0.11.0 notes", () => {
-        expect(readmeZh).toContain("版本 0.11.0");
-        expect(readmeEn).toContain("Version 0.11.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.11.0/images/wechat-reward.png)`);
+    it("both READMEs are version 0.12.0, pin every image (incl. the reward QR) to @0.12.0 and state the 0.9.0 – 0.12.0 notes", () => {
+        expect(readmeZh).toContain("版本 0.12.0");
+        expect(readmeEn).toContain("Version 0.12.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.12.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.12.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.11.0/images/");
+        expect(readmeEn).not.toContain("@0.11.0/images/");
         expect(readmeZh).not.toContain("@0.10.0/images/");
         expect(readmeEn).not.toContain("@0.10.0/images/");
         expect(readmeZh).not.toContain("@0.9.0/images/");
@@ -96,19 +98,45 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.11.0)", () =
         expect(readmeEn).toContain("Settings → Keymaps");
     });
 
+    it("both READMEs carry the 0.12.0 sequence diagram section + compatibility note (spec v1.17 §25.8, AC-461)", () => {
+        expect(readmeZh).toContain("0.12.0 时序图（与类图、用例图并列）");
+        expect(readmeEn).toContain("0.12.0 sequence diagram (alongside class and use case diagrams)");
+        expect(readmeZh).toContain("**录入式建模 + 自动排版**");
+        expect(readmeEn).toContain("Form-based modeling + auto layout");
+        expect(readmeZh).toContain("**对象与线型**");
+        expect(readmeEn).toContain("Objects & line styles");
+        expect(readmeZh).toContain("**激活条自动推导**");
+        expect(readmeEn).toContain("Activation bars are derived");
+        expect(readmeZh).toContain("**单向引用**");
+        expect(readmeEn).toContain("One-way reference");
+        expect(readmeZh).toContain("**多张与页序**");
+        expect(readmeEn).toContain("Multiple diagrams & page order");
+        expect(readmeZh).toContain("**首版不做**");
+        expect(readmeEn).toContain("Not in v1");
+        expect(readmeZh).toContain("时序图仅 0.12.0 及以上识别；0.11.0 及更早版本打开含时序图的工程能正常显示类图与用例图，但旧版编辑并保存会丢弃 model.sequence（类图 / 用例图保留）；schemaVersion 保持 4。");
+        expect(readmeEn).toContain("sequence diagrams are recognised only by 0.12.0 and later");
+        expect(readmeEn).toContain("saving in an older version drops model.sequence (the class / use case diagrams are kept); schemaVersion stays 4");
+        expect(readmeZh).toContain("15 份）");
+        expect(readmeEn).toContain("15 in total");
+    });
+
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {
         // Owner 2026-12-21 09:03: trim the marketplace description; keep the README screenshots.
         expect(plugin.description.default.length).toBeLessThanOrEqual(400);
         expect(plugin.description["zh-CN"].length).toBeLessThanOrEqual(200);
         expect(plugin.description.default).toContain("class diagrams");
         expect(plugin.description.default).toContain("use case diagrams");
+        expect(plugin.description.default).toContain("sequence diagrams");
         expect(plugin.description.default).toContain(".drawio");
         expect(plugin.description["zh-CN"]).toContain("类图");
         expect(plugin.description["zh-CN"]).toContain("用例图");
+        expect(plugin.description["zh-CN"]).toContain("时序图");
         expect(plugin.description["zh-CN"]).toContain(".drawio");
         expect(plugin.description.default).not.toMatch(/Version \d+\.\d+\.\d+|New in \d/);
         expect(plugin.description["zh-CN"]).not.toMatch(/\d+\.\d+\.\d+/);
         expect(plugin.keywords).toContain("boundary drag");
         expect(plugin.keywords).toContain("微信赞赏");
+        expect(plugin.keywords).toContain("sequence diagram");
+        expect(plugin.keywords).toContain("时序图");
     });
 });
