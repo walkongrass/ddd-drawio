@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { NOTE_GEOM, noteMetrics } from "@/model/drawio/classLayout";
-import { SEQ_GEOM, computeSequenceLayout, deriveActivations } from "@/model/drawio/sequenceLayout";
+import {
+    SEQ_GEOM,
+    computeSequenceLayout,
+    deriveActivations,
+    seqInsertIndexAtY,
+    seqParticipantIndexAtPoint,
+    seqParticipantIndexAtX,
+    seqReorderIndexByY
+} from "@/model/drawio/sequenceLayout";
 import { estTextWidth } from "@/model/drawio/textMetrics";
 import { createSequenceSample } from "@/model/uml/sample";
 import type { Model, SeqMessage, SeqMessageKind, SeqNote, SeqParticipant, SequenceDiagram } from "@/model/uml/types";
@@ -623,5 +631,134 @@ describe("computeSequenceLayout — display names & references (§25.6)", () => 
         const layout = computeSequenceLayout(sd, modelOf(sd));
         expect(layout.lifelineX).toEqual([]);
         expect(layout.messageGeo).toEqual({});
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 0.13.0 D1 (task #150): bounded hit-test helpers (spec v1.18 §26.3–26.4,
+// AC-483 / AC-487 / AC-492 / AC-493). Geometry itself is unchanged.
+// ---------------------------------------------------------------------------
+
+describe("hit-test helpers (0.13.0 §26.3–26.4)", () => {
+    const sd = createSequenceSample()[0];
+    const layout = computeSequenceLayout(sd, modelOf(sd));
+    // sample lifelineX = [88, 259, 410, 558] → midpoints 173.5 / 334.5 / 484
+    // outer edges mirror adjacent half-interval: left = 88 − 85.5 = 2.5, right = 558 + (558 − 484) = 632
+
+    it("seqParticipantIndexAtX: columns are partitioned by midpoints between adjacent lifeline centres", () => {
+        expect(seqParticipantIndexAtX(layout, 88)).toBe(0);
+        expect(seqParticipantIndexAtX(layout, 173.5)).toBe(0); // midpoint belongs to the left column
+        expect(seqParticipantIndexAtX(layout, 173.6)).toBe(1);
+        expect(seqParticipantIndexAtX(layout, 259)).toBe(1);
+        expect(seqParticipantIndexAtX(layout, 334.5)).toBe(1);
+        expect(seqParticipantIndexAtX(layout, 334.6)).toBe(2);
+        expect(seqParticipantIndexAtX(layout, 484)).toBe(2);
+        expect(seqParticipantIndexAtX(layout, 484.1)).toBe(3);
+        expect(seqParticipantIndexAtX(layout, 558)).toBe(3);
+        expect(seqParticipantIndexAtX(layout, 632)).toBe(3); // right outer edge
+        expect(seqParticipantIndexAtX(layout, 2.5)).toBe(0); // left outer edge
+    });
+
+    it("seqParticipantIndexAtX: outside the outer edges → null (AC-487: no draft on blank / outside)", () => {
+        expect(seqParticipantIndexAtX(layout, -50)).toBeNull();
+        expect(seqParticipantIndexAtX(layout, 0)).toBeNull();
+        expect(seqParticipantIndexAtX(layout, 700)).toBeNull();
+        expect(seqParticipantIndexAtX(layout, Number.NaN)).toBeNull();
+        expect(seqParticipantIndexAtX(null, 100)).toBeNull();
+        // empty diagram (no lifelines) → null
+        const empty = computeSequenceLayout(diagram([], []), createEmptyModel("空"));
+        expect(seqParticipantIndexAtX(empty, 100)).toBeNull();
+    });
+
+    it("seqParticipantIndexAtX: single participant uses its header box bounds", () => {
+        const one = diagram([["sp-only", "唯一参与者"]], []);
+        const lay = computeSequenceLayout(one, modelOf(one));
+        const box = lay.headerBoxes["sp-only"];
+        expect(seqParticipantIndexAtX(lay, box.x + box.w / 2)).toBe(0);
+        expect(seqParticipantIndexAtX(lay, box.x)).toBe(0);
+        expect(seqParticipantIndexAtX(lay, box.x + box.w)).toBe(0);
+        expect(seqParticipantIndexAtX(lay, box.x - 1)).toBeNull();
+        expect(seqParticipantIndexAtX(lay, box.x + box.w + 1)).toBeNull();
+    });
+
+    it("seqParticipantIndexAtPoint: Y must be within [headerY, lifelineBottom + 16]", () => {
+        // sample: headerY = 28, lifelineBottom = 408 → valid Y ∈ [28, 424]
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 28 })).toBe(1);
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 200 })).toBe(1);
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 408 })).toBe(1);
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 424 })).toBe(1); // +16 tolerance
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 27.9 })).toBeNull();
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 424.1 })).toBeNull();
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: 500 })).toBeNull();
+        // X outside columns → null even when Y is valid
+        expect(seqParticipantIndexAtPoint(layout, { x: 900, y: 200 })).toBeNull();
+        expect(seqParticipantIndexAtPoint(layout, { x: 259, y: Number.NaN })).toBeNull();
+        expect(seqParticipantIndexAtPoint(layout, null)).toBeNull();
+        expect(seqParticipantIndexAtPoint(null, { x: 259, y: 200 })).toBeNull();
+    });
+
+    it("seqInsertIndexAtY: first message whose rowY > dropY, else the end (AC-483)", () => {
+        // sample rows: sm-1 92, sm-2 136, sm-3 180, sm-4 238, sm-5 282, sm-6 326, sm-7 384
+        expect(seqInsertIndexAtY(layout, 0)).toBe(0); // above everything → before sm-1
+        expect(seqInsertIndexAtY(layout, 91.9)).toBe(0);
+        expect(seqInsertIndexAtY(layout, 92)).toBe(1); // exactly on sm-1's row → after it
+        expect(seqInsertIndexAtY(layout, 136)).toBe(2);
+        expect(seqInsertIndexAtY(layout, 180)).toBe(3);
+        expect(seqInsertIndexAtY(layout, 200)).toBe(3); // between sm-3 and sm-4
+        expect(seqInsertIndexAtY(layout, 383.9)).toBe(6);
+        expect(seqInsertIndexAtY(layout, 384)).toBe(7); // exactly on the last row → append
+        expect(seqInsertIndexAtY(layout, 1000)).toBe(7);
+        // no messages → 0 (append into an empty list)
+        const empty = computeSequenceLayout(diagram([["a", "A"]], []), createEmptyModel("空"));
+        expect(seqInsertIndexAtY(empty, 100)).toBe(0);
+        expect(seqInsertIndexAtY(null, 100)).toBe(0);
+    });
+
+    it("seqReorderIndexByY: counts other messages above dropY, excludes the dragged one, clamps to [0, n-1] (AC-493)", () => {
+        // 7 messages; dragging sm-1 (index 0, y 92)
+        expect(seqReorderIndexByY(layout, 0, "sm-1")).toBe(0); // above all → stays first
+        expect(seqReorderIndexByY(layout, 93, "sm-1")).toBe(0); // still only itself above
+        expect(seqReorderIndexByY(layout, 137, "sm-1")).toBe(1); // sm-2 above → index 1
+        expect(seqReorderIndexByY(layout, 200, "sm-1")).toBe(2); // sm-2, sm-3 above → index 2
+        expect(seqReorderIndexByY(layout, 1000, "sm-1")).toBe(6); // below all → last index
+        // dragging a middle message: sm-4 (index 3, y 238) dropped above everything → 0
+        expect(seqReorderIndexByY(layout, 0, "sm-4")).toBe(0);
+        // dropped at its own row (238): sm-1/2/3 above (3) → stays index 3
+        expect(seqReorderIndexByY(layout, 238, "sm-4")).toBe(3);
+        // dropped after sm-5 (282): sm-1,2,3,5 above = 4 → index 4
+        expect(seqReorderIndexByY(layout, 283, "sm-4")).toBe(4);
+        // dropped at the very bottom → 6
+        expect(seqReorderIndexByY(layout, 999, "sm-4")).toBe(6);
+        // no messages → 0
+        const empty = computeSequenceLayout(diagram([["a", "A"]], []), createEmptyModel("空"));
+        expect(seqReorderIndexByY(empty, 100, "m1")).toBe(0);
+        expect(seqReorderIndexByY(null, 100, "m1")).toBe(0);
+    });
+
+    it("hit-test helpers are deterministic and do not mutate the layout", () => {
+        const snapshot = JSON.stringify({ lifelineX: layout.lifelineX, rowY: [...layout.rowY.entries()], headerY: layout.headerY, lifelineBottom: layout.lifelineBottom });
+        seqParticipantIndexAtX(layout, 200);
+        seqParticipantIndexAtPoint(layout, { x: 200, y: 200 });
+        seqInsertIndexAtY(layout, 200);
+        seqReorderIndexByY(layout, 200, "sm-1");
+        expect(JSON.stringify({ lifelineX: layout.lifelineX, rowY: [...layout.rowY.entries()], headerY: layout.headerY, lifelineBottom: layout.lifelineBottom })).toBe(snapshot);
+    });
+});
+
+describe("hit-test helpers — nearest mode for participant header reorder (AC-492)", () => {
+    const sd = createSequenceSample()[0];
+    const layout = computeSequenceLayout(sd, modelOf(sd));
+
+    it("nearest mode always returns the closest column (no outer bound)", () => {
+        expect(seqParticipantIndexAtX(layout, -500, "nearest")).toBe(0);
+        expect(seqParticipantIndexAtX(layout, 5000, "nearest")).toBe(3);
+        expect(seqParticipantIndexAtX(layout, 173.5, "nearest")).toBe(0);
+        expect(seqParticipantIndexAtX(layout, 173.6, "nearest")).toBe(1);
+        expect(seqParticipantIndexAtX(layout, 300, "nearest")).toBe(1);
+        expect(seqParticipantIndexAtX(layout, 520, "nearest")).toBe(3);
+        expect(seqParticipantIndexAtX(layout, 1, "nearest")).toBe(0);
+        expect(seqParticipantIndexAtX(null, 100, "nearest")).toBeNull();
+        const empty = computeSequenceLayout(diagram([], []), createEmptyModel("空"));
+        expect(seqParticipantIndexAtX(empty, 100, "nearest")).toBeNull();
     });
 });

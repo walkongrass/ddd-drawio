@@ -214,6 +214,29 @@ export function deleteSeqParticipant(model: Model, diagramId: string, participan
     return { msgs: dead.size, notes: reanchored };
 }
 
+/**
+ * Moves a participant to an absolute column index (0.13.0 §26.4, drag-to-reorder / AC-492).
+ * The target is clamped to `[0, participants.length - 1]`; moving onto its current index,
+ * a missing participant or a missing diagram returns false without touching the model.
+ */
+export function moveSeqParticipantTo(model: Model, diagramId: string, participantId: string, targetIndex: number): boolean {
+    const diagram = findSeqDiagram(model, diagramId);
+    if (!diagram) {
+        return false;
+    }
+    const index = diagram.participants.findIndex((participant) => participant.id === participantId);
+    if (index < 0 || !Number.isFinite(targetIndex)) {
+        return false;
+    }
+    const target = Math.max(0, Math.min(diagram.participants.length - 1, Math.round(targetIndex)));
+    if (target === index) {
+        return false;
+    }
+    const [moved] = diagram.participants.splice(index, 1);
+    diagram.participants.splice(target, 0, moved);
+    return true;
+}
+
 /** Moves a participant one column left / right (array order = left-to-right). False at the ends. */
 export function moveSeqParticipant(model: Model, diagramId: string, participantId: string, direction: "left" | "right"): boolean {
     const diagram = findSeqDiagram(model, diagramId);
@@ -221,13 +244,10 @@ export function moveSeqParticipant(model: Model, diagramId: string, participantI
         return false;
     }
     const index = diagram.participants.findIndex((participant) => participant.id === participantId);
-    const target = index + (direction === "left" ? -1 : 1);
-    if (index < 0 || target < 0 || target >= diagram.participants.length) {
+    if (index < 0) {
         return false;
     }
-    const [moved] = diagram.participants.splice(index, 1);
-    diagram.participants.splice(target, 0, moved);
-    return true;
+    return moveSeqParticipantTo(model, diagramId, participantId, index + (direction === "left" ? -1 : 1));
 }
 
 // ---- Messages ----
@@ -240,12 +260,13 @@ export interface NewSeqMessageInput {
 }
 
 /**
- * Appends a new message. Defaults (AC-458): kind sync, first participant → second participant
- * (self-call when only one participant exists), empty label. Returns null when the diagram is
- * missing, has no participants, or the explicit input is invalid (illegal kind, missing
- * endpoint, reply self-reference).
+ * Adds a new message. Defaults (AC-458): kind sync, first participant → second participant
+ * (self-call when only one participant exists), empty label. `index` (0.13.0 §26.3, AC-483)
+ * inserts at that position in `messages` (clamped to 0..messages.length); absent = append.
+ * Returns null when the diagram is missing, has no participants, or the explicit input is
+ * invalid (illegal kind, missing endpoint, reply self-reference).
  */
-export function addSeqMessage(model: Model, diagramId: string, input: NewSeqMessageInput = {}, id?: string): SeqMessage | null {
+export function addSeqMessage(model: Model, diagramId: string, input: NewSeqMessageInput = {}, id?: string, index?: number): SeqMessage | null {
     const diagram = findSeqDiagram(model, diagramId);
     if (!diagram || diagram.participants.length === 0) {
         return null;
@@ -269,7 +290,12 @@ export function addSeqMessage(model: Model, diagramId: string, input: NewSeqMess
         toId,
         label: sliceCodePoints(input.label ?? "", SEQ_MESSAGE_LABEL_MAX)
     };
-    diagram.messages.push(message);
+    if (index === undefined || !Number.isFinite(index)) {
+        diagram.messages.push(message);
+    } else {
+        const at = Math.max(0, Math.min(diagram.messages.length, Math.round(index)));
+        diagram.messages.splice(at, 0, message);
+    }
     return message;
 }
 
@@ -335,6 +361,29 @@ export function setSeqMessageLabel(model: Model, diagramId: string, messageId: s
     return true;
 }
 
+/**
+ * Moves a message to an absolute row index (0.13.0 §26.4, drag-to-reorder / AC-493).
+ * `targetIndex` is the final index after removing the dragged message (0..messages.length - 1);
+ * out-of-range values clamp to the ends. Notes stay anchored to their message ids.
+ */
+export function moveSeqMessageTo(model: Model, diagramId: string, messageId: string, targetIndex: number): boolean {
+    const diagram = findSeqDiagram(model, diagramId);
+    if (!diagram) {
+        return false;
+    }
+    const index = diagram.messages.findIndex((message) => message.id === messageId);
+    if (index < 0 || !Number.isFinite(targetIndex)) {
+        return false;
+    }
+    const target = Math.max(0, Math.min(diagram.messages.length - 1, Math.round(targetIndex)));
+    if (target === index) {
+        return false;
+    }
+    const [moved] = diagram.messages.splice(index, 1);
+    diagram.messages.splice(target, 0, moved);
+    return true;
+}
+
 /** Moves a message one row up / down (array order = top-to-bottom). False at the ends. */
 export function moveSeqMessage(model: Model, diagramId: string, messageId: string, direction: "up" | "down"): boolean {
     const diagram = findSeqDiagram(model, diagramId);
@@ -342,13 +391,10 @@ export function moveSeqMessage(model: Model, diagramId: string, messageId: strin
         return false;
     }
     const index = diagram.messages.findIndex((message) => message.id === messageId);
-    const target = index + (direction === "up" ? -1 : 1);
-    if (index < 0 || target < 0 || target >= diagram.messages.length) {
+    if (index < 0) {
         return false;
     }
-    const [moved] = diagram.messages.splice(index, 1);
-    diagram.messages.splice(target, 0, moved);
-    return true;
+    return moveSeqMessageTo(model, diagramId, messageId, index + (direction === "up" ? -1 : 1));
 }
 
 /** Deletes a message and re-anchors its notes to the top of the diagram (AC-455). */

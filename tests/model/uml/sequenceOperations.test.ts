@@ -15,7 +15,9 @@ import {
     deleteSeqNote,
     deleteSeqParticipant,
     moveSeqMessage,
+    moveSeqMessageTo,
     moveSeqParticipant,
+    moveSeqParticipantTo,
     renameSequenceDiagram,
     seqParticipantImpact,
     setSeqMessageEndpoints,
@@ -420,5 +422,116 @@ describe("reference cleanup when the referenced object is deleted (AC-429 / E5)"
                 ids.add(x.id);
             }
         }
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 0.13.0 D1 (task #150): B operations — positional insert + move-to reorder
+// (spec v1.18 §26.3–§26.4, AC-483/492/493). Old ±1 helpers delegate to move-to.
+// ---------------------------------------------------------------------------
+
+describe("sequence operations — positional insert & move-to (0.13.0 §26.3–26.4)", () => {
+    it("addSeqMessage with index inserts at that position (0..messages.length); default appends", () => {
+        const model = baseModel();
+        const before = diagram(model).messages.map((m) => m.id);
+        expect(before).toEqual(["sm-1", "sm-2"]);
+
+        const atStart = addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-c", label: "first()" }, "sm-first", 0);
+        expect(atStart).not.toBeNull();
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-first", "sm-1", "sm-2"]);
+
+        const inMiddle = addSeqMessage(model, "sd-1", { kind: "async", fromId: "sp-b", toId: "sp-c", label: "mid()" }, "sm-mid", 2);
+        expect(inMiddle).not.toBeNull();
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-first", "sm-1", "sm-mid", "sm-2"]);
+
+        const atEnd = addSeqMessage(model, "sd-1", { kind: "reply", fromId: "sp-c", toId: "sp-a", label: "last()" }, "sm-last", 4);
+        expect(atEnd).not.toBeNull();
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-first", "sm-1", "sm-mid", "sm-2", "sm-last"]);
+
+        const appended = addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-b", label: "tail()" }, "sm-tail");
+        expect(appended).not.toBeNull();
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-first", "sm-1", "sm-mid", "sm-2", "sm-last", "sm-tail"]);
+    });
+
+    it("addSeqMessage clamps an out-of-range index (negative → 0, too large → append) and keeps invalid input rejected", () => {
+        const model = baseModel();
+        expect(addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-b", label: "neg()" }, "sm-neg", -3)).not.toBeNull();
+        expect(diagram(model).messages[0].id).toBe("sm-neg");
+        expect(addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-b", label: "big()" }, "sm-big", 999)).not.toBeNull();
+        expect(diagram(model).messages[diagram(model).messages.length - 1].id).toBe("sm-big");
+        const count = diagram(model).messages.length;
+        // invalid draft (reply self-call, unknown endpoint, bad kind) is rejected without touching the list
+        expect(addSeqMessage(model, "sd-1", { kind: "reply", fromId: "sp-a", toId: "sp-a", label: "x" }, "sm-bad", 0)).toBeNull();
+        expect(addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-missing", label: "x" }, "sm-bad2", 0)).toBeNull();
+        expect(diagram(model).messages).toHaveLength(count);
+    });
+
+    it("addSeqMessage supports self-call drafts at any index; label is truncated to 60 code points", () => {
+        const model = baseModel();
+        const self = addSeqMessage(model, "sd-1", { kind: "async", fromId: "sp-b", toId: "sp-b", label: "长".repeat(80) }, "sm-self", 1);
+        expect(self).not.toBeNull();
+        expect(self!.fromId).toBe("sp-b");
+        expect(self!.toId).toBe("sp-b");
+        expect(Array.from(self!.label)).toHaveLength(SEQ_MESSAGE_LABEL_MAX);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-self", "sm-2"]);
+    });
+
+    it("moveSeqParticipantTo reorders to an absolute target index; same index / missing ids → false without mutation", () => {
+        const model = baseModel();
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-a", "sp-b", "sp-c"]);
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-a", 2)).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-b", "sp-c", "sp-a"]);
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-a", 0)).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-a", "sp-b", "sp-c"]);
+        // same index → false (no change)
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-b", 1)).toBe(false);
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-missing", 0)).toBe(false);
+        expect(moveSeqParticipantTo(model, "sd-missing", "sp-a", 0)).toBe(false);
+        // out-of-range targets clamp to the ends
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-a", 99)).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-b", "sp-c", "sp-a"]);
+        expect(moveSeqParticipantTo(model, "sd-1", "sp-a", -5)).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-a", "sp-b", "sp-c"]);
+    });
+
+    it("moveSeqMessageTo reorders to an absolute target index (index = final position after removing the dragged item)", () => {
+        const model = baseModel();
+        // three messages: sm-1, sm-2, sm-3
+        addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-c", label: "m3()" }, "sm-3");
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3"]);
+        expect(moveSeqMessageTo(model, "sd-1", "sm-1", 2)).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-2", "sm-3", "sm-1"]);
+        expect(moveSeqMessageTo(model, "sd-1", "sm-1", 0)).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3"]);
+        expect(moveSeqMessageTo(model, "sd-1", "sm-2", 1)).toBe(false);
+        expect(moveSeqMessageTo(model, "sd-1", "sm-missing", 0)).toBe(false);
+        expect(moveSeqMessageTo(model, "sd-missing", "sm-1", 0)).toBe(false);
+        // clamp
+        expect(moveSeqMessageTo(model, "sd-1", "sm-1", 99)).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-2", "sm-3", "sm-1"]);
+        expect(moveSeqMessageTo(model, "sd-1", "sm-1", -1)).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3"]);
+    });
+
+    it("notes stay anchored to their message after move-to reorders (anchor id untouched)", () => {
+        const model = baseModel();
+        addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-c", label: "m3()" }, "sm-3");
+        expect(note(model, "sn-1")!.messageId).toBe("sm-1");
+        expect(moveSeqMessageTo(model, "sd-1", "sm-1", 2)).toBe(true);
+        expect(note(model, "sn-1")!.messageId).toBe("sm-1");
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-2", "sm-3", "sm-1"]);
+    });
+
+    it("old ±1 helpers delegate to move-to (left/right and up/down)", () => {
+        const model = baseModel();
+        addSeqMessage(model, "sd-1", { kind: "sync", fromId: "sp-a", toId: "sp-c", label: "m3()" }, "sm-3");
+        expect(moveSeqParticipant(model, "sd-1", "sp-c", "left")).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-a", "sp-c", "sp-b"]);
+        expect(moveSeqParticipant(model, "sd-1", "sp-c", "right")).toBe(true);
+        expect(diagram(model).participants.map((p) => p.id)).toEqual(["sp-a", "sp-b", "sp-c"]);
+        expect(moveSeqMessage(model, "sd-1", "sm-3", "up")).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-3", "sm-2"]);
+        expect(moveSeqMessage(model, "sd-1", "sm-3", "down")).toBe(true);
+        expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3"]);
     });
 });

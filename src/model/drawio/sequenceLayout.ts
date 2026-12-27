@@ -422,3 +422,132 @@ export function computeSequenceLayout(diagram: SequenceDiagram, model: Pick<Mode
         rowY
     };
 }
+
+// ---- 0.13.0 hit-test helpers (spec v1.18 §26.3–§26.4, AC-483 / AC-487 / AC-492 / AC-493) ----
+// Pure functions over an existing SequenceLayout — the geometry itself is untouched
+// (`computeSequenceLayout` stays the single source shared by preview and export).
+
+/** Extra vertical tolerance below the lifeline end for drop hit-tests (AC-487: Y ∈ [headerY, lifelineBottom + 16]). */
+export const SEQ_DROP_BOTTOM_PAD = 16;
+
+/**
+ * Column index at view X, partitioned by the midpoints between adjacent lifeline centres
+ * (AC-487 / AC-492). The outer edges mirror the adjacent half-interval; with a single
+ * participant the column is bounded by that participant's header box. Returns null when X is
+ * outside every column interval (or the layout has no lifelines).
+ * `mode: "nearest"` (AC-492 participant header reorder, Demo v21) always returns the nearest
+ * column — no outer bound; use `"bounded"` (default) for the link-drop hit-test (AC-487).
+ */
+export function seqParticipantIndexAtX(
+    layout: Pick<SequenceLayout, "lifelineX" | "headerBoxes"> | null | undefined,
+    x: number,
+    mode: "bounded" | "nearest" = "bounded"
+): number | null {
+    if (!layout || !Number.isFinite(x)) {
+        return null;
+    }
+    const xs = layout.lifelineX;
+    const n = xs.length;
+    if (n === 0) {
+        return null;
+    }
+    const nearest = (): number => {
+        let best = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < n; i += 1) {
+            const d = Math.abs(xs[i] - x);
+            if (d < bestDist) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return best;
+    };
+    if (mode === "nearest") {
+        return nearest();
+    }
+    if (n === 1) {
+        const box = Object.values(layout.headerBoxes)[0];
+        if (!box) {
+            return null;
+        }
+        return x >= box.x && x <= box.x + box.w ? 0 : null;
+    }
+    // Midpoints between adjacent centres.
+    const mid: number[] = [];
+    for (let i = 0; i < n - 1; i += 1) {
+        mid[i] = (xs[i] + xs[i + 1]) / 2;
+    }
+    const leftEdge = xs[0] - (mid[0] - xs[0]);
+    const rightEdge = xs[n - 1] + (xs[n - 1] - mid[n - 2]);
+    if (x < leftEdge || x > rightEdge) {
+        return null;
+    }
+    for (let i = 0; i < n - 1; i += 1) {
+        if (x <= mid[i]) {
+            return i;
+        }
+    }
+    return n - 1;
+}
+
+/**
+ * Drop target for a link drag (AC-487): X inside a column interval (see `seqParticipantIndexAtX`)
+ * AND Y inside `[headerY, lifelineBottom + SEQ_DROP_BOTTOM_PAD]`. Out of bounds → null → the drag
+ * is cancelled (no draft, no undo step, toast `seqDropLinkHint`).
+ */
+export function seqParticipantIndexAtPoint(
+    layout: Pick<SequenceLayout, "lifelineX" | "headerBoxes" | "headerY" | "lifelineBottom"> | null | undefined,
+    point: { x: number; y: number } | null | undefined
+): number | null {
+    if (!layout || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        return null;
+    }
+    if (point.y < layout.headerY || point.y > layout.lifelineBottom + SEQ_DROP_BOTTOM_PAD) {
+        return null;
+    }
+    return seqParticipantIndexAtX(layout, point.x);
+}
+
+/**
+ * Insertion index for a draft message dropped at view Y (AC-483): index of the first message
+ * whose `rowY > dropY`, else the end (`rowY.size`). Iterates `layout.rowY` in message order.
+ */
+export function seqInsertIndexAtY(layout: Pick<SequenceLayout, "rowY"> | null | undefined, dropY: number): number {
+    if (!layout || !Number.isFinite(dropY)) {
+        return 0;
+    }
+    let index = 0;
+    for (const y of layout.rowY.values()) {
+        if (y > dropY) {
+            return index;
+        }
+        index += 1;
+    }
+    return index;
+}
+
+/**
+ * Target row index while dragging an existing message to `dropY` (AC-493): counts the other
+ * messages whose `rowY < dropY` (the dragged message itself is excluded), clamped to
+ * `[0, rowY.size - 1]` — i.e. the absolute final index passed to `moveSeqMessageTo`.
+ */
+export function seqReorderIndexByY(layout: Pick<SequenceLayout, "rowY"> | null | undefined, dropY: number, draggedId: string | null | undefined): number {
+    if (!layout || !Number.isFinite(dropY)) {
+        return 0;
+    }
+    const total = layout.rowY.size;
+    if (total === 0) {
+        return 0;
+    }
+    let j = 0;
+    for (const [id, y] of layout.rowY.entries()) {
+        if (id === draggedId) {
+            continue;
+        }
+        if (y < dropY) {
+            j += 1;
+        }
+    }
+    return Math.max(0, Math.min(total - 1, j));
+}
