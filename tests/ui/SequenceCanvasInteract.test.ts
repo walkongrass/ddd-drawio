@@ -446,6 +446,160 @@ describe("AC-497 — three-state seqDragging gating and Esc order", () => {
     });
 });
 
+// ---------------------------------------------------------------------------
+// 0.13.0 fix (task #154, F1 / AC-497): undo / redo keys are swallowed while the
+// three-state seqDragging gate is active, so the browser's native undo never
+// rewrites the last edited input (e.g. #uml-model-name) or steals focus.
+// ---------------------------------------------------------------------------
+
+function keydownWin(init: Record<string, unknown>): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    window.dispatchEvent(event);
+    return event;
+}
+
+async function typeProjectName(container: HTMLElement, value: string): Promise<void> {
+    const nameInput = container.querySelector("#uml-model-name") as HTMLInputElement;
+    nameInput.focus();
+    await fireEvent.input(nameInput, { target: { value } });
+    nameInput.blur();
+}
+
+describe("AC-497 (F1) — gated undo / redo keys are defaultPrevented (no native undo leak)", () => {
+    it("chained: the first Ctrl+Z ends the chain and is defaultPrevented; the second undoes the commit; the project name is untouched", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        // The project name input is the last edited field → the browser's native undo target.
+        await typeProjectName(container, "W130-门控");
+        expect(liveModel(store).name).toBe("W130-门控");
+        const nameInput = container.querySelector("#uml-model-name") as HTMLInputElement;
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const input = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await fireEvent.input(input, { target: { value: "gateMsg" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+        expect(queryByTestId(container, "seq-chain-hint")).not.toBeNull();
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+
+        // press 1: ends the chain only, event swallowed, focus stays off the name input
+        const first = keydownWin({ key: "z", ctrlKey: true });
+        await waitFor(() => expect(queryByTestId(container, "seq-chain-hint")).toBeNull());
+        expect(first.defaultPrevented).toBe(true);
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        expect(liveModel(store).name).toBe("W130-门控");
+        expect(document.activeElement).not.toBe(nameInput);
+        expect(toastOf(container)).not.toBe(zhMessages.toastUndo);
+
+        // press 2: the undo itself runs
+        const second = keydownWin({ key: "z", ctrlKey: true });
+        await waitFor(() => expect(liveModel(store).sequence![0].messages).toHaveLength(7));
+        expect(second.defaultPrevented).toBe(true);
+        expect(liveModel(store).name).toBe("W130-门控");
+        expect(toastOf(container)).toBe(zhMessages.toastUndo);
+    });
+
+    it("chained: Ctrl+Y and Ctrl+Shift+Z are also defaultPrevented and only end the chain (no redo)", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const input = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await fireEvent.input(input, { target: { value: "gateMsg" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+        expect(queryByTestId(container, "seq-chain-hint")).not.toBeNull();
+        const redoY = keydownWin({ key: "y", ctrlKey: true });
+        await waitFor(() => expect(queryByTestId(container, "seq-chain-hint")).toBeNull());
+        expect(redoY.defaultPrevented).toBe(true);
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        // re-enter the chain via ＋ 下一条 → and try Ctrl+Shift+Z
+        const created = liveModel(store).sequence![0].messages.find((m) => m.label === "gateMsg")!;
+        await fireEvent.click(byTestId(container, `tree-seq-message-${created.id}`));
+        await waitFor(() => expect(formPill(container)).toBe("消息"));
+        await fireEvent.click(byTestId(container, "seq-msg-next"));
+        expect(queryByTestId(container, "seq-chain-hint")).not.toBeNull();
+        const redoShiftZ = keydownWin({ key: "z", ctrlKey: true, shiftKey: true });
+        await waitFor(() => expect(queryByTestId(container, "seq-chain-hint")).toBeNull());
+        expect(redoShiftZ.defaultPrevented).toBe(true);
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+    });
+
+    it("during a link drag Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z are all defaultPrevented; the drag and the model stay untouched", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        await typeProjectName(container, "W130-门控");
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        expect(queryByTestId(container, "seq-link-ghost")).not.toBeNull();
+        for (const init of [
+            { key: "z", ctrlKey: true },
+            { key: "y", ctrlKey: true },
+            { key: "z", ctrlKey: true, shiftKey: true }
+        ]) {
+            const ev = keydownWin(init);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(queryByTestId(container, "seq-link-ghost")).not.toBeNull();
+        expect(liveModel(store).sequence![0].messages).toHaveLength(7);
+        expect(liveModel(store).name).toBe("W130-门控");
+    });
+
+    it("holding Ctrl+Z from the chain state: the repeat events are swallowed too and never undo the model", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const input = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await fireEvent.input(input, { target: { value: "gateMsg" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+        expect(queryByTestId(container, "seq-chain-hint")).not.toBeNull();
+        const first = keydownWin({ key: "z", ctrlKey: true });
+        expect(first.defaultPrevented).toBe(true);
+        await waitFor(() => expect(queryByTestId(container, "seq-chain-hint")).toBeNull());
+        // key repeat (still held): swallowed, no undo
+        const repeat = keydownWin({ key: "z", ctrlKey: true, repeat: true });
+        expect(repeat.defaultPrevented).toBe(true);
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        // release + a fresh press undoes normally
+        window.dispatchEvent(new KeyboardEvent("keyup", { key: "z", ctrlKey: true, bubbles: true }));
+        const fresh = keydownWin({ key: "z", ctrlKey: true });
+        expect(fresh.defaultPrevented).toBe(true);
+        await waitFor(() => expect(liveModel(store).sequence![0].messages).toHaveLength(7));
+    });
+
+    it("draft: Ctrl+Z inside the focused draft input stays native (not prevented) so typing undo keeps working (AC-497c)", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const input = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        const ev = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        input.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(queryByTestId(container, "seq-draft-editor")).not.toBeNull();
+        expect(liveModel(store).sequence![0].messages).toHaveLength(7);
+    });
+});
+
 describe("AC-498 / AC-460–481 — zoom, editor clamping, undo gate, blur-chain end", () => {
     it("at 125% zoom the link drag maps client coordinates through the zoomed SVG rect (ghost snapped to the target column)", async () => {
         const { container, store } = await mountSeq();

@@ -1,6 +1,7 @@
 import { fireEvent, waitFor } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUmlCommandBus, dispatchLineStyleCommand } from "@/ui/commandBus";
+import { computeClassLayout } from "@/model/drawio/classLayout";
 import { createSampleModel } from "@/model/uml/sample";
 import { byTestId, mountPanel, zhMessages } from "./helpers";
 
@@ -156,6 +157,119 @@ describe("0.11.0 §24.2 — Ctrl+Z / redo shortcuts (AC-379–AC-396)", () => {
         await pressCombo(container, { key: "z", ctrlKey: true, shiftKey: true });
         expect(store.getState().file.model.classifiers.find((c) => c.id === "n-order")?.name).toBe("订单 X");
         expect(container.querySelector('.uml-diagram [data-node="n-order"]')?.classList.contains("is-selected")).toBe(true);
+    });
+});
+
+describe("0.13.0 fix (#154, F1 / AC-497) — gated undo / redo keys never leak to the browser's native undo", () => {
+    async function typeName(container: HTMLElement, value: string): Promise<void> {
+        const input = container.querySelector("#uml-model-name") as HTMLInputElement;
+        input.focus();
+        await fireEvent.input(input, { target: { value } });
+        input.blur();
+    }
+
+    function keydown(target: EventTarget, init: Record<string, unknown>): KeyboardEvent {
+        const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        target.dispatchEvent(event);
+        return event;
+    }
+
+    it("confirm dialog open: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z are swallowed and the model is untouched", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        await assertPanelFocused(container);
+        await typeName(container, "改名");
+        await selectOrder(container);
+        await fireEvent.click(container.querySelector('[data-act="del-node"]') as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "confirm-dialog")).toBeTruthy());
+        const before = structuredClone(store.getState().file.model);
+        // focus the panel root (not the dialog's cancel button) so the shortcut reaches the panel gate
+        await assertPanelFocused(container);
+        for (const init of [
+            { key: "z", ctrlKey: true },
+            { key: "y", ctrlKey: true },
+            { key: "z", ctrlKey: true, shiftKey: true }
+        ]) {
+            const ev = keydown(window, init);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(byTestId(container, "confirm-dialog")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("help dialog open: undo / redo keys are swallowed", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        await assertPanelFocused(container);
+        await typeName(container, "改名");
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "help-dialog")).toBeTruthy());
+        await assertPanelFocused(container);
+        const before = structuredClone(store.getState().file.model);
+        expect(keydown(window, { key: "z", ctrlKey: true }).defaultPrevented).toBe(true);
+        expect(byTestId(container, "help-dialog")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("export dialog open: undo / redo keys are swallowed", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        await assertPanelFocused(container);
+        await typeName(container, "改名");
+        await fireEvent.click(container.querySelector("#uml-btn-export") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "export-dialog")).toBeTruthy());
+        await assertPanelFocused(container);
+        const before = structuredClone(store.getState().file.model);
+        expect(keydown(window, { key: "z", ctrlKey: true }).defaultPrevented).toBe(true);
+        expect(byTestId(container, "export-dialog")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("project menu open: undo / redo keys are swallowed", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        await assertPanelFocused(container);
+        await typeName(container, "改名");
+        await fireEvent.click(container.querySelector("#uml-btn-proj-menu") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "project-menu")).toBeTruthy());
+        await assertPanelFocused(container);
+        const before = structuredClone(store.getState().file.model);
+        expect(keydown(window, { key: "z", ctrlKey: true }).defaultPrevented).toBe(true);
+        expect(byTestId(container, "project-menu")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("class node drag in flight: undo / redo keys are swallowed, the drag keeps running and nothing is undone", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        const layout = computeClassLayout(store.getState().file.model, "zh");
+        const svg = container.querySelector(".uml-diagram") as SVGSVGElement;
+        vi.spyOn(svg, "getBoundingClientRect").mockImplementation(
+            () => ({ left: 0, top: 0, width: layout.width, height: layout.height, right: layout.width, bottom: layout.height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+        );
+        await assertPanelFocused(container);
+        await typeName(container, "改名");
+        const nodeEl = container.querySelector('.uml-diagram [data-node="n-product"]') as Element;
+        await fireEvent.pointerDown(nodeEl, { button: 0, clientX: 490, clientY: 110 });
+        await fireEvent.pointerMove(window, { clientX: 520, clientY: 130 });
+        const before = structuredClone(store.getState().file.model);
+        expect(keydown(window, { key: "z", ctrlKey: true }).defaultPrevented).toBe(true);
+        expect(keydown(window, { key: "y", ctrlKey: true }).defaultPrevented).toBe(true);
+        // still dragging (the node follows the pointer)
+        await fireEvent.pointerMove(window, { clientX: 530, clientY: 135 });
+        const moved = /translate\(([-0-9.]+),([-0-9.]+)\)/.exec(nodeEl.getAttribute("transform") ?? "");
+        expect(Number(moved![1])).not.toBe(402);
+        expect(store.getState().file.model).toEqual(before);
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: 530, clientY: 135 });
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("outside the gate: empty stack still does not preventDefault (AC-381) and repeat / IME stay unprevented (AC-380)", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        await assertPanelFocused(container);
+        expect(keydown(window, { key: "z", ctrlKey: true }).defaultPrevented).toBe(false);
+        expect(store.canUndo()).toBe(false);
+        await selectOrder(container);
+        await typeInsidePanel(container, "订单 X");
+        expect(keydown(window, { key: "z", ctrlKey: true, repeat: true }).defaultPrevented).toBe(false);
+        expect(keydown(window, { key: "z", ctrlKey: true, keyCode: 229 }).defaultPrevented).toBe(false);
+        expect(store.getState().file.model.classifiers.find((c) => c.id === "n-order")?.name).toBe("订单 X");
     });
 });
 
