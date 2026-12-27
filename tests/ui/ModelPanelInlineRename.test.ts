@@ -581,14 +581,17 @@ describe("inline rename cleanup when the model changes", () => {
         expect(first.store.getState().file.model.classifiers.some((c) => c.id === "n-product")).toBe(false);
         expect(first.store.getState().file.model.classifiers.find((c) => c.id === "n-order")!.name).toBe("订单 Order");
 
-        // Loading the sample while renaming discards the in-progress value and closes the editor.
+        // Loading the sample while renaming: the confirm dialog takes focus → blur commits the typed
+        // name (blur-with-content rule); 0.13.0 merge keeps existing bounded contexts untouched.
         const second = await mountPanel({ model: createSampleModel(), debounceMs: 5 });
         const input2 = await openRenameByDblClick(second.container, "pkg:pkg-product");
         await setValue(input2, "半截限界上下文名");
         await fireEvent.click(second.container.querySelector("#uml-btn-sample") as HTMLElement);
         await fireEvent.click(byTestId(second.container, "confirm-ok"));
         expect(renameInput(second.container)).toBeNull();
-        expect(second.store.getState().file.model.packages.find((p) => p.id === "pkg-product")!.name).toBe("商品");
+        expect(second.store.getState().file.model.packages.find((p) => p.id === "pkg-product")!.name).toBe("半截限界上下文名");
+        // AC-474: the renamed 商品 frees its old name, so the merged sample package takes 「商品」 (no suffix).
+        expect(second.store.getState().file.model.packages.map((p) => p.name)).toEqual(["订单", "半截限界上下文名", "支付", "订单 2", "商品", "支付 2"]);
         // Canvas usable afterwards: F2 on a selected node opens a fresh editor.
         await fireEvent.click(second.container.querySelector('[data-sel="classifier:n-order"]') as HTMLElement);
         await fireEvent.keyDown(window, { key: "F2" });

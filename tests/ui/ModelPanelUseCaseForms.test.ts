@@ -733,13 +733,15 @@ describe("clear model & load sample confirm copy covers both diagrams (AC-285)",
         await fireEvent.click(formEl(container).querySelector('[data-act="sample"]') as HTMLElement);
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         const dialog = byTestId(container, "confirm-dialog");
-        expect(dialog.textContent).toContain("类图 + 用例图 + 时序图示例");
+        expect(dialog.textContent).toContain("将把示例模型作为新内容并入当前工程");
+        expect(dialog.textContent).toContain("并入示例");
         await fireEvent.click(byTestId(container, "confirm-ok"));
-        await waitFor(() => expect(store.getState().file.model.useCase?.actors).toHaveLength(4));
-        expect(store.getState().file.model.packages).toHaveLength(3);
-        expect(store.getState().file.model.useCase!.useCases).toHaveLength(8);
-        expect(store.getState().file.model.useCase!.relations).toHaveLength(10);
-        expect(toastOf(container)).toBe("已加载示例模型");
+        // 0.13.0 §26.2: merge appends the sample (existing use case actors kept → 4 + 4; packages 3 + 3).
+        await waitFor(() => expect(store.getState().file.model.useCase?.actors).toHaveLength(8));
+        expect(store.getState().file.model.packages).toHaveLength(6);
+        expect(store.getState().file.model.useCase!.useCases).toHaveLength(16);
+        expect(store.getState().file.model.useCase!.relations).toHaveLength(20);
+        expect(toastOf(container)).toContain("已并入示例（新增 3 个限界上下文、6 个类 / 接口、5 条关系、13 个用例图元素、1 张时序图；已有图形未改动）");
     });
 });
 
@@ -833,8 +835,8 @@ describe("English use case forms & help v0.7.0 (AC-281 / AC-284)", () => {
 describe("D3 i18n keys (zh_CN / en_US)", () => {
     it("zh / en key sets stay aligned (568 keys incl. 0.9.0 line-style, note-pick, help & update keys) and the relation label / description keys exist for all 4 kinds", () => {
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
-        expect(Object.keys(zhMessages).length).toBe(710);
-        expect(Object.keys(enMessages).length).toBe(710);
+        expect(Object.keys(zhMessages).length).toBe(732);
+        expect(Object.keys(enMessages).length).toBe(732);
         for (const kind of ["ASSOCIATION", "INCLUDE", "EXTEND", "GENERALIZATION"]) {
             expect(zhMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();
             expect(enMessages[`ucRelLabel.${kind}`], kind).toBeTruthy();

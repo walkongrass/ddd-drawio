@@ -32,6 +32,8 @@
     const v11Keys = ["helpV11_1", "helpV11_2", "helpV11_3", "helpV11_4"];
     /** v1.17 §25.8 / AC-460 (0.12.0): sequence diagram section. */
     const v12sKeys = ["helpV12S_1", "helpV12S_2", "helpV12S_3", "helpV12S_4", "helpV12S_5", "helpV12S_6"];
+    /** v1.18 §26.6.2 / AC-500 (0.13.0): merge sample + quick sequence linking / layout section. */
+    const v13sKeys = ["helpV13S_1", "helpV13S_2", "helpV13S_3", "helpV13S_4", "helpV13S_5"];
 </script>
 
 <div class="uml-mask" role="presentation" data-testid="uml-overlay" onclick={onMaskClick}>
@@ -126,6 +128,11 @@
                 {#each v12sKeys as key (key)}<li>{t(key)}</li>{/each}
             </ul>
             <p class="uml-help-foot">{t("helpFoot10")}</p>
+            <h5 class="uml-help-sec">{t("helpH5V13S")}</h5>
+            <ul class="uml-help-list">
+                {#each v13sKeys as key (key)}<li>{t(key)}</li>{/each}
+            </ul>
+            <p class="uml-help-foot">{t("helpFoot11")}</p>
         </div>
         <div class="uml-pmfoot">
             <button class="uml-btn primary" type="button" data-testid="help-ok" onclick={onClose}>{t("helpGotIt")}</button>

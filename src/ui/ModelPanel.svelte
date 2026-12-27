@@ -70,8 +70,11 @@
         findSeqMessage,
         findSeqNote,
         findSeqParticipant,
+        moveSeqMessageTo,
+        moveSeqParticipantTo,
         seqParticipantImpact
     } from "@/model/uml/sequenceOperations";
+    import { isProjectEmpty, mergeSampleModel, type SampleMergeSummary } from "@/model/uml/sampleMerge";
     import type { SequenceDiagram } from "@/model/uml/types";
     import {
         formatClassMultiDelete,
@@ -251,6 +254,13 @@
     /** True while the use case canvas has an active drag (pointer moved ≥ 5px) — Esc / Delete guards. */
     let ucDragging = $state(false);
     let ucCanvasRef: any = $state();
+    /**
+     * 0.13.0 §26.3 / AC-497: sequence canvas transient state = drag ‖ draft ‖ chain (three-state
+     * `seqDragging` reported by SequencePreview via onDraggingChange). Gates Esc / Delete / F2 /
+     * undo-redo / `interactive`.
+     */
+    let seqDragging = $state(false);
+    let seqCanvasRef: any = $state();
     let confirmState = $state<{ title: string; lines: string[]; confirmLabel?: string; onConfirm: () => void } | null>(null);
     let exportState = $state<ProjectExportResult | null>(null);
     let exportError = $state("");
@@ -498,7 +508,7 @@
         if (renameUi || memberUi || noteUi) {
             return false;
         }
-        if (confirmState || exportState || helpOpen || createMenu || kindMenu || quickMenu || notePick || canvasDragging || ucDragging) {
+        if (confirmState || exportState || helpOpen || createMenu || kindMenu || quickMenu || notePick || canvasDragging || ucDragging || seqDragging) {
             return false;
         }
         if (switcher?.isOpen?.() === true) {
@@ -992,8 +1002,10 @@
             memberUi = null;
         }
         ucCanvasRef?.cancelDrag?.();
+        seqCanvasRef?.cancelDrag?.();
         canvasDragging = false;
         ucDragging = false;
+        seqDragging = false;
         activeDiagram = view;
         zoom = 1;
         if (scrollEl) {
@@ -1016,8 +1028,15 @@
         ucMultiSelection = null;
     }
 
-    /** v1.17 §25.2 A1 (0.12.0): sequence selection (canvas / list / tree) — clears class / use case multi sets. */
+    /** v1.17 §25.2 A1 (0.12.0): sequence selection (canvas / list / tree) — clears class / use case multi sets.
+     *  0.13.0 §26.3 (AC-489): selecting another object ends chained linking / closes an open draft. */
     function setSeqSelection(next: SeqSelection | null): void {
+        if (seqCanvasRef && (seqDragging || next !== null)) {
+            const kind = seqCanvasRef.transientKind?.();
+            if (kind === "draft" || kind === "chain") {
+                seqCanvasRef.cancelForSelection?.();
+            }
+        }
         seqSelection = next;
         seqFocusTarget = null;
     }
@@ -1039,6 +1058,7 @@
         if (activeDiagram !== "sequence") {
             setActiveDiagram("sequence");
         }
+        seqCanvasRef?.cancelForSelection?.();
         seqSelection = { type: next.type, id: next.id };
         seqFocusTarget = null;
     }
@@ -3081,6 +3101,72 @@
         return activeSeqDiagram?.id ?? null;
     }
 
+    // ---- 0.13.0 §26.3–§26.4 (AC-482–499): sequence canvas interaction callbacks ----
+
+    /** AC-482–485: draft commit from the inline editor → one store.update (one undo step), select the new message, toast. */
+    function onSeqCreateMessage(input: { kind: "sync" | "async" | "reply"; fromId: string; toId: string; label: string; index: number }): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            return;
+        }
+        const box: { id: string } = { id: "" };
+        store.update((m) => {
+            const created = addSeqMessage(m, diagramId, { kind: input.kind, fromId: input.fromId, toId: input.toId, label: input.label }, undefined, input.index);
+            if (created) {
+                box.id = created.id;
+            }
+        });
+        if (box.id === "") {
+            return;
+        }
+        seqSelection = { type: "seqMessage", id: box.id };
+        seqFocusTarget = null;
+        showToast(tf("seqCreatedMessage", { label: input.label }));
+    }
+
+    /** AC-492: drag a participant header → column reorder (one undo step) + toast. */
+    function onSeqReorderParticipant(id: string, targetIndex: number): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            return;
+        }
+        const name = seqParticipantDisplayName(model, findSeqParticipant(activeSeqDiagram, id) ?? { id, name: "" });
+        let changed = false;
+        store.update((m) => {
+            changed = moveSeqParticipantTo(m, diagramId, id, targetIndex);
+        });
+        if (changed) {
+            showToast(tf("seqMovedParticipant", { name }));
+        }
+    }
+
+    /** AC-493: drag a message line / label → row reorder (one undo step) + toast. */
+    function onSeqReorderMessage(id: string, targetIndex: number): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            return;
+        }
+        const message = findSeqMessage(activeSeqDiagram, id);
+        const label = seqMessageLabelText(message ?? { id, kind: "sync", fromId: "", toId: "", label: "" });
+        let changed = false;
+        store.update((m) => {
+            changed = moveSeqMessageTo(m, diagramId, id, targetIndex);
+        });
+        if (changed) {
+            showToast(tf("seqMovedMessage", { label }));
+        }
+    }
+
+    /** AC-491: 「＋ 下一条 →」 — enter chained linking from this message's receiver. */
+    function onSeqChainFrom(participantId: string): void {
+        seqCanvasRef?.startChain?.(participantId);
+    }
+
+    /** AC-491: 「＋ 返回」 — open a reply draft right after this message. */
+    function onSeqAppendReply(messageId: string): void {
+        seqCanvasRef?.openReplyDraft?.(messageId);
+    }
+
     /** v1.17 §25.2 A3 / AC-458: ＋ 时序图 → new 新时序图, select it, focus the name input. */
     function addSeqDiagram(): void {
         const box: { id: string } = { id: "" };
@@ -3094,6 +3180,7 @@
         if (activeDiagram !== "sequence") {
             setActiveDiagram("sequence");
         }
+        seqCanvasRef?.endChainForSelection?.();
         activeSeqId = box.id;
         seqSelection = { type: "seqDiagram", id: box.id };
         showToast(t("seqToastCreatedDiagram"));
@@ -3120,6 +3207,7 @@
         if (activeDiagram !== "sequence") {
             setActiveDiagram("sequence");
         }
+        seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqParticipant", id: box.id };
         showToast(t("seqToastCreatedParticipant"));
@@ -3151,6 +3239,7 @@
         if (activeDiagram !== "sequence") {
             setActiveDiagram("sequence");
         }
+        seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqMessage", id: box.id };
         showToast(t("seqToastCreatedMessage"));
@@ -3182,6 +3271,7 @@
         if (activeDiagram !== "sequence") {
             setActiveDiagram("sequence");
         }
+        seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqNote", id: box.id };
         showToast(t("seqToastCreatedNote"));
@@ -3193,6 +3283,7 @@
         if (!findSeqDiagram(model, diagramId)) {
             return;
         }
+        seqCanvasRef?.cancelDrag?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqDiagram", id: diagramId };
         seqFocusTarget = null;
@@ -3511,6 +3602,14 @@
                 if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || kindMenu || quickMenu || notePick || canvasDragging || ucDragging) {
                     return;
                 }
+                if (seqDragging) {
+                    // 0.13.0 §26.3 / AC-489 / AC-497: undo-redo is gated during drag / draft / chain; pressing
+                    // undo while chained ends the chain (the undo itself runs on the next press).
+                    if (seqCanvasRef?.transientKind?.() === "chain") {
+                        seqCanvasRef?.endChain?.();
+                    }
+                    return;
+                }
                 const handled = isUndo ? runUndo() : runRedo();
                 if (handled) {
                     event.preventDefault();
@@ -3536,7 +3635,7 @@
             if (activeDiagram === "sequence") {
                 // v1.17 §25.2 (0.12.0): F2 jumps to the selected sequence object's name / label field in the right form.
                 const ssel = seqSelection;
-                if (!inField && !confirmState && !exportState && !helpOpen && !projectMenuOpen && ssel) {
+                if (!inField && !confirmState && !exportState && !helpOpen && !projectMenuOpen && !seqDragging && ssel) {
                     const exists = ssel.type === "seqDiagram" ? findSeqDiagram(model, ssel.id) !== undefined : validSeqSelection(ssel, activeSeqDiagram?.id ?? null) !== null;
                     if (exists) {
                         event.preventDefault();
@@ -3588,7 +3687,7 @@
             if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
                 return;
             }
-            if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging || notePick) {
+            if (confirmState || exportState || helpOpen || createMenu || projectMenuOpen || canvasDragging || notePick || seqDragging) {
                 return;
             }
             if (activeDiagram === "usecase") {
@@ -3627,6 +3726,12 @@
             // v1.6 §12.2 / v1.10 §20.5: Esc order — cancel drag → note-pick state → dialogs → create menu →
             // project menu → exit system fullscreen → exit canvas fullscreen. The use case canvas drag
             // cancels here; the class preview cancels its own drag in its window handler.
+            if (seqDragging) {
+                // 0.13.0 §26.3 / AC-497: sequence transient states resolve first (draft → drag / chain).
+                event.preventDefault();
+                seqCanvasRef?.cancelEsc?.();
+                return;
+            }
             if (ucDragging) {
                 event.preventDefault();
                 ucCanvasRef?.cancelDrag?.();
@@ -3989,6 +4094,7 @@
         activeDiagram = "class";
         canvasDragging = false;
         ucDragging = false;
+        seqDragging = false;
         zoom = 1;
         // v1.9 §19.4: tree collapse is pure view state — switching / creating / copying / deleting a
         // project shows every package expanded again.
@@ -4209,21 +4315,76 @@
         closeCreateMenu();
         exitNotePick();
         ucCanvasRef?.cancelDrag?.();
+        seqCanvasRef?.cancelDrag?.();
         collapsedTree = [];
-        // v1.10 §20.1.3 / v1.17 §25.2 A7 (0.12.0): 加载示例 loads class + use case + sequence samples.
-        store.replaceModel(createFullSampleModel());
+        const wasEmpty = isProjectEmpty(store.getState().file.model);
+        if (wasEmpty) {
+            // 0.13.0 §26.2 / AC-466: empty project → whole project = sample (name kept, no layout override).
+            store.replaceModel(createFullSampleModel());
+            selection = null;
+            ucSelection = null;
+            multiSelection = null;
+            ucMultiSelection = null;
+            seqSelection = null;
+            seqFocusTarget = null;
+            const loadedSeq = store.getState().file.model.sequence;
+            activeSeqId = loadedSeq && loadedSeq.length > 0 ? loadedSeq[0].id : null;
+            closeQuickMenu();
+            zoom = 1;
+            showToast(t("toastSampleLoaded"));
+            return;
+        }
+        // 0.13.0 §26.2 / AC-467–480: non-empty project → incremental merge (one store.update = one undo step).
+        // Keep the current view / tab and zoom; clear selections; toast with the increment counts.
+        let summary: SampleMergeSummary | null = null;
+        store.update((m) => {
+            const res = mergeSampleModel(m);
+            for (const key of Object.keys(m) as (keyof Model)[]) {
+                delete (m as unknown as Record<string, unknown>)[key];
+            }
+            Object.assign(m, res.model);
+            summary = res.summary;
+        });
         selection = null;
         ucSelection = null;
         multiSelection = null;
         ucMultiSelection = null;
         seqSelection = null;
         seqFocusTarget = null;
-        // The first sequence diagram becomes the active one after the sample loads (AC-423).
-        const loadedSeq = store.getState().file.model.sequence;
-        activeSeqId = loadedSeq && loadedSeq.length > 0 ? loadedSeq[0].id : null;
+        if (activeSeqId !== null && !findSeqDiagram(store.getState().file.model, activeSeqId)) {
+            activeSeqId = fallbackActiveSeqId();
+        }
+        // AC-478: keep the current tab and zoom; clear the selection (all views).
         closeQuickMenu();
-        zoom = 1;
-        showToast(t("toastSampleLoaded"));
+        const s = summary as SampleMergeSummary | null;
+        if (s) {
+            showToast(mergeToastText(s), 3600);
+        }
+    }
+
+    /** 0.13.0 §26.6.2: toastSampleMerged with the five distinct placeholders; zero-count clauses are omitted. */
+    function mergeToastText(s: SampleMergeSummary): string {
+        const values: Record<string, number> = {
+            pkg: s.packages,
+            cls: s.classifiers,
+            rel: s.relations,
+            uc: s.ucElements,
+            seq: s.seqDiagrams
+        };
+        let out = t("toastSampleMerged");
+        for (const [name, count] of Object.entries(values)) {
+            if (count > 0) {
+                continue;
+            }
+            // Drop the zero clause "{name} <unit>、" (the trailing "、" is part of the clause).
+            out = out.replace(new RegExp(`\\{${name}\\}[^、；;]*[、；;]?`), "");
+        }
+        return out
+            .replace(/\{(\w+)\}/g, (match, name: string) => (values[name] === undefined ? match : String(values[name])))
+            .replace(/[、，,]\s*([；;）)])/g, "$1")
+            .replace(/([（(])\s*[；;]/g, "$1")
+            .replace(/新增\s*[；;]/g, "新增 ")
+            .replace(/,\s*(\d+ [^,;]+);/, "$1;");
     }
 
     function requestLoadSample(): void {
@@ -4231,7 +4392,7 @@
             doLoadSample();
             return;
         }
-        askConfirm(t("sampleConfirmTitle"), [t("sampleConfirmLine")], doLoadSample);
+        askConfirm(t("sampleConfirmTitle"), [t("sampleConfirmLine")], doLoadSample, t("sampleMergeOk"));
     }
 
     function doClearModel(): void {
@@ -4240,6 +4401,7 @@
         closeCreateMenu();
         exitNotePick();
         ucCanvasRef?.cancelDrag?.();
+        seqCanvasRef?.cancelDrag?.();
         collapsedTree = [];
         store.replaceModel(createEmptyModel());
         selection = null;
@@ -5490,12 +5652,18 @@
                             />
                             {:else if activeSeqDiagram}
                             <SequencePreview
+                                bind:this={seqCanvasRef}
                                 diagram={activeSeqDiagram}
                                 model={model}
                                 selection={seqSelection}
                                 {zoom}
-                                interactive={!confirmState && !helpOpen && !exportState}
+                                interactive={!confirmState && !helpOpen && !exportState && !seqDragging}
                                 onSelect={setSeqSelection}
+                                onCreateMessage={onSeqCreateMessage}
+                                onReorderParticipant={onSeqReorderParticipant}
+                                onReorderMessage={onSeqReorderMessage}
+                                onDraggingChange={(value) => (seqDragging = value)}
+                                onToast={(message) => showToast(message)}
                             />
                             {/if}
                         </div>
@@ -5526,6 +5694,8 @@
                         onDeleteNote={deleteSeqNoteAction}
                         onAddDiagram={addSeqDiagram}
                         onAddNote={addSeqNoteAction}
+                        onChainFrom={onSeqChainFrom}
+                        onAppendReply={onSeqAppendReply}
                     />
                 {/key}
             {:else if activeDiagram === "usecase"}

@@ -46,7 +46,9 @@
         onDeleteMessage,
         onDeleteNote,
         onAddDiagram,
-        onAddNote
+        onAddNote,
+        onChainFrom,
+        onAppendReply
     }: {
         store: ModelStore;
         selection: SeqSelection | null;
@@ -64,6 +66,10 @@
         onDeleteNote: (diagramId: string, noteId: string) => void;
         onAddDiagram: () => void;
         onAddNote: (anchorMessageId: string | null) => void;
+        /** 0.13.0 §26.3 (AC-491): 「＋ 下一条 →」 — continue chained linking from this message's receiver. */
+        onChainFrom: (participantId: string) => void;
+        /** 0.13.0 §26.3 (AC-491): 「＋ 返回」 — reply draft inserted right after this message. */
+        onAppendReply: (messageId: string) => void;
     } = $props();
 
     let storeState = $derived($store);
@@ -623,6 +629,29 @@
             <div class="uml-ferr" role="alert" data-testid="seq-msg-label-error" hidden={!messageLabelInvalid}>{t("seqMsgLabelRequired")}</div>
         </label>
         <div class="uml-fstat" data-testid="seq-msg-desc">{kindDescription(item.kind)}</div>
+        <div class="uml-ffoot uml-seq-quick-append">
+            <button
+                class="uml-btn sm primary-outline"
+                type="button"
+                data-act="seq-msg-next"
+                data-testid="seq-msg-next"
+                title={t("seqMsgNextTitle")}
+                onclick={() => onChainFrom(item.toId)}
+            >
+                {t("seqMsgNext")}
+            </button>
+            <button
+                class="uml-btn sm"
+                type="button"
+                data-act="seq-msg-reply"
+                data-testid="seq-msg-reply"
+                disabled={item.fromId === item.toId}
+                title={item.fromId === item.toId ? t("seqMsgReplySelfTitle") : t("seqMsgReplyTitle")}
+                onclick={() => onAppendReply(item.id)}
+            >
+                {t("seqMsgReply")}
+            </button>
+        </div>
         <div class="uml-ffoot">
             <button
                 class="uml-btn sm"

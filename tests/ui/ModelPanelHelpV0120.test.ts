@@ -23,9 +23,9 @@ describe("help dialog v0.12.0 sequence section (AC-460)", () => {
             expect(text, key).toContain(zhMessages[key]);
         }
         expect(text).toContain(zhMessages.helpFoot10);
-        // helpOut2 carries the updated wording (sequence first-version scope)
+        // helpOut2 carries the 0.13.0 wording (no combined fragments / pixel coordinates / numbering)
         expect(text).toContain(zhMessages.helpOut2);
-        expect(text).toContain("时序图首版不做组合片段、画布自由拖拽、画布拖拽换序");
+        expect(text).toContain("时序图不做组合片段（alt / opt / loop）、不做像素级手工坐标 / 任意折线、不做消息编号 / 网格吸附");
         // history entries keep their original text
         expect(text).toContain("v0.11.0 撤销 / 重做、调整限界上下文大小内部不动与「限界上下文」称呼");
         expect(text).toContain(zhMessages.helpV11_1);

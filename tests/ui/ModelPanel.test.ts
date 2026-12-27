@@ -54,21 +54,31 @@ describe("ModelPanel — empty state and sample model", () => {
         expect(byTestId(container, "model-info-stats").textContent).toBe("3 个限界上下文 · 5 个类 · 1 个接口 · 5 条关系");
     });
 
-    it("asks for confirmation before replacing a non-empty model with the sample", async () => {
-        const { container } = await mountPanel({ model: sample() });
+    it("asks for confirmation before merging the sample into a non-empty model (0.13.0 §26.2)", async () => {
+        const { container, store } = await mountPanel({ model: sample() });
+        const before = structuredClone(store.getState().file.model);
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
         const dialog = byTestId(container, "confirm-dialog");
-        expect(dialog.textContent).toContain("加载示例模型");
-        expect(within(dialog).getAllByTestId("confirm-line")[0].textContent).toBe("将把当前工程的内容替换为示例模型（类图 + 用例图 + 时序图示例），当前类图、用例图与时序图内容会被覆盖。");
-        // Cancel keeps the model.
+        expect(dialog.textContent).toContain("加载示例（并入当前工程）");
+        expect(within(dialog).getAllByTestId("confirm-line")[0].textContent).toBe(
+            "将把示例模型作为新内容并入当前工程（类图：3 个限界上下文 / 6 个类 / 接口 / 5 条关系；用例图：4 个参与者 / 1 个系统边界 / 8 个用例 / 10 条关系；时序图：「下单流程」1 张 / 4 个参与者 / 7 条消息 / 2 条注释），放在已有内容下方。已有的包、类、接口、用例、参与者、消息与连线不会被删除、移动或改名；重名的新对象自动加后缀；可 Ctrl+Z 一步撤销。"
+        );
+        expect(byTestId(dialog, "confirm-ok").textContent).toBe("并入示例");
+        // Cancel keeps the model untouched.
         await fireEvent.click(byTestId(container, "confirm-cancel"));
         expect(queryByTestId(container, "confirm-dialog")).toBeNull();
         expect(byTestId(container, "toast").textContent).toBe("");
-        // Confirm loads a fresh copy (edits discarded).
+        expect(store.getState().file.model).toEqual(before);
+        // Confirm merges the sample as new content (existing objects kept, duplicates get a suffix).
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
         await fireEvent.click(byTestId(container, "confirm-ok"));
-        expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
-        expect(byTestId(container, "tree-counts").textContent).toBe("3 限界上下文 · 5 类 · 1 接口");
+        expect(byTestId(container, "toast").textContent).toBe("已并入示例（新增 3 个限界上下文、6 个类 / 接口、5 条关系、13 个用例图元素、1 张时序图；已有图形未改动）");
+        expect(byTestId(container, "tree-counts").textContent).toBe("6 限界上下文 · 10 类 · 2 接口");
+        const merged = store.getState().file.model;
+        expect(merged.packages.map((p) => p.name)).toEqual(["订单", "商品", "支付", "订单 2", "商品 2", "支付 2"]);
+        // One Ctrl+Z restores the pre-merge model (AC-477).
+        expect(store.undo()).toBe(true);
+        expect(store.getState().file.model).toEqual(before);
     });
 
     it("clears the model after confirmation", async () => {

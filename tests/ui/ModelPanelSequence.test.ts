@@ -416,10 +416,11 @@ describe("AC-420 / AC-458 — sequence toolbar, counts, legend and add actions",
 });
 
 // ---------------------------------------------------------------------------
-// AC-421 / AC-422: read-only SVG canvas
+// AC-490 (revises AC-421 / AC-422): interactive SVG canvas — click selection kept,
+// lifeline drag-to-link, header / message drag-to-reorder (spec v1.18 §26.3–§26.4)
 // ---------------------------------------------------------------------------
 
-describe("AC-421 / AC-422 — read-only sequence canvas, selection, caption, disabled reset layout", () => {
+describe("AC-490 — interactive sequence canvas, selection, caption, disabled reset layout", () => {
     it("renders participants / lifelines / activations / messages / labels / notes from computeSequenceLayout", async () => {
         const { container } = await mountSeq();
         const svg = await svgWithMock(container);
@@ -441,18 +442,22 @@ describe("AC-421 / AC-422 — read-only sequence canvas, selection, caption, dis
         expect(svg.querySelector('[data-seq-note="sn-1"]')?.textContent).toContain("校验库存后发起支付");
     });
 
-    it("has no drag / ＋ handles / context menu; 重置布局 is disabled and keeps its title; canvas hint carries the read-only wording", async () => {
+    it("is interactive: lifeline hit bands exist, no context menu; 重置布局 is disabled and keeps its title; canvas hint carries the 0.13.0 wording", async () => {
         const { container } = await mountSeq();
         const svg = await svgWithMock(container);
+        // 0.13.0 §26.3: transparent 12px lifeline hit bands + no ＋ link handles / no context menu (§26.5).
+        expect(svg.querySelectorAll("[data-seq-lifeline-hit]")).toHaveLength(4);
         expect(svg.querySelector("[data-uc-lnk-hit], [data-lnk-hit], .uml-lnk-dot")).toBeNull();
         const reset = container.querySelector("#uml-reset-layout") as HTMLButtonElement;
         expect(reset.disabled).toBe(true);
         // title keeps the class-view wording (unchanged by the sequence view)
         expect(reset.title).toBe(zhMessages.resetLayoutTitle);
-        // hint text = seqCanvasHint; its title carries the read-only / 录入式建模 wording (AC-421)
-        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("时序图：在右栏录入参与者 / 消息 / 注释（自动排版，预览 = 导出）");
-        expect(container.querySelector(".uml-cap-hint")?.getAttribute("title")).toContain("录入式建模 + 自动排版");
-        expect(container.querySelector(".uml-cap-hint")?.getAttribute("title")).toContain("首版不做组合片段、画布自由拖拽、画布拖拽换序");
+        // hint text = seqCanvasHint (0.13.0 interactive wording); title = seqCanvasHintTitle
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(zhMessages.seqCanvasHint);
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("拖生命线到另一条生命线新建消息");
+        expect(container.querySelector(".uml-cap-hint")?.getAttribute("title")).toBe(zhMessages.seqCanvasHintTitle);
+        expect(container.querySelector(".uml-cap-hint")?.getAttribute("title")).toContain("画布拖拽联线 + 录入式编辑 + 自动排版");
+        expect(container.querySelector(".uml-cap-hint")?.getAttribute("title")).not.toContain("首版不做组合片段、画布自由拖拽");
         // right click never opens a menu
         await fireEvent.contextMenu(svg);
         expect(queryByTestId(container, "kind-menu")).toBeNull();
@@ -1021,23 +1026,29 @@ describe("AC-423 / AC-455 — 清空模型 clears all three diagrams; 加载示�
         expect(byTestId(container, "tree-empty").textContent).toContain("＋ 时序图");
     });
 
-    it("加载示例 loads createFullSampleModel(): class + use case + sequence, expands the tree, clears selection and activates the first diagram", async () => {
+    it("加载示例 merges createFullSampleModel() into a non-empty model: class + use case + sequence appended, one undo step, count toast", async () => {
         const { container, store } = await mountPanel({ model: createSampleModel() });
+        const before = structuredClone(store.getState().file.model);
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
-        expect(byTestId(container, "confirm-dialog").textContent).toContain("类图 + 用例图 + 时序图示例");
+        expect(byTestId(container, "confirm-dialog").textContent).toContain("将把示例模型作为新内容并入当前工程");
         await fireEvent.click(byTestId(container, "confirm-ok"));
         const model = store.getState().file.model;
+        // 0.13.0 §26.2: existing class content is kept; the sample is merged (suffixes on name clashes).
+        expect(model.packages.map((p) => p.name)).toEqual(["订单", "商品", "支付", "订单 2", "商品 2", "支付 2"]);
         expect(model.sequence).toHaveLength(1);
         expect(model.sequence![0].name).toBe("下单流程");
         expect(model.sequence![0].participants.map((p) => p.name)).toEqual(["顾客", "订单服务", "库存服务", "支付网关"]);
         expect(model.sequence![0].messages).toHaveLength(7);
         expect(model.sequence![0].notes).toHaveLength(2);
-        expect(toastOf(container)).toBe("已加载示例模型");
+        expect(toastOf(container)).toBe("已并入示例（新增 3 个限界上下文、6 个类 / 接口、5 条关系、13 个用例图元素、1 张时序图；已有图形未改动）");
         await fireEvent.click(byTestId(container, "view-tab-sequence"));
         expect(byTestId(container, "tree-counts").textContent).toBe("1 张时序图 · 4 参与者 · 7 消息");
         expect(seqSvg(container)).not.toBeNull();
         expect(formPill(container)).toBe("时序图");
         expect(formTitle(container)).toBe("下单流程");
+        // AC-477: one Ctrl+Z restores the pre-merge model.
+        expect(store.undo()).toBe(true);
+        expect(store.getState().file.model).toEqual(before);
     });
 
     it("empty model + 加载示例 loads directly (no confirm) including the sequence sample", async () => {
@@ -1075,7 +1086,8 @@ describe("project copy & English chrome", () => {
         expect(byTestId(container, "view-tab-sequence").textContent).toBe("Sequence Diagram");
         expect(byTestId(container, "btn-add-seq-diagram").textContent).toBe("+ Sequence Diagram");
         expect(byTestId(container, "tree-counts").textContent).toBe("1 sequence diagrams · 4 participants · 7 messages");
-        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("enter participants / messages / notes");
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toBe(enMessages.seqCanvasHint as string);
+        expect(container.querySelector(".uml-cap-hint")?.textContent).toContain("drag a lifeline to another to add a message");
         expect(byTestId(container, "canvas-caption").textContent).toContain("Live preview · Sequence Diagram");
         expect(formEl(container).textContent).toContain("Sequence diagram name *");
         expect(formEl(container).textContent).toContain("Sequence diagram");

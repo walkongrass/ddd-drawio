@@ -545,10 +545,12 @@ describe("inline member cleanup before model actions", () => {
         expect(queryByTestId(container, "confirm-dialog")).not.toBeNull();
         await fireEvent.click(byTestId(container, "confirm-ok"));
         expect(memberInput(container)).toBeNull();
-        expect(byTestId(container, "toast").textContent).toBe("已加载示例模型");
+        expect(byTestId(container, "toast").textContent).toContain("已并入示例（新增 3 个限界上下文");
+        // 0.13.0 §26.2: the confirm dialog takes focus → blur commits the typed row (blur-with-content
+        // rule); the merge keeps existing classifiers untouched, so the committed row survives.
         const attrs = store.getState().file.model.classifiers.find((c) => c.id === "n-product")!.attributes.map((l) => l.text);
-        expect(attrs).not.toContain("- typedNotCommitted: int");
-        expect(attrs).toHaveLength(3);
+        expect(attrs).toContain("- typedNotCommitted: int");
+        expect(attrs).toHaveLength(4);
         // The canvas is not stuck in editing mode: a fresh double-click opens a new editor.
         const reopened = await openMember(container, "node:n-product|attributes");
         expect(reopened.getAttribute("data-member-node")).toBe("n-product");

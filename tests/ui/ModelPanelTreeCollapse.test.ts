@@ -954,19 +954,21 @@ describe("AC-230 collapse state is pure view state: never persisted; reset point
         await clickTreeArrow(container, "pkg:pkg-product");
         await waitFor(() => expect(rowCount(container)).toBe(8));
 
-        // Top-bar 加载示例 → confirm dialog → doLoadSample resets the collapse state.
+        // Top-bar 加载示例 → confirm dialog → doLoadSample resets the collapse state. 0.13.0 §26.2:
+        // a non-empty project merges the sample (existing objects kept, new ones appended).
         await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         await fireEvent.click(byTestId(container, "confirm-ok"));
-        await waitFor(() => expect(rowCount(container)).toBe(9));
-        expect(treeRowKeys(container)).toEqual(SAMPLE_ROWS);
+        await waitFor(() => expect(rowCount(container)).toBe(18));
+        expect(treeRowKeys(container).slice(0, 9)).toEqual(SAMPLE_ROWS);
         expect(container.querySelectorAll(".uml-tree .uml-t-arrow.is-collapsed")).toHaveLength(0);
         void store;
 
-        // Collapse 支付, then clear the model via the right-panel 清空模型 → confirm → empty tree; reloading the
-        // sample afterwards starts fully expanded (no residual collapsed record for the old package id).
+        // Collapse 支付 (3 children: n-channel, n-card, n-alipay) → 18 − 3 = 15 rows; then clear the
+        // model via the right-panel 清空模型 → confirm → empty tree; reloading the sample afterwards
+        // starts fully expanded (no residual collapsed record for the old package id).
         await clickTreeArrow(container, "pkg:pkg-pay");
-        await waitFor(() => expect(rowCount(container)).toBe(6));
+        await waitFor(() => expect(rowCount(container)).toBe(15));
         await fireEvent.click(container.querySelector('[data-act="clear-model"]') as HTMLElement);
         await waitFor(() => expect(queryByTestId(container, "confirm-dialog")).not.toBeNull());
         await fireEvent.click(byTestId(container, "confirm-ok"));
