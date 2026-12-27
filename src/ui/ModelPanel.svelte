@@ -204,6 +204,7 @@
         type EditOutcome
     } from "@/ui/avoid";
     import { localizeNotice, localizeReason } from "@/ui/reasonI18n";
+    import { formatMergeToast } from "@/ui/mergeToast";
     import { copyTextToClipboard, saveBlobFile, type SaveDeps } from "@/ui/saveFile";
     import { ZOOM_MAX, ZOOM_MIN, clampZoom, clientToViewPoint, fitZoom, stepZoom, wheelZoom, zoomPercent } from "@/ui/zoom";
 
@@ -4391,29 +4392,20 @@
         }
     }
 
-    /** 0.13.0 §26.6.2: toastSampleMerged with the five distinct placeholders; zero-count clauses are omitted. */
+    /**
+     * 0.13.0 §26.6.2 / fix (#154, F2): toastSampleMerged with the five distinct placeholders; zero-count
+     * clauses are omitted by assembling the template's own clauses (zh「、」「；」, en ", " ";") — no
+     * cross-language punctuation regexes (an en comma was being eaten and a zero count swallowed the
+     * following clauses).
+     */
     function mergeToastText(s: SampleMergeSummary): string {
-        const values: Record<string, number> = {
+        return formatMergeToast(t("toastSampleMerged"), {
             pkg: s.packages,
             cls: s.classifiers,
             rel: s.relations,
             uc: s.ucElements,
             seq: s.seqDiagrams
-        };
-        let out = t("toastSampleMerged");
-        for (const [name, count] of Object.entries(values)) {
-            if (count > 0) {
-                continue;
-            }
-            // Drop the zero clause "{name} <unit>、" (the trailing "、" is part of the clause).
-            out = out.replace(new RegExp(`\\{${name}\\}[^、；;]*[、；;]?`), "");
-        }
-        return out
-            .replace(/\{(\w+)\}/g, (match, name: string) => (values[name] === undefined ? match : String(values[name])))
-            .replace(/[、，,]\s*([；;）)])/g, "$1")
-            .replace(/([（(])\s*[；;]/g, "$1")
-            .replace(/新增\s*[；;]/g, "新增 ")
-            .replace(/,\s*(\d+ [^,;]+);/, "$1;");
+        });
     }
 
     function requestLoadSample(): void {

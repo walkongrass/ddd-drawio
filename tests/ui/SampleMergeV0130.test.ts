@@ -155,6 +155,15 @@ describe("AC-466–481 — 加载示例 merges into a non-empty project (UI wiri
         expect(store.getState().file.model.useCase?.actors).toHaveLength(4);
     });
 
+    it("AC-478 / AC-500o (F2): English UI merge toast keeps the comma before the last clause (`use case elements, 1 sequence diagrams added`)", async () => {
+        const { container } = await mountPanel({ model: createSampleModel(), lang: "en_US" });
+        await fireEvent.click(container.querySelector("#uml-btn-sample") as HTMLElement);
+        await fireEvent.click(byTestId(container, "confirm-ok"));
+        expect(byTestId(container, "toast").textContent).toBe(
+            "Sample merged (3 bounded contexts, 6 classes / interfaces, 5 relations, 13 use case elements, 1 sequence diagrams added; existing shapes untouched)"
+        );
+    });
+
     it("AC-480 / AC-481: existing manual layout overrides survive the merge; 重置布局 stays available", async () => {
         const model = createSampleModel();
         // a manual override on an existing root package (world coordinates of its top-left)
