@@ -338,6 +338,24 @@
             gatedUndoHeld = false;
         }
     }
+    /**
+     * 0.13.0 fix (#155, F3 / B): when a canvas drag / sequence transient state takes the keyboard,
+     * drop focus from any focused panel input (except the sequence draft editor, which owns the
+     * keyboard itself). Canvas pointerdown calls preventDefault(), so without this the input the
+     * user just typed into (e.g. #uml-model-name) keeps focus during the drag and native text
+     * editing / undo would still receive keys. Point-select and the draft editor's own focus are
+     * untouched.
+     */
+    function releasePanelInputFocus(): void {
+        const active = document.activeElement as (HTMLElement & { closest?: (selector: string) => Element | null }) | null;
+        if (!active || panelEl === undefined || !panelEl.contains(active) || !isEditableTarget(active)) {
+            return;
+        }
+        if (typeof active.closest === "function" && active.closest('[data-testid="seq-draft-editor"]') !== null) {
+            return;
+        }
+        active.blur();
+    }
     function markPanelFocus(target: EventTarget | null): void {
         const ok = target instanceof Node && panelEl !== undefined && panelEl.contains(target);
         panelFocused = ok;
@@ -3599,44 +3617,53 @@
             const isUndo = !event.shiftKey && key === "z";
             const isRedo = (event.shiftKey && key === "z") || (!event.shiftKey && key === "y");
             if (isUndo || isRedo) {
-                if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
-                    return;
-                }
                 if (!panelFocused) {
                     return;
                 }
-                // 0.13.0 fix (#154, F1 / AC-497): while a dialog / menu / drag / sequence transient state
-                // owns the keyboard, undo-redo is gated AND the event is swallowed — otherwise the
-                // browser's native undo runs on the last edited input (e.g. #uml-model-name), rewrites
-                // it through `input` and steals focus, which then blocks every later Ctrl+Z.
-                // The gate sits before the repeat / IME early returns so a held key cannot leak either:
-                // repeats of a key whose first press was swallowed stay swallowed until keyup.
+                // 0.13.0 fix (#154, F1 / AC-497 + #155, F3): while a dialog / menu / drag / sequence
+                // transient state owns the keyboard, undo-redo is gated AND the event is swallowed —
+                // otherwise the browser's native undo runs on the last edited input (e.g.
+                // #uml-model-name), rewrites it through `input` and steals focus, which then blocks
+                // every later Ctrl+Z. The gate must sit BEFORE the editable-target early return: a
+                // canvas pointerdown calls preventDefault() and never moves focus, so the input the
+                // user just typed into keeps focus during a drag / chain. The one exception is the
+                // sequence draft state (focus in the draft input) — that keeps native text undo
+                // (AC-497c). The gate also sits before the repeat / IME early returns so a held key
+                // cannot leak either: repeats of a swallowed key stay swallowed until keyup.
+                const seqTransient = seqDragging ? (seqCanvasRef?.transientKind?.() ?? "none") : "none";
+                const editable = isEditableTarget(event.target) || isEditableTarget(document.activeElement);
+                const draftNative = seqTransient === "draft" && editable;
                 const gated =
-                    confirmState ||
-                    exportState ||
-                    helpOpen ||
-                    createMenu ||
-                    projectMenuOpen ||
-                    kindMenu ||
-                    quickMenu ||
-                    notePick ||
-                    canvasDragging ||
-                    ucDragging ||
-                    seqDragging;
+                    !draftNative &&
+                    (confirmState ||
+                        exportState ||
+                        helpOpen ||
+                        createMenu ||
+                        projectMenuOpen ||
+                        kindMenu ||
+                        quickMenu ||
+                        notePick ||
+                        canvasDragging ||
+                        ucDragging ||
+                        seqDragging);
                 if (gated || (gatedUndoHeld && event.repeat)) {
                     event.preventDefault();
                     gatedUndoHeld = true;
-                    if (seqDragging) {
+                    if (seqTransient === "chain") {
                         // 0.13.0 §26.3 / AC-489 / AC-497: undo-redo is gated during drag / draft / chain;
                         // pressing undo while chained ends the chain (the undo itself runs on the next press).
-                        if (!event.repeat && seqCanvasRef?.transientKind?.() === "chain") {
+                        if (!event.repeat) {
                             seqCanvasRef?.endChain?.();
                         }
                     }
                     return;
                 }
-                // Outside the gate the 0.11.0 contract stands: repeat / IME are ignored without
-                // preventDefault (AC-380), and an empty stack is a silent no-op (AC-381).
+                // Outside the gate the 0.11.0 contract stands: fields keep native text undo (AC-393),
+                // repeat / IME are ignored without preventDefault (AC-380), and an empty stack is a
+                // silent no-op (AC-381).
+                if (editable) {
+                    return;
+                }
                 if (event.repeat || event.isComposing || event.keyCode === 229) {
                     return;
                 }
@@ -5564,7 +5591,12 @@
                                 onCommitRelationRoute={onCommitRelationRoute}
                                 onDeleteRelationRoutePoint={onDeleteRelationRoutePoint}
                                 onToast={showToast}
-                                onDraggingChange={(value) => (canvasDragging = value)}
+                                onDraggingChange={(value) => {
+                                    canvasDragging = value;
+                                    if (value) {
+                                        releasePanelInputFocus();
+                                    }
+                                }}
                                 multiSelection={activeClassMulti}
                                 onMultiChange={onClassMultiChange}
                                 onMultiClear={onClassMultiClear}
@@ -5665,7 +5697,12 @@
                                 onOpenKindPicker={(pick) => void openUcKindMenu(pick.relationId, pick.clientX, pick.clientY)}
                                 onToast={(message, ms) => showToast(message, ms)}
                                 onRenameCommit={onUcRenameCommit}
-                                onDraggingChange={(value) => (ucDragging = value)}
+                                onDraggingChange={(value) => {
+                                    ucDragging = value;
+                                    if (value) {
+                                        releasePanelInputFocus();
+                                    }
+                                }}
                                 onBoundaryCommit={onUcBoundaryCommit}
                                 multiSelection={activeUcMulti}
                                 onMultiChange={onUcMultiChange}
@@ -5683,7 +5720,12 @@
                                 onCreateMessage={onSeqCreateMessage}
                                 onReorderParticipant={onSeqReorderParticipant}
                                 onReorderMessage={onSeqReorderMessage}
-                                onDraggingChange={(value) => (seqDragging = value)}
+                                onDraggingChange={(value) => {
+                                    seqDragging = value;
+                                    if (value) {
+                                        releasePanelInputFocus();
+                                    }
+                                }}
                                 onToast={(message) => showToast(message)}
                             />
                             {/if}

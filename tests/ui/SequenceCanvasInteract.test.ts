@@ -600,6 +600,159 @@ describe("AC-497 (F1) — gated undo / redo keys are defaultPrevented (no native
     });
 });
 
+// ---------------------------------------------------------------------------
+// 0.13.0 fix (task #155, F3 / AC-497): the gate must beat the editable-target
+// early return. A canvas pointerdown calls preventDefault() (no focus move), so
+// after typing in #uml-model-name the input keeps focus while a drag / chain
+// owns the keyboard — Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z must still be swallowed
+// (and the drag start blurs the panel input). Draft input stays native.
+// ---------------------------------------------------------------------------
+
+async function focusNameWithoutBlur(container: HTMLElement, value: string): Promise<HTMLInputElement> {
+    const nameInput = container.querySelector("#uml-model-name") as HTMLInputElement;
+    nameInput.focus();
+    await fireEvent.input(nameInput, { target: { value } });
+    expect(document.activeElement).toBe(nameInput);
+    return nameInput;
+}
+
+describe("AC-497 (F3) — gate beats the editable-target early return while #uml-model-name keeps focus", () => {
+    it("link drag started while the name input is focused: the drag blurs the input, undo/redo keys are swallowed, the drag survives and the name is untouched", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const nameInput = await focusNameWithoutBlur(container, "W130-门控");
+        expect(liveModel(store).name).toBe("W130-门控");
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        expect(queryByTestId(container, "seq-link-ghost")).not.toBeNull();
+        // B: the drag start blurred the focused panel input (focus residue removed)
+        expect(document.activeElement).not.toBe(nameInput);
+        for (const init of [
+            { key: "z", ctrlKey: true },
+            { key: "y", ctrlKey: true },
+            { key: "z", ctrlKey: true, shiftKey: true }
+        ]) {
+            const ev = keydownWin(init);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(queryByTestId(container, "seq-link-ghost")).not.toBeNull();
+        expect(liveModel(store).name).toBe("W130-门控");
+        expect(liveModel(store).sequence![0].messages).toHaveLength(7);
+        // the drag still completes into the draft editor; the draft input takes focus as usual
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const draftInput = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await waitFor(() => expect(document.activeElement).toBe(draftInput));
+        // after the draft is cancelled the name input can be focused and typed into again (B)
+        await fireEvent.keyDown(draftInput, { key: "Escape" });
+        await waitFor(() => expect(queryByTestId(container, "seq-draft-editor")).toBeNull());
+        nameInput.focus();
+        expect(document.activeElement).toBe(nameInput);
+        await fireEvent.input(nameInput, { target: { value: "W130-门控2" } });
+        expect(liveModel(store).name).toBe("W130-门控2");
+    });
+
+    it("gate without B: if the name input is focused again mid-drag (no blur), undo/redo keys are still swallowed and the name stays untouched", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const nameInput = await focusNameWithoutBlur(container, "W130-门控");
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        // simulate focus back in the name input while the drag is in flight
+        nameInput.focus();
+        expect(document.activeElement).toBe(nameInput);
+        for (const init of [
+            { key: "z", ctrlKey: true },
+            { key: "y", ctrlKey: true },
+            { key: "z", ctrlKey: true, shiftKey: true }
+        ]) {
+            const ev = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+            nameInput.dispatchEvent(ev);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(queryByTestId(container, "seq-link-ghost")).not.toBeNull();
+        expect(liveModel(store).name).toBe("W130-门控");
+        expect(liveModel(store).sequence![0].messages).toHaveLength(7);
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+    });
+
+    it("chained linking with the name input focused: Ctrl+Z is swallowed, ends the chain only, leaves the name and the new message intact; the second press undoes", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        const input = byTestId(container, "seq-draft-input") as HTMLInputElement;
+        await fireEvent.input(input, { target: { value: "chainMsg" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+        expect(queryByTestId(container, "seq-chain-hint")).not.toBeNull();
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        // user clicks the name input during the chain and types (focus stays in the input)
+        const nameInput = await focusNameWithoutBlur(container, "W130-链");
+        expect(liveModel(store).name).toBe("W130-链");
+        // R4 口径: the chain gate swallows Ctrl+Z before the editable-target early return
+        const first = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        nameInput.dispatchEvent(first);
+        expect(first.defaultPrevented).toBe(true);
+        await waitFor(() => expect(queryByTestId(container, "seq-chain-hint")).toBeNull());
+        expect(liveModel(store).name).toBe("W130-链");
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        expect(toastOf(container)).not.toBe(zhMessages.toastUndo);
+        // second press: focus is still in the name input, but the gate is gone → native text undo in the field, not the model
+        const second = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        nameInput.dispatchEvent(second);
+        expect(second.defaultPrevented).toBe(false);
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        // blur the field → the global undo runs: first the coalesced name edit, then the committed message
+        nameInput.blur();
+        const third = keydownWin({ key: "z", ctrlKey: true });
+        expect(third.defaultPrevented).toBe(true);
+        await waitFor(() => expect(liveModel(store).name).not.toBe("W130-链"));
+        expect(liveModel(store).sequence![0].messages).toHaveLength(8);
+        const fourth = keydownWin({ key: "z", ctrlKey: true });
+        expect(fourth.defaultPrevented).toBe(true);
+        await waitFor(() => expect(liveModel(store).sequence![0].messages).toHaveLength(7));
+    });
+
+    it("draft state is not gated: with the draft open and focus in the name input, Ctrl+Z is left to the field (native, not prevented)", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const hit = container.querySelector('[data-seq-lifeline-hit="sp-customer"]') as Element;
+        await fireEvent.pointerDown(hit, { button: 0, clientX: layout.lifelineX[0], clientY: layout.headerBottom + 40 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[0] + 10, clientY: layout.headerBottom + 44 });
+        await fireEvent.pointerMove(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        await fireEvent.pointerUp(window, { clientX: layout.lifelineX[3], clientY: layout.rowY.get("sm-2")! + 8 });
+        expect(queryByTestId(container, "seq-draft-editor")).not.toBeNull();
+        const nameInput = await focusNameWithoutBlur(container, "W130-草稿");
+        const ev = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        nameInput.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(queryByTestId(container, "seq-draft-editor")).not.toBeNull();
+        expect(liveModel(store).name).toBe("W130-草稿");
+        expect(liveModel(store).sequence![0].messages).toHaveLength(7);
+    });
+
+    it("outside the gate: with the name input focused and no drag / dialog / chain, Ctrl+Z is native text undo (not prevented, AC-393)", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const nameInput = await focusNameWithoutBlur(container, "W130-原生");
+        const ev = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+        nameInput.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(liveModel(store).name).toBe("W130-原生");
+    });
+});
+
 describe("AC-498 / AC-460–481 — zoom, editor clamping, undo gate, blur-chain end", () => {
     it("at 125% zoom the link drag maps client coordinates through the zoomed SVG rect (ghost snapped to the target column)", async () => {
         const { container, store } = await mountSeq();

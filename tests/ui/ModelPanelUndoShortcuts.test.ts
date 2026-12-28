@@ -2,7 +2,8 @@ import { fireEvent, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUmlCommandBus, dispatchLineStyleCommand } from "@/ui/commandBus";
 import { computeClassLayout } from "@/model/drawio/classLayout";
-import { createSampleModel } from "@/model/uml/sample";
+import { computeUseCaseLayout } from "@/model/drawio/useCaseLayout";
+import { createSampleModel, createSampleProjectModel } from "@/model/uml/sample";
 import { byTestId, mountPanel, zhMessages } from "./helpers";
 
 // ---------------------------------------------------------------------------
@@ -270,6 +271,194 @@ describe("0.13.0 fix (#154, F1 / AC-497) — gated undo / redo keys never leak t
         expect(keydown(window, { key: "z", ctrlKey: true, repeat: true }).defaultPrevented).toBe(false);
         expect(keydown(window, { key: "z", ctrlKey: true, keyCode: 229 }).defaultPrevented).toBe(false);
         expect(store.getState().file.model.classifiers.find((c) => c.id === "n-order")?.name).toBe("订单 X");
+    });
+});
+
+describe("0.13.0 fix (#155, F3 / AC-497) — the gate beats the editable-target early return (name input keeps focus)", () => {
+    function keydown(target: EventTarget, init: Record<string, unknown>): KeyboardEvent {
+        const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        target.dispatchEvent(event);
+        return event;
+    }
+
+    async function focusNameNoBlur(container: HTMLElement, value: string): Promise<HTMLInputElement> {
+        const input = container.querySelector("#uml-model-name") as HTMLInputElement;
+        input.focus();
+        await fireEvent.input(input, { target: { value } });
+        expect(document.activeElement).toBe(input);
+        return input;
+    }
+
+    const combos = [
+        { key: "z", ctrlKey: true },
+        { key: "y", ctrlKey: true },
+        { key: "z", ctrlKey: true, shiftKey: true }
+    ];
+
+    function mockSvg(svg: SVGSVGElement, width: number, height: number): void {
+        vi.spyOn(svg, "getBoundingClientRect").mockImplementation(
+            () => ({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+        );
+    }
+
+    it("class node drag started while the name input is focused: drag blurs the input, undo/redo keys are swallowed and the drag continues", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        const layout = computeClassLayout(store.getState().file.model, "zh");
+        mockSvg(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const nameInput = await focusNameNoBlur(container, "W130-Clas");
+        const nodeEl = container.querySelector('.uml-diagram [data-node="n-product"]') as Element;
+        await fireEvent.pointerDown(nodeEl, { button: 0, clientX: 490, clientY: 110 });
+        await fireEvent.pointerMove(window, { clientX: 520, clientY: 130 });
+        // B: the drag start moved focus off the panel input
+        expect(document.activeElement).not.toBe(nameInput);
+        const before = structuredClone(store.getState().file.model);
+        for (const init of combos) {
+            expect(keydown(window, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        await fireEvent.pointerMove(window, { clientX: 530, clientY: 135 });
+        const moved = /translate\(([-0-9.]+),([-0-9.]+)\)/.exec(nodeEl.getAttribute("transform") ?? "");
+        expect(Number(moved![1])).not.toBe(402);
+        expect(store.getState().file.model).toEqual(before);
+        expect(store.getState().file.model.name).toBe("W130-Clas");
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: 530, clientY: 135 });
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("class node drag with the name input focused again mid-drag (no blur): undo/redo keys are still swallowed", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        const layout = computeClassLayout(store.getState().file.model, "zh");
+        mockSvg(container.querySelector(".uml-diagram") as SVGSVGElement, layout.width, layout.height);
+        const nameInput = await focusNameNoBlur(container, "W130-Clas");
+        const nodeEl = container.querySelector('.uml-diagram [data-node="n-product"]') as Element;
+        await fireEvent.pointerDown(nodeEl, { button: 0, clientX: 490, clientY: 110 });
+        await fireEvent.pointerMove(window, { clientX: 520, clientY: 130 });
+        nameInput.focus();
+        expect(document.activeElement).toBe(nameInput);
+        const before = structuredClone(store.getState().file.model);
+        for (const init of combos) {
+            const ev = keydown(nameInput, init);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(store.getState().file.model).toEqual(before);
+        expect(store.getState().file.model.name).toBe("W130-Clas");
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: 520, clientY: 130 });
+    });
+
+    it("use case canvas drag started while the name input is focused: drag blurs the input, undo/redo keys are swallowed", async () => {
+        const model = createSampleProjectModel();
+        const { container, store } = await mountPanel({ model });
+        await fireEvent.click(byTestId(container, "view-tab-usecase"));
+        await waitFor(() => expect(container.querySelector(".uml-uc-diagram")).not.toBeNull());
+        const svg = container.querySelector(".uml-uc-diagram") as SVGSVGElement;
+        const ucLayout = computeUseCaseLayout(model.useCase!);
+        mockSvg(svg, ucLayout.width, ucLayout.height);
+        const nameInput = await focusNameNoBlur(container, "W130-UC");
+        const node = container.querySelector('.uml-diagram [data-uc-usecase="uc-pay"]') as Element;
+        const box = ucLayout.ucBoxes["uc-pay"];
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
+        await fireEvent.pointerDown(node, { button: 0, clientX: cx, clientY: cy });
+        await fireEvent.pointerMove(window, { clientX: cx + 20, clientY: cy + 12 });
+        expect(document.activeElement).not.toBe(nameInput);
+        const before = structuredClone(store.getState().file.model);
+        for (const init of combos) {
+            expect(keydown(window, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(store.getState().file.model).toEqual(before);
+        expect(store.getState().file.model.name).toBe("W130-UC");
+        expect(container.querySelector(".uml-uc-diagram")?.classList.contains("is-dragging")).toBe(true);
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: cx + 20, clientY: cy + 12 });
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("use case drag with the name input focused again mid-drag (no blur): undo/redo keys are still swallowed", async () => {
+        const model = createSampleProjectModel();
+        const { container, store } = await mountPanel({ model });
+        await fireEvent.click(byTestId(container, "view-tab-usecase"));
+        await waitFor(() => expect(container.querySelector(".uml-uc-diagram")).not.toBeNull());
+        const svg = container.querySelector(".uml-uc-diagram") as SVGSVGElement;
+        const ucLayout = computeUseCaseLayout(model.useCase!);
+        mockSvg(svg, ucLayout.width, ucLayout.height);
+        const nameInput = await focusNameNoBlur(container, "W130-UC");
+        const node = container.querySelector('.uml-diagram [data-uc-usecase="uc-pay"]') as Element;
+        const box = ucLayout.ucBoxes["uc-pay"];
+        const cx = box.x + box.w / 2;
+        const cy = box.y + box.h / 2;
+        await fireEvent.pointerDown(node, { button: 0, clientX: cx, clientY: cy });
+        await fireEvent.pointerMove(window, { clientX: cx + 20, clientY: cy + 12 });
+        nameInput.focus();
+        const before = structuredClone(store.getState().file.model);
+        for (const init of combos) {
+            const ev = keydown(nameInput, init);
+            expect(ev.defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(store.getState().file.model).toEqual(before);
+        expect(store.getState().file.model.name).toBe("W130-UC");
+        await fireEvent.keyDown(window, { key: "Escape" });
+        await fireEvent.pointerUp(window, { clientX: cx + 20, clientY: cy + 12 });
+    });
+
+    it("confirm dialog / help / export / project menu opened while the name input is focused: undo/redo keys are swallowed", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        const nameInput = await focusNameNoBlur(container, "W130-Dlg");
+        // confirm dialog via the right-panel delete button (fireEvent.click leaves focus where it is)
+        await fireEvent.click(container.querySelector('[data-sel="classifier:n-order"]') as HTMLElement);
+        const before = structuredClone(store.getState().file.model);
+        await fireEvent.click(container.querySelector('[data-act="del-node"]') as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "confirm-dialog")).toBeTruthy());
+        nameInput.focus();
+        for (const init of combos) {
+            expect(keydown(nameInput, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(byTestId(container, "confirm-dialog")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+        // close the confirm dialog
+        await fireEvent.click(byTestId(container, "confirm-cancel"));
+        await waitFor(() => expect(container.querySelector('[data-testid="confirm-dialog"]')).toBeNull());
+
+        // help dialog
+        await fireEvent.click(container.querySelector("#uml-btn-help") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "help-dialog")).toBeTruthy());
+        nameInput.focus();
+        for (const init of combos) {
+            expect(keydown(nameInput, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(store.getState().file.model).toEqual(before);
+        await fireEvent.click(byTestId(container, "help-ok"));
+        await waitFor(() => expect(container.querySelector('[data-testid="help-dialog"]')).toBeNull());
+
+        // export dialog
+        await fireEvent.click(container.querySelector("#uml-btn-export") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "export-dialog")).toBeTruthy());
+        nameInput.focus();
+        for (const init of combos) {
+            expect(keydown(nameInput, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(store.getState().file.model).toEqual(before);
+        await fireEvent.click(byTestId(container, "export-cancel"));
+        await waitFor(() => expect(container.querySelector('[data-testid="export-dialog"]')).toBeNull());
+
+        // project menu
+        await fireEvent.click(container.querySelector("#uml-btn-proj-menu") as HTMLElement);
+        await waitFor(() => expect(byTestId(container, "project-menu")).toBeTruthy());
+        nameInput.focus();
+        for (const init of combos) {
+            expect(keydown(nameInput, init).defaultPrevented, JSON.stringify(init)).toBe(true);
+        }
+        expect(byTestId(container, "project-menu")).toBeTruthy();
+        expect(store.getState().file.model).toEqual(before);
+    });
+
+    it("outside the gate: with the name input focused and no drag / dialog / menu, Ctrl+Z stays native (not prevented, AC-393)", async () => {
+        const { container, store } = await mountPanel({ model: createSampleModel() });
+        const nameInput = await focusNameNoBlur(container, "W130-原生");
+        for (const init of combos) {
+            expect(keydown(nameInput, init).defaultPrevented, JSON.stringify(init)).toBe(false);
+        }
+        expect(store.getState().file.model.name).toBe("W130-原生");
     });
 });
 
