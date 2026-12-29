@@ -951,7 +951,7 @@ describe("0.9.0 help dialog and i18n keys (§22.6.1–§22.6.2, AC-337)", () => 
     ];
 
     it("defines the 7 new zh / en keys with the exact §22.6.1 copy and aligned key sets (736 keys incl. 0.12.0 §25.7 + D2 + 0.13.0 + 0.14.0 keys)", () => {
-        expect(Object.keys(zhMessages)).toHaveLength(741);
+        expect(Object.keys(zhMessages)).toHaveLength(743);
         expect(Object.keys(zhMessages).sort()).toEqual(Object.keys(enMessages).sort());
         expect(zhMessages.notePickHint).toBe(NOTE_PICK_HINT_ZH);
         expect(enMessages.notePickHint).toBe(NOTE_PICK_HINT_EN);

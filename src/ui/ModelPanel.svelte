@@ -3766,7 +3766,7 @@
                 return;
             }
             const sel = selection;
-            if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && sel) {
+            if (!inField && !confirmState && !exportState && !helpOpen && !createMenu && !projectMenuOpen && !canvasDragging && sel) {
                 if (sel.type === "classifier" && model.classifiers.some((item) => item.id === sel.id)) {
                     event.preventDefault();
                     void openInlineRename("node", sel.id);
@@ -4821,8 +4821,26 @@
         ucMultiSelection = next.multi;
     }
 
+    /** 0.15.0 §28.6 (AC-539 / AC-544): use case marquee release → write the primary selection + multi set. */
+    function onUcMarqueeChange(next: { selection: UcMultiItem | null; multi: UcMultiItem[] | null }): void {
+        ucSelection = next.selection;
+        ucMultiSelection = next.multi;
+    }
+
     /** A plain press on an unselected class-canvas element collapses the multi set (then single-drags, AC-344). */
     function onClassMultiClear(): void {
+        multiSelection = null;
+    }
+
+    /** 0.15.0 §28.6 (AC-538–544): class marquee release → write the primary selection + multi set together. */
+    function onClassMarqueeChange(next: { selection: ClassMultiItem | null; multi: ClassMultiItem[] | null }): void {
+        selection = next.selection;
+        multiSelection = next.multi;
+    }
+
+    /** 0.15.0 §28.6 (AC-541): a < 5px blank release on the class canvas clears the selection + multi set. */
+    function onClassMarqueeClear(): void {
+        selection = null;
         multiSelection = null;
     }
 
@@ -5666,11 +5684,14 @@
                                         releasePanelInputFocus();
                                     }
                                 }}
+                                onMarqueeStart={resetAllPointerTimers}
                                 multiSelection={activeClassMulti}
                                 onMultiChange={onClassMultiChange}
                                 onMultiClear={onClassMultiClear}
                                 onOpenQuickCreateMenu={(menu) => void onOpenQuickCreateMenu(menu)}
                                 onGroupMoveCommit={onClassGroupMoveCommit}
+                                onMarqueeChange={onClassMarqueeChange}
+                                onMarqueeClear={onClassMarqueeClear}
                             />
                             {#if renameUi && renameGeometry}
                                 <div
@@ -5774,10 +5795,12 @@
                                         releasePanelInputFocus();
                                     }
                                 }}
+                                onMarqueeStart={resetAllPointerTimers}
                                 onBoundaryCommit={onUcBoundaryCommit}
                                 multiSelection={activeUcMulti}
                                 onMultiChange={onUcMultiChange}
                                 onGroupMoveCommit={onUcGroupMoveCommit}
+                                onMarqueeChange={onUcMarqueeChange}
                             />
                             {:else if activeSeqDiagram}
                             <SequencePreview

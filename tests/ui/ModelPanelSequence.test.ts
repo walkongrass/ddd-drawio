@@ -480,6 +480,7 @@ describe("AC-490 — interactive sequence canvas, selection, caption, disabled r
         await fireEvent.pointerDown(svg.querySelector('[data-seq-note="sn-2"]') as Element, { button: 0 });
         await waitFor(() => expect(formPill(container)).toBe("注释"));
         await fireEvent.pointerDown(svg, { button: 0 });
+        await fireEvent.pointerUp(window, { button: 0 });
         await waitFor(() => expect(formPill(container)).toBe("时序图"));
         expect(formTitle(container)).toBe("下单流程");
     });

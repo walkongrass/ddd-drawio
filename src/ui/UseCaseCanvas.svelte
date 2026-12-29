@@ -38,6 +38,7 @@
     import { actorTreeName, boundaryTreeName, useCaseTreeName } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
     import { clientToViewPoint, computePaper } from "@/ui/zoom";
+    import { applyMarquee, normalizeRect, ucMarqueeItems } from "@/model/uml/marquee";
 
     export type UcSelection = { type: "actor" | "usecase" | "boundary" | "relation"; id: string };
     export type UcRenameType = "actor" | "usecase" | "boundary";
@@ -93,6 +94,8 @@
         multiSelection = null,
         onMultiChange,
         onGroupMoveCommit,
+        onMarqueeChange,
+        onMarqueeStart,
         areaW = 0,
         areaH = 0
     }: {
@@ -118,6 +121,10 @@
         onMultiChange?: (next: { selection: UcMultiItem | null; multi: UcMultiItem[] | null }) => void;
         /** 0.10.0 §23.2.4–§23.2.5: group drag release → commit the whole group at the delta (panel does store.update + toast). */
         onGroupMoveCommit?: (items: UcMultiItem[], delta: { dx: number; dy: number }) => void;
+        /** 0.15.0 §28.6: marquee release result (primary selection + multi set) written to the panel state. */
+        onMarqueeChange?: (next: { selection: UcMultiItem | null; multi: UcMultiItem[] | null }) => void;
+        /** 0.15.0 §28.6 (AC-544): a marquee activated (≥ 5px) → the panel clears the blank double-click timer. */
+        onMarqueeStart?: () => void;
     } = $props();
 
     const english = isEnglish();
@@ -216,7 +223,26 @@
         collapseOnClick: boolean;
     }
 
-    type DragState = MoveDrag | LinkDrag | BoundaryMoveDrag | BoundaryResizeDrag | UcGroupMoveDrag;
+    /**
+     * 0.15.0 §28.6 (AC-539–544): blank-canvas marquee selection. A press on blank canvas only goes
+     * pending (`active: false`) — the selection is NOT cleared on pointerdown: a release < 5px clears
+     * it, a move ≥ 5 client px activates the dashed rect (SVG view coordinates, pad included through
+     * `clientToView`) and gates Delete / F2 / undo-redo via `setDragging(true)`. The release writes
+     * the multi-selection state via `applyMarquee` (additive = Shift held at press). Never touches
+     * the model / undo stack.
+     */
+    interface MarqueeDrag {
+        kind: "marquee";
+        x0: number;
+        y0: number;
+        active: boolean;
+        additive: boolean;
+        /** Pointer position in view (world) coordinates. */
+        x: number;
+        y: number;
+    }
+
+    type DragState = MoveDrag | LinkDrag | BoundaryMoveDrag | BoundaryResizeDrag | UcGroupMoveDrag | MarqueeDrag;
 
     let svgEl = $state<SVGSVGElement | undefined>();
     let drag = $state<DragState | null>(null);
@@ -842,6 +868,23 @@
         if (!d) {
             return;
         }
+        if (d.kind === "marquee") {
+            // 0.15.0 §28.6 (AC-541 / AC-546): threshold in CLIENT px; the rect is drawn in view coords.
+            if (!d.active) {
+                if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 5) {
+                    return;
+                }
+                d.active = true;
+                setDragging(true);
+                // a marquee that activates clears the blank double-click timer (a drag never opens create)
+                resetPointerTimers();
+                onMarqueeStart?.();
+            }
+            const v = clientToView(event.clientX, event.clientY);
+            d.x = v.x;
+            d.y = v.y;
+            return;
+        }
         if (d.kind === "uc-link") {
             if (!d.active) {
                 if (Math.hypot(event.clientX - d.x0, event.clientY - d.y0) < 5) {
@@ -952,6 +995,36 @@
     function onWindowPointerUp(event: PointerEvent): void {
         const d = drag;
         if (!d) {
+            return;
+        }
+        if (d.kind === "marquee") {
+            // 0.15.0 §28.6 (AC-539–544): pending < 5px release = blank click (clears ucSelection + ucMulti
+            // unless Shift was held); active release writes applyMarquee(base, hits, additive).
+            const additive = d.additive;
+            const wasActive = d.active;
+            const x0 = d.x0;
+            const y0 = d.y0;
+            removeDragListeners();
+            drag = null;
+            setDragging(false);
+            if (!wasActive) {
+                if (!additive) {
+                    onSelect(null);
+                }
+                return;
+            }
+            const a = clientToView(x0, y0);
+            const b = clientToView(event.clientX, event.clientY);
+            const rect = normalizeRect(a.x, a.y, b.x, b.y);
+            const base = additive ? (multiSelection ?? []) : null;
+            const hits = ucMarqueeItems(useCase, layout, rect);
+            const res = applyMarquee<UcMultiItem>(base, hits, additive);
+            onMarqueeChange?.(res);
+            if (res.selection === null) {
+                onToast(t("toastMarqueeEmpty"));
+            } else {
+                onToast(tf("toastMarqueeSelected", { n: Math.max(1, res.multi?.length ?? 1) }));
+            }
             return;
         }
         if (d.kind === "uc-link") {
@@ -1178,10 +1251,18 @@
             return;
         }
         // 0.10.0 §23.2.2 (A1): Shift + left click toggles the multi-selection of an actor / use case /
-        // boundary; handles, relations and blank canvas are ignored (selection unchanged).
+        // boundary; handles and relations are ignored (selection unchanged).
+        // 0.15.0 §28.6 (AC-542): Shift + blank drag = additive marquee; Shift + blank click (< 5px) = unchanged.
         if (event.shiftKey) {
             event.preventDefault();
+            const before = drag;
             handleShiftPointerDown(event, target);
+            // A Shift press that started a group drag (selected item with an active multi set) or a
+            // toggle ended inside handleShiftPointerDown; blank canvas (no actor / use case / boundary /
+            // handle) leaves no drag → pending additive marquee.
+            if (drag === before && ucMarqueeEligible(target)) {
+                startMarqueeDrag(event, true);
+            }
             return;
         }
         const lnk = target.closest("[data-uc-lnk-hit]");
@@ -1256,8 +1337,47 @@
             }
             return;
         }
-        onSelect(null);
+        // 0.15.0 §28.6 (AC-541): a blank press only goes pending — the selection is cleared on a < 5px
+        // release (or replaced by the marquee hits on an active drag), never on pointerdown.
+        startMarqueeDrag(event, false);
     }
+
+    /** 0.15.0 §28.6 (AC-543): Shift + press on blank canvas (no actor / use case / boundary, no handle, no edge). */
+    function ucMarqueeEligible(target: Element): boolean {
+        if (
+            target.closest("[data-uc-bnd-handle]") !== null ||
+            target.closest(".uml-uc-bnd-handle") !== null ||
+            target.closest("[data-uc-lnk-hit]") !== null ||
+            target.closest(".uml-uc-lnk-dot") !== null
+        ) {
+            return false;
+        }
+        return (
+            target.closest("[data-uc-actor]") === null &&
+            target.closest("[data-uc-usecase]") === null &&
+            target.closest("[data-uc-boundary]") === null &&
+            target.closest("[data-uc-edge]") === null
+        );
+    }
+
+    /** Starts a pending marquee (not a drag yet): the release / move handlers live on window. */
+    function startMarqueeDrag(event: PointerEvent, additive: boolean): void {
+        const start = clientToView(event.clientX, event.clientY);
+        drag = { kind: "marquee", x0: event.clientX, y0: event.clientY, active: false, additive, x: start.x, y: start.y };
+        addDragListeners();
+        if (additive) {
+            event.preventDefault();
+        }
+    }
+
+    /** 0.15.0 §28.6: current marquee rect in view coordinates (null while pending / inactive). */
+    const marqueeRect = $derived.by(() => {
+        if (!drag || drag.kind !== "marquee" || !drag.active) {
+            return null;
+        }
+        const a = clientToView(drag.x0, drag.y0);
+        return normalizeRect(a.x, a.y, drag.x, drag.y);
+    });
 
     function onCapturePointerDown(event: PointerEvent): void {
         if (event.button !== 0 || !interactive) {
@@ -1596,17 +1716,25 @@
         }
     });
 
+    /** 0.15.0 §28.6 (AC-544): a window blur cancels an in-flight marquee without writing anything. */
+    function onWindowBlur(): void {
+        onLnkLeave();
+        if (drag && drag.kind === "marquee") {
+            cancelDrag();
+        }
+    }
+
     // Remove any listeners / hover timers if the component is torn down mid-drag (view switch / project switch).
     onMount(() => {
         document.addEventListener("pointermove", onLnkPointerMove, { passive: true });
         document.documentElement.addEventListener("pointerleave", onLnkLeave);
-        window.addEventListener("blur", onLnkLeave);
+        window.addEventListener("blur", onWindowBlur);
         const scroller = svgEl?.closest(".uml-canvas-scroll");
         scroller?.addEventListener("scroll", onCanvasScroll, { passive: true });
         return () => {
             document.removeEventListener("pointermove", onLnkPointerMove);
             document.documentElement.removeEventListener("pointerleave", onLnkLeave);
-            window.removeEventListener("blur", onLnkLeave);
+            window.removeEventListener("blur", onWindowBlur);
             scroller?.removeEventListener("scroll", onCanvasScroll);
             lnkClearShowTimer();
             lnkClearHideTimer();
@@ -1948,6 +2076,18 @@
             />
             <circle class="uml-uc-ghost-dot" cx={f1(ghost.x2)} cy={f1(ghost.y2)} r="4" fill={ghost.stroke} />
         </g>
+    {/if}
+
+    <!-- 0.15.0 §28.6 (AC-544): marquee selection rect in SVG view coordinates (pointer-events none) -->
+    {#if marqueeRect}
+        <rect
+            class="uml-marquee"
+            x={f1(marqueeRect.x)}
+            y={f1(marqueeRect.y)}
+            width={f1(marqueeRect.w)}
+            height={f1(marqueeRect.h)}
+            pointer-events="none"
+        />
     {/if}
 </svg>
 

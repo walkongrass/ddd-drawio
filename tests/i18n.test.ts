@@ -31,7 +31,8 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
         // 0.13.0: +22 new keys (v1.18 §26.6.2: merge sample + quick sequence linking / layout) = 732.
         // 0.14.0: +4 new keys (v1.19 §27.9: white-paper canvas fill section) = 736.
         // 0.15.0 D2: +5 new keys (v1.20 §28.9: sequence lifeline extension label / hint / placeholder + two toasts) = 741.
-        expect(Object.keys(zh).length).toBe(741);
+        // 0.15.0 D3: +2 new keys (v1.20 §28.9: toastMarqueeSelected / toastMarqueeEmpty) = 743.
+        expect(Object.keys(zh).length).toBe(743);
     });
 
     it("have non-empty strings with matching placeholders", () => {

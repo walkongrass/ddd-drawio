@@ -3148,6 +3148,23 @@
     background: #dbeafe;
 }
 
+/* 0.15.0 §28.6 / AC-544: marquee selection rect (SVG view coordinates; pointer-events none).
+   Screen-constant hairline / dash pattern via vector-effect: non-scaling-stroke. */
+.uml-marquee {
+    fill: rgba(37, 99, 235, 0.08);
+    stroke: #2563eb;
+    stroke-width: 1px;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+.uml-canvas-scroll.is-marquee-dragging,
+.uml-canvas-scroll.is-marquee-dragging * {
+    cursor: crosshair !important;
+    user-select: none;
+}
+
 @media (max-width: 760px) {
     .uml-top-mid {
         flex-wrap: wrap;

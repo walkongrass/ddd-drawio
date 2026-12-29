@@ -147,7 +147,9 @@ describe("preview drag linking (AC-10)", () => {
         expect(byTestId(container, "form-title").textContent).toBe("商品");
 
         const svg = container.querySelector(".uml-diagram") as Element;
+        // 0.15.0 §28.6 (AC-541): a blank press no longer clears on pointerdown — release (< 5px) clears.
         await fireEvent.pointerDown(svg, { button: 0 });
+        await fireEvent.pointerUp(window, { button: 0 });
         expect(queryByTestId(container, "model-name-error")).not.toBeNull();
     });
 
