@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.13.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.13.0)", () => {
-    it("plugin.json and package.json are version 0.13.0", () => {
-        expect(plugin.version).toBe("0.13.0");
-        expect(pkg.version).toBe("0.13.0");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.14.0)", () => {
+    it("plugin.json and package.json are version 0.14.0", () => {
+        expect(plugin.version).toBe("0.14.0");
+        expect(pkg.version).toBe("0.14.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.13.0 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.14.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -44,11 +44,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.13.0)", () =
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.13.0, pin every image (incl. the reward QR) to @0.13.0 and state the 0.9.0 – 0.13.0 notes", () => {
-        expect(readmeZh).toContain("版本 0.13.0");
-        expect(readmeEn).toContain("Version 0.13.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.13.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.13.0/images/wechat-reward.png)`);
+    it("both READMEs are version 0.14.0, pin every image (incl. the reward QR) to @0.14.0 and state the 0.9.0 – 0.14.0 notes", () => {
+        expect(readmeZh).toContain("版本 0.14.0");
+        expect(readmeEn).toContain("Version 0.14.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.13.0/images/");
+        expect(readmeEn).not.toContain("@0.13.0/images/");
         expect(readmeZh).not.toContain("@0.12.0/images/");
         expect(readmeEn).not.toContain("@0.12.0/images/");
         expect(readmeZh).not.toContain("@0.11.0/images/");
@@ -148,6 +150,33 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.13.0)", () =
         // §25.11 revision note: the 0.12.0 read-only wording is superseded
         expect(readmeZh).toContain("0.12.0 的「画布只读 / 无拖动」表述由本节取代");
         expect(readmeEn).toContain('The 0.12.0 wording "read-only canvas / no dragging" is superseded by this section');
+    });
+
+    it("both READMEs carry the 0.14.0 white-paper canvas fill section + compatibility note (spec v1.19 §27.9, AC-522)", () => {
+        expect(readmeZh).toContain("0.14.0 用例图 / 时序图画布白纸撑满");
+        expect(readmeEn).toContain("0.14.0 white-paper canvas fill for the use case / sequence diagrams");
+        expect(readmeZh).toContain("**白纸撑满画布可用区**");
+        expect(readmeEn).toContain("**the white paper fills the canvas area**");
+        expect(readmeZh).toContain("**内容超出照旧滚动**");
+        expect(readmeEn).toContain("**Overflow still scrolls**");
+        expect(readmeZh).toContain("**不动的部分**");
+        expect(readmeEn).toContain("**What does not change**");
+        expect(readmeZh).toContain("**已知边界**");
+        expect(readmeEn).toContain("**Known limits**");
+        // compatibility note: schemaVersion 4, no new fields, 15 goldens unchanged, old versions open fine
+        expect(readmeZh).toContain("**兼容提示（0.14.0）**");
+        expect(readmeEn).toContain("**Compatibility (0.14.0)**");
+        expect(readmeZh).toContain("schemaVersion 保持 4、无新字段");
+        expect(readmeEn).toContain("schemaVersion stays 4, no new fields");
+        expect(readmeZh).toContain("15 份 golden 逐字节不变");
+        expect(readmeEn).toContain("The 15 goldens are byte-identical");
+        expect(readmeZh).toContain("0.13.0 及更早版本打开无问题");
+        expect(readmeEn).toContain("0.13.0 and earlier open it without problems");
+        // white paper is a display layer only, not drawn into the export; class diagram unchanged
+        expect(readmeZh).toContain("白纸只是显示层、不把白纸画进导出");
+        expect(readmeEn).toContain("the white paper is a display layer only and is never drawn into the export");
+        expect(readmeZh).toContain("类图不改");
+        expect(readmeEn).toContain("the class diagram is untouched");
     });
 
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {
