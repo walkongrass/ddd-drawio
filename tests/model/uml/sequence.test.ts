@@ -350,3 +350,89 @@ describe("sequence diagram type sanity", () => {
         expect(sd).toBeTruthy();
     });
 });
+
+describe("normalizeSequence — lifelineExt (spec v1.20 §28.2 / AC-524)", () => {
+    it("keeps a finite positive number rounded and capped at 4000; drops non-finite / negative / non-number / 0", () => {
+        const out = normalizeSequence(
+            [
+                rawDiagram({
+                    participants: [
+                        { id: "sp-a", name: "A", lifelineExt: 120 },
+                        { id: "sp-b", name: "B", lifelineExt: 120.6 },
+                        { id: "sp-c", name: "C", lifelineExt: 99999 },
+                        { id: "sp-d", name: "D", lifelineExt: 0 },
+                        { id: "sp-e", name: "E", lifelineExt: -5 },
+                        { id: "sp-f", name: "F", lifelineExt: NaN },
+                        { id: "sp-g", name: "G", lifelineExt: Infinity },
+                        { id: "sp-h", name: "H", lifelineExt: "120" },
+                        { id: "sp-i", name: "I", lifelineExt: null },
+                        { id: "sp-j", name: "J", lifelineExt: 0.4 }
+                    ]
+                })
+            ],
+            new Set(),
+            new Set()
+        );
+        const byId = Object.fromEntries(out[0].participants.map((p) => [p.id, p]));
+        expect(byId["sp-a"].lifelineExt).toBe(120);
+        expect(byId["sp-b"].lifelineExt).toBe(121);
+        expect(byId["sp-c"].lifelineExt).toBe(4000);
+        for (const id of ["sp-d", "sp-e", "sp-f", "sp-g", "sp-h", "sp-i", "sp-j"]) {
+            expect("lifelineExt" in byId[id], id).toBe(false);
+        }
+    });
+
+    it("only participants carry the key: unknown keys on messages / notes / diagrams are not copied", () => {
+        const out = normalizeSequence(
+            [
+                rawDiagram({
+                    lifelineExt: 50,
+                    participants: [{ id: "sp-a", name: "A", lifelineExt: 10 }],
+                    messages: [{ id: "sm-1", kind: "sync", fromId: "sp-a", toId: "sp-a", label: "x", lifelineExt: 30 }],
+                    notes: [{ id: "sn-1", text: "note", messageId: "sm-1", lifelineExt: 40 }]
+                })
+            ],
+            new Set(),
+            new Set()
+        );
+        expect(out[0].participants[0]).toEqual({ id: "sp-a", name: "A", lifelineExt: 10 });
+        expect("lifelineExt" in out[0]).toBe(false);
+        expect("lifelineExt" in out[0].messages[0]).toBe(false);
+        expect("lifelineExt" in out[0].notes![0]).toBe(false);
+    });
+
+    it("normalizeModel: models without lifelineExt serialize byte-identically (no key is added); schemaVersion stays 4", () => {
+        const raw = createSequenceSample();
+        const normalized = normalizeModel({ ...createEmptyModel("工程"), sequence: raw });
+        const normalizedAgain = normalizeModel(normalized);
+        expect(JSON.stringify(normalizedAgain)).toBe(JSON.stringify(normalized));
+        for (const participant of normalized.sequence![0].participants) {
+            expect("lifelineExt" in participant).toBe(false);
+        }
+        expect(JSON.stringify(normalized)).not.toContain("lifelineExt");
+        expect(createEmptyModel("x")).toBeTruthy();
+        expect(JSON.parse(JSON.stringify(normalized)).sequence[0].participants[0]).toEqual({ id: "sp-customer", name: "顾客" });
+    });
+
+    it("normalizeModel keeps a valid lifelineExt and drops an invalid one (old 0.14 files / new files)", () => {
+        const model = normalizeModel({
+            name: "工程",
+            packages: [],
+            classifiers: [],
+            relations: [],
+            sequence: [
+                {
+                    id: "sd-1",
+                    name: "时序",
+                    participants: [
+                        { id: "sp-a", name: "A", lifelineExt: 240 },
+                        { id: "sp-b", name: "B", lifelineExt: -1 }
+                    ],
+                    messages: []
+                }
+            ]
+        });
+        expect(model.sequence![0].participants[0]).toEqual({ id: "sp-a", name: "A", lifelineExt: 240 });
+        expect("lifelineExt" in model.sequence![0].participants[1]).toBe(false);
+    });
+});

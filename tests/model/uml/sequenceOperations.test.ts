@@ -25,6 +25,7 @@ import {
     setSeqMessageLabel,
     setSeqNoteAnchor,
     setSeqNoteText,
+    setSeqParticipantLifeline,
     setSeqParticipantName,
     setSeqParticipantRef
 } from "@/model/uml/sequenceOperations";
@@ -533,5 +534,60 @@ describe("sequence operations — positional insert & move-to (0.13.0 §26.3–2
         expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-3", "sm-2"]);
         expect(moveSeqMessage(model, "sd-1", "sm-3", "down")).toBe(true);
         expect(diagram(model).messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3"]);
+    });
+});
+
+describe("setSeqParticipantLifeline (spec v1.20 §28.2 / AC-526)", () => {
+    it("writes a positive rounded value in place and returns true; ext 0 deletes the key", () => {
+        const model = baseModel();
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 120)).toBe(true);
+        expect(participant(model, "sp-a")).toEqual({ id: "sp-a", name: "顾客", lifelineExt: 120 });
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 0)).toBe(true);
+        expect("lifelineExt" in participant(model, "sp-a")!).toBe(false);
+        expect(participant(model, "sp-a")).toEqual({ id: "sp-a", name: "顾客" });
+    });
+
+    it("rounds and clamps to [0, 4000]: 1 → 1, 4000 → 4000, 4001 / 99999 → 4000, -5 / NaN / Infinity → 0 (key deleted)", () => {
+        const model = baseModel();
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 1)).toBe(true);
+        expect(participant(model, "sp-a")!.lifelineExt).toBe(1);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 4000)).toBe(true);
+        expect(participant(model, "sp-a")!.lifelineExt).toBe(4000);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 4001)).toBe(true);
+        expect(participant(model, "sp-a")!.lifelineExt).toBe(4000);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 99999)).toBe(true);
+        expect(participant(model, "sp-a")!.lifelineExt).toBe(4000);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", -5)).toBe(true);
+        expect("lifelineExt" in participant(model, "sp-a")!).toBe(false);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", NaN)).toBe(true);
+        expect("lifelineExt" in participant(model, "sp-a")!).toBe(false);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", Infinity)).toBe(true);
+        expect("lifelineExt" in participant(model, "sp-a")!).toBe(false);
+        // rounding of a finite value
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 12.6)).toBe(true);
+        expect(participant(model, "sp-a")!.lifelineExt).toBe(13);
+    });
+
+    it("only the target participant changes; other participants stay untouched", () => {
+        const model = baseModel();
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-b", 80)).toBe(true);
+        expect(participant(model, "sp-b")).toEqual({ id: "sp-b", name: "订单服务", lifelineExt: 80 });
+        expect(participant(model, "sp-a")).toEqual({ id: "sp-a", name: "顾客" });
+        expect(participant(model, "sp-c")).toEqual({ id: "sp-c", name: "库存服务" });
+    });
+
+    it("returns false without touching the model when the diagram or participant is missing", () => {
+        const model = baseModel();
+        const snapshot = JSON.stringify(model);
+        expect(setSeqParticipantLifeline(model, "sd-missing", "sp-a", 100)).toBe(false);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-missing", 100)).toBe(false);
+        expect(setSeqParticipantLifeline(model, "sd-1", "sm-1", 100)).toBe(false);
+        expect(JSON.stringify(model)).toBe(snapshot);
+    });
+
+    it("returns false when the model has no sequence at all", () => {
+        const model = createEmptyModel("空");
+        expect(setSeqParticipantLifeline(model, "sd-1", "sp-a", 100)).toBe(false);
+        expect("sequence" in model).toBe(false);
     });
 });

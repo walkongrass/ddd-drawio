@@ -762,3 +762,86 @@ describe("hit-test helpers — nearest mode for participant header reorder (AC-4
         expect(seqParticipantIndexAtX(empty, 100, "nearest")).toBeNull();
     });
 });
+
+describe("computeSequenceLayout — lifelineEnd / height with lifelineExt (spec v1.20 §28.2 / AC-525)", () => {
+    const sd = createSequenceSample()[0];
+    const model = modelOf(sd);
+
+    it("without lifelineExt every participant's lifelineEnd equals lifelineBottom and height is unchanged (646 × 436 sample)", () => {
+        const layout = computeSequenceLayout(sd, model);
+        expect(layout.lifelineBottom).toBe(408);
+        expect(layout.lifelineEnd).toEqual({
+            "sp-customer": 408,
+            "sp-order": 408,
+            "sp-stock": 408,
+            "sp-pay": 408
+        });
+        expect(layout.height).toBe(436);
+    });
+
+    it("lifelineEnd[id] = lifelineBottom + ext for the extended participant only; others stay at the content bottom", () => {
+        const extended: SequenceDiagram = {
+            ...sd,
+            participants: sd.participants.map((p) => (p.id === "sp-order" ? { ...p, lifelineExt: 120 } : p))
+        };
+        const layout = computeSequenceLayout(extended, modelOf(extended));
+        expect(layout.lifelineBottom).toBe(408);
+        expect(layout.lifelineEnd).toEqual({
+            "sp-customer": 408,
+            "sp-order": 528,
+            "sp-stock": 408,
+            "sp-pay": 408
+        });
+        // height = max(240, ceil(max endY + MARGIN)) = ceil(528 + 28) = 556
+        expect(layout.height).toBe(556);
+        // messages / activations / notes are unaffected by ext
+        expect(layout.activations).toEqual(computeSequenceLayout(sd, model).activations);
+        expect(layout.messageGeo).toEqual(computeSequenceLayout(sd, model).messageGeo);
+        expect(layout.noteGeo).toEqual(computeSequenceLayout(sd, model).noteGeo);
+    });
+
+    it("height follows the largest endY across participants, not global lifelineBottom + maxExt", () => {
+        const mixed: SequenceDiagram = {
+            ...sd,
+            participants: sd.participants.map((p) => (p.id === "sp-customer" ? { ...p, lifelineExt: 50 } : p.id === "sp-pay" ? { ...p, lifelineExt: 300 } : p))
+        };
+        const layout = computeSequenceLayout(mixed, modelOf(mixed));
+        expect(layout.lifelineEnd["sp-customer"]).toBe(458);
+        expect(layout.lifelineEnd["sp-pay"]).toBe(708);
+        expect(layout.lifelineEnd["sp-order"]).toBe(408);
+        expect(layout.height).toBe(708 + 28);
+    });
+
+    it("the minimum page height still applies when ext is small", () => {
+        const sd2 = diagram(
+            [
+                ["a", "A"],
+                ["b", "B"]
+            ],
+            []
+        );
+        const layout = computeSequenceLayout(sd2, modelOf(sd2));
+        expect(layout.lifelineBottom).toBe(124);
+        expect(layout.lifelineEnd).toEqual({ a: 124, b: 124 });
+        expect(layout.height).toBe(240);
+        const sd3: SequenceDiagram = { ...sd2, participants: [{ id: "a", name: "A", lifelineExt: 20 }, { id: "b", name: "B" }] };
+        const layout3 = computeSequenceLayout(sd3, modelOf(sd3));
+        expect(layout3.lifelineEnd).toEqual({ a: 144, b: 124 });
+        expect(layout3.height).toBe(240); // 144 + 28 = 172 < 240
+        const sd4: SequenceDiagram = { ...sd2, participants: [{ id: "a", name: "A", lifelineExt: 400 }, { id: "b", name: "B" }] };
+        expect(computeSequenceLayout(sd4, modelOf(sd4)).height).toBe(124 + 400 + 28);
+    });
+
+    it("seqParticipantIndexAtPoint still uses lifelineBottom + 16 (not the extended end)", () => {
+        const extended: SequenceDiagram = {
+            ...sd,
+            participants: sd.participants.map((p) => (p.id === "sp-order" ? { ...p, lifelineExt: 200 } : p))
+        };
+        const layout = computeSequenceLayout(extended, modelOf(extended));
+        // inside the interval at lifelineBottom + 16 (424) still resolves to the column under x
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: layout.lifelineBottom + 16 })).toBe(1);
+        // beyond lifelineBottom + 16 → null even though the lifeline itself extends to 608
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: layout.lifelineBottom + 17 })).toBeNull();
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: 600 })).toBeNull();
+    });
+});

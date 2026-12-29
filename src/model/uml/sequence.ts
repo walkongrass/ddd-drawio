@@ -27,6 +27,21 @@ export const SEQ_NAME_MAX = 40;
 export const SEQ_MESSAGE_LABEL_MAX = 60;
 /** Maximum note text length (code points; same as LIMITS.noteText). */
 export const SEQ_NOTE_MAX = 200;
+/** Maximum lifeline extension in px (spec v1.20 §28.2 / AC-524): relative to the content bottom. */
+export const SEQ_LIFELINE_EXT_MAX = 4000;
+
+/**
+ * Normalizes a participant's lifeline extension (spec v1.20 §28.2 / AC-524): a finite number is
+ * rounded and clamped to [0, 4000]; the result 0 (explicit 0, negative, non-finite, non-number)
+ * means "content bottom" and is returned as `undefined` so the key is never serialized.
+ */
+export function normalizeSeqLifelineExt(value: unknown): number | undefined {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        return undefined;
+    }
+    const ext = Math.min(SEQ_LIFELINE_EXT_MAX, Math.max(0, Math.round(value)));
+    return ext > 0 ? ext : undefined;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -188,6 +203,10 @@ export function normalizeSequence(raw: unknown, refNodeIds: Set<string>, refUcId
             const ref = normalizeParticipantRef(rawParticipant.ref, refNodeIds, refUcIds);
             if (ref) {
                 participant.ref = ref;
+            }
+            const lifelineExt = normalizeSeqLifelineExt(rawParticipant.lifelineExt);
+            if (lifelineExt !== undefined) {
+                participant.lifelineExt = lifelineExt;
             }
             participants.push(participant);
         }

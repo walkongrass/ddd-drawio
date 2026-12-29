@@ -3,11 +3,13 @@ import {
     classMultiItemOf,
     isMultiActive,
     multiSelectionCount,
+    seqMultiItemOf,
     singleSelect,
     syncMultiSelection,
     toggleMultiSelection,
     ucMultiItemOf,
     type ClassMultiItem,
+    type SeqMultiItem,
     type UcMultiItem
 } from "@/model/uml/multiSelection";
 
@@ -103,5 +105,35 @@ describe("0.10.0 §23.2.1 multi-selection state model (AC-339 / AC-343 / AC-344 
             { type: "classifier", id: "b" }
         ];
         expect(syncMultiSelection(classMulti, { type: "classifier", id: "b" })).toEqual(classMulti);
+    });
+});
+
+describe("SeqMultiItem / seqMultiItemOf (spec v1.20 §28.5 / AC-537)", () => {
+    it("maps the three sequence item types; seqDiagram and unknown types map to null", () => {
+        expect(seqMultiItemOf({ type: "seqParticipant", id: "sp-1" })).toEqual({ type: "seqParticipant", id: "sp-1" });
+        expect(seqMultiItemOf({ type: "seqMessage", id: "sm-1" })).toEqual({ type: "seqMessage", id: "sm-1" });
+        expect(seqMultiItemOf({ type: "seqNote", id: "sn-1" })).toEqual({ type: "seqNote", id: "sn-1" });
+        expect(seqMultiItemOf({ type: "seqDiagram", id: "sd-1" })).toBeNull();
+        expect(seqMultiItemOf({ type: "classifier", id: "c1" })).toBeNull();
+        expect(seqMultiItemOf({ type: "relation", id: "e1" })).toBeNull();
+        expect(seqMultiItemOf(null)).toBeNull();
+        expect(seqMultiItemOf(undefined)).toBeNull();
+    });
+
+    it("the sequence multi set works with the existing sync / toggle helpers", () => {
+        const p: SeqMultiItem = { type: "seqParticipant", id: "sp-1" };
+        const m: SeqMultiItem = { type: "seqMessage", id: "sm-1" };
+        const n: SeqMultiItem = { type: "seqNote", id: "sn-1" };
+        let state = toggleMultiSelection<SeqMultiItem>(null, p, m);
+        expect(state).toEqual({ selection: m, multi: [p, m] });
+        state = toggleMultiSelection<SeqMultiItem>(state.multi, state.selection, n);
+        expect(state.multi).toEqual([p, m, n]);
+        expect(state.selection).toEqual(n);
+        expect(syncMultiSelection([p, m], m)).toEqual([p, m]);
+        expect(isMultiActive([p, m], m)).toBe(true);
+        expect(multiSelectionCount([p, m], m)).toBe(2);
+        // a single seqDiagram selection invalidates the set
+        expect(syncMultiSelection([p, m], { type: "seqDiagram", id: "sd-1" })).toBeNull();
+        expect(multiSelectionCount([p, m], null)).toBe(0);
     });
 });

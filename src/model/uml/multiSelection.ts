@@ -19,6 +19,12 @@ export type ClassMultiItem = { type: "package" | "classifier" | "note"; id: stri
 /** One multi-selectable item of the use case diagram (relation excluded). */
 export type UcMultiItem = { type: "actor" | "usecase" | "boundary"; id: string };
 
+/**
+ * One multi-selectable item of the sequence diagram (0.15.0 §28.5 / AC-537): participant header,
+ * message (polyline + label plate) or note. The diagram itself (`seqDiagram`) is not eligible.
+ */
+export type SeqMultiItem = { type: "seqParticipant" | "seqMessage" | "seqNote"; id: string };
+
 /** Minimal structural shape shared by `Selection`, `UcSelection` and multi items. */
 export interface SelectionLike {
     type: string;
@@ -46,6 +52,17 @@ export function ucMultiItemOf(selection: SelectionLike | null | undefined): UcMu
         return null;
     }
     if (selection.type === "actor" || selection.type === "usecase" || selection.type === "boundary") {
+        return { type: selection.type, id: selection.id };
+    }
+    return null;
+}
+
+/** Maps a sequence selection to a multi item; `null` for the diagram itself / no selection. */
+export function seqMultiItemOf(selection: SelectionLike | null | undefined): SeqMultiItem | null {
+    if (!selection) {
+        return null;
+    }
+    if (selection.type === "seqParticipant" || selection.type === "seqMessage" || selection.type === "seqNote") {
         return { type: selection.type, id: selection.id };
     }
     return null;

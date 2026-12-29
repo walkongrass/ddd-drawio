@@ -92,7 +92,13 @@ export interface SeqActivationBox extends SeqActivation {
 export interface SequenceLayout {
     width: number;
     height: number;
+    /** Content bottom: the default lifeline end (messages.length > 0 ? lastRowY + LIFELINE_TAIL : …). */
     lifelineBottom: number;
+    /**
+     * 0.15.0 (spec v1.20 §28.2 / AC-525): effective lifeline end per participant id =
+     * `lifelineBottom + (participant.lifelineExt ?? 0)`; one entry per participant (absent = lifelineBottom).
+     */
+    lifelineEnd: Record<string, number>;
     headerY: number;
     headerBottom: number;
     /** Participant centre x in participant order. */
@@ -406,12 +412,23 @@ export function computeSequenceLayout(diagram: SequenceDiagram, model: Pick<Mode
     }
 
     const width = Math.max(SEQ_GEOM.MIN_PAGE_W, Math.ceil(right + SEQ_GEOM.MARGIN));
-    const height = Math.max(SEQ_GEOM.MIN_PAGE_H, Math.ceil(lifelineBottom + SEQ_GEOM.MARGIN));
+    // 0.15.0 §28.2 / AC-525: each participant's lifeline end = content bottom + its own extension;
+    // the page height follows the largest end. Without any extension this is the old formula
+    // (max over participants of lifelineBottom + MARGIN = lifelineBottom + MARGIN).
+    const lifelineEnd: Record<string, number> = {};
+    let maxLifelineEnd = lifelineBottom;
+    for (const participant of participants) {
+        const end = lifelineBottom + (participant.lifelineExt ?? 0);
+        lifelineEnd[participant.id] = end;
+        maxLifelineEnd = Math.max(maxLifelineEnd, end);
+    }
+    const height = Math.max(SEQ_GEOM.MIN_PAGE_H, Math.ceil(maxLifelineEnd + SEQ_GEOM.MARGIN));
 
     return {
         width,
         height,
         lifelineBottom,
+        lifelineEnd,
         headerY,
         headerBottom,
         lifelineX: center,

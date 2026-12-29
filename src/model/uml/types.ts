@@ -125,6 +125,13 @@ export interface SeqParticipant {
     name: string;
     /** Optional one-way reference; dropped by normalize when the target no longer exists (the name snapshot is kept). */
     ref?: SeqParticipantRef;
+    /**
+     * 0.15.0 (spec v1.20 §28.2): extra downward length of this participant's lifeline, relative to
+     * the content bottom `lifelineBottom` (view / SVG px, integer, [1, 4000]). Absent = content
+     * bottom. `0` is never serialized (resetting deletes the key) so projects without an
+     * extension stay byte-identical.
+     */
+    lifelineExt?: number;
 }
 
 /** One sequence message (sync call / async call / reply). Export cells seq-msg-{id} + seq-msg-label-{id}. */

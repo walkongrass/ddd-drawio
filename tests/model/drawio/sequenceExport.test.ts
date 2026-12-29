@@ -507,3 +507,66 @@ describe("exportIssueTarget — sequence issues (AC-445)", () => {
         expect(cls).toEqual({ diagram: "class", selection: { type: "classifier", id: "n-1" } });
     });
 });
+
+describe("sequence export with lifelineExt (spec v1.20 §28.4 / AC-534)", () => {
+    const base = createSequenceSample();
+    const extended: SequenceDiagram = {
+        ...base[0],
+        participants: base[0].participants.map((p) => (p.id === "sp-order" ? { ...p, lifelineExt: 120 } : p))
+    };
+    const model = sequenceOnlyModel([extended], "延长工程");
+    const layout = computeSequenceLayout(extended, model);
+    const build = buildSequenceDiagramXml(extended, model, { lang: "zh", modified: NOW.toISOString() });
+    const doc = parse(build.xml);
+    const page = doc.querySelector("diagram")!;
+    const cells = cellMap(page);
+    const pointsOf = (id: string): Array<[string | null, string | null, string | null]> => {
+        const geo = geometryOf(cells.get(id)!)!;
+        return Array.from(geo.children)
+            .filter((child) => child.tagName === "mxPoint")
+            .map((point) => [point.getAttribute("as"), point.getAttribute("x"), point.getAttribute("y")]);
+    };
+
+    it("the extended lifeline's targetPoint.y = lifelineEnd[id], others stay at lifelineBottom", () => {
+        expect(layout.lifelineBottom).toBe(408);
+        expect(layout.lifelineEnd["sp-order"]).toBe(528);
+        expect(pointsOf("seq-lifeline-sp-order")).toEqual([
+            ["sourcePoint", "259", "64"],
+            ["targetPoint", "259", "528"]
+        ]);
+        for (const id of ["sp-customer", "sp-stock", "sp-pay"]) {
+            expect(pointsOf(`seq-lifeline-${id}`)).toEqual([
+                ["sourcePoint", String(layout.headerBoxes[id].cx), "64"],
+                ["targetPoint", String(layout.headerBoxes[id].cx), "408"]
+            ]);
+        }
+    });
+
+    it("pageHeight follows layout.height (556 with ext 120 on the sample)", () => {
+        const graph = page.querySelector("mxGraphModel")!;
+        expect(graph.getAttribute("pageHeight")).toBe("556");
+        expect(build.height).toBe(556);
+        expect(graph.getAttribute("pageWidth")).toBe("646");
+    });
+
+    it("every other cell is identical to the un-extended export", () => {
+        const plainModel = sequenceOnlyModel();
+        const plain = buildSequenceDiagramXml(base[0], plainModel, { lang: "zh", modified: NOW.toISOString() }).xml;
+        const extendedXml = build.xml;
+        const strip = (xml: string): string => xml.replace(/<diagram id="sequence-diagram-sd-order"[\s\S]*<\/diagram>/, "");
+        expect(strip(extendedXml)).toBe(strip(plain));
+        // Inside the page: everything except the two lines of the extended lifeline and pageHeight matches.
+        const stripPage = (xml: string): string =>
+            xml
+                .replace(/<mxCell id="seq-lifeline-sp-order"[\s\S]*?<\/mxCell>/, "")
+                .replace(/pageHeight="\d+"/, "");
+        expect(stripPage(extendedXml)).toBe(stripPage(plain));
+    });
+
+    it("a lifelineExt of 0 absent keeps the sample byte-identical (the 15 goldens)", () => {
+        const none: SequenceDiagram = { ...base[0], participants: base[0].participants.map((p) => ({ ...p })) };
+        const a = buildSequenceDiagramXml(base[0], sequenceOnlyModel(), { lang: "zh", modified: NOW.toISOString() }).xml;
+        const b = buildSequenceDiagramXml(none, sequenceOnlyModel([none]), { lang: "zh", modified: NOW.toISOString() }).xml;
+        expect(b).toBe(a);
+    });
+});

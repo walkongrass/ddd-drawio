@@ -12,9 +12,11 @@
 import { collectIds, createId } from "./ids";
 import { normalizeNoteText } from "./noteText";
 import {
+    SEQ_LIFELINE_EXT_MAX,
     SEQ_MESSAGE_LABEL_MAX,
     SEQ_NAME_MAX,
     SEQ_NOTE_MAX,
+    normalizeSeqLifelineExt,
     seqMessageLabelText,
     seqParticipantDisplayName,
     type SeqMessageKind,
@@ -29,7 +31,7 @@ import {
     type SequenceDiagram
 } from "./types";
 
-export { SEQ_MESSAGE_LABEL_MAX, SEQ_NAME_MAX, SEQ_NOTE_MAX } from "./sequence";
+export { SEQ_LIFELINE_EXT_MAX, SEQ_MESSAGE_LABEL_MAX, SEQ_NAME_MAX, SEQ_NOTE_MAX } from "./sequence";
 
 function sliceCodePoints(value: string, max: number): string {
     const chars = Array.from(value ?? "");
@@ -121,6 +123,27 @@ export function setSeqParticipantName(model: Model, diagramId: string, participa
         return false;
     }
     participant.name = sliceCodePoints(name, SEQ_NAME_MAX);
+    return true;
+}
+
+/**
+ * Sets a participant's lifeline extension (spec v1.20 §28.2 / AC-526): the extra downward
+ * length relative to the content bottom, in px. Mutates the model in place (like
+ * `setSeqParticipantName`). `ext` is rounded and clamped to [0, 4000]; 0 / negative /
+ * non-finite delete the key (back to the content bottom). Returns false without touching the
+ * model when the diagram or participant does not exist.
+ */
+export function setSeqParticipantLifeline(model: Model, diagramId: string, participantId: string, ext: number): boolean {
+    const participant = findSeqParticipant(findSeqDiagram(model, diagramId), participantId);
+    if (!participant) {
+        return false;
+    }
+    const normalized = normalizeSeqLifelineExt(ext);
+    if (normalized === undefined) {
+        delete participant.lifelineExt;
+    } else {
+        participant.lifelineExt = normalized;
+    }
     return true;
 }
 

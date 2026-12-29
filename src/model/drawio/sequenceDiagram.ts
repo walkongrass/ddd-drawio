@@ -161,7 +161,7 @@ export function buildSequenceDiagramLines(
         }
         explicitEdgeCell(out, `seq-lifeline-${participant.id}`, SEQ_LIFELINE_STYLE, [
             { x: box.cx, y: layout.headerBottom },
-            { x: box.cx, y: layout.lifelineBottom }
+            { x: box.cx, y: layout.lifelineEnd[participant.id] ?? layout.lifelineBottom }
         ]);
     }
 
