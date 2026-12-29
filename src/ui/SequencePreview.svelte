@@ -37,6 +37,8 @@
         type SequenceLayout
     } from "@/model/drawio/sequenceLayout";
     import { SEQ_LIFELINE_EXT_MAX, SEQ_MESSAGE_KINDS, SEQ_MESSAGE_LABEL_MAX, seqParticipantDisplayName } from "@/model/uml/sequence";
+    import { applyMarquee, normalizeRect, seqMarqueeItems } from "@/model/uml/marquee";
+    import type { SeqMultiItem } from "@/model/uml/multiSelection";
     import type { Model, SeqMessageKind, SequenceDiagram } from "@/model/uml/types";
     import type { SeqSelection } from "./display";
     import { clientToViewPoint, computePaper } from "./zoom";
@@ -61,7 +63,10 @@
         onReorderMessage,
         onResizeLifeline,
         onDraggingChange,
+        onMultiChange,
+        onMarqueeStart,
         onToast,
+        multiSelection = null,
         areaW = 0,
         areaH = 0
     }: {
@@ -72,6 +77,8 @@
         /** 0.14.0 §27.2: measured canvas area (scrollEl.clientWidth / clientHeight); 0 = unmeasured → bare layout. */
         areaW?: number;
         areaH?: number;
+        /** 0.15.0 §28.5–§28.6: active sequence multi-selection (≥ 2 items, last = primary) — members get `.is-multi`. */
+        multiSelection?: SeqMultiItem[] | null;
         interactive: boolean;
         onSelect: (next: SeqSelection | null) => void;
         onCreateMessage: (input: SeqCreateMessageInput) => void;
@@ -80,6 +87,10 @@
         /** 0.15.0 §28.3 (AC-529): lifeline end-cap drag released → new extension in px (0 = content bottom). */
         onResizeLifeline: (participantId: string, ext: number) => void;
         onDraggingChange: (dragging: boolean) => void;
+        /** 0.15.0 §28.6 (AC-540): marquee release result (primary selection + multi set) written to the panel state. */
+        onMultiChange?: (next: { selection: SeqMultiItem | null; multi: SeqMultiItem[] | null }) => void;
+        /** 0.15.0 §28.6 (AC-544): a marquee activated (≥ 5px) → the panel clears its pointer timers. */
+        onMarqueeStart?: () => void;
         onToast?: (message: string) => void;
     } = $props();
 
@@ -103,6 +114,30 @@
         startExt: number;
         previewExt: number;
     }
+
+    /**
+     * 0.15.0 §28.6 (AC-540–AC-546): blank-canvas marquee selection. A press on blank canvas only
+     * goes pending (`active: false`) — the selection is NOT cleared on pointerdown: a release < 5px
+     * clears it, a move ≥ 5 client px activates the dashed rect (SVG view coordinates, `viewPoint`
+     * includes the §27 paper pad) and gates Esc / Delete / F2 / undo-redo via `onDraggingChange`.
+     * The release writes the multi-selection state via `applyMarquee` (additive = Shift held at
+     * press). The model / undo stack are never touched.
+     */
+    interface MarqueeDragState {
+        mode: "marquee";
+        startX: number;
+        startY: number;
+        active: boolean;
+        additive: boolean;
+        /** Start corner in view (world) coordinates, fixed at press time (the rect must not drift). */
+        vx0: number;
+        vy0: number;
+        /** Current pointer position in view (world) coordinates. */
+        x: number;
+        y: number;
+    }
+
+    type AnyDrag = DragState | MarqueeDragState;
 
     /** zoom guard shared by the lifeline-extension maths (non-positive zoom behaves as 1). */
     function zoomFactor(): number {
@@ -129,7 +164,7 @@
     let editorEl: HTMLDivElement | undefined = $state();
     let editorInputEl: HTMLInputElement | undefined = $state();
 
-    let drag = $state<DragState | null>(null);
+    let drag = $state<AnyDrag | null>(null);
     let draft = $state<DraftState | null>(null);
     let chainFrom = $state<string | null>(null);
     /** Editor position relative to the wrap (SVG top-left), in CSS pixels. */
@@ -152,7 +187,7 @@
     /** Diagram rendered by the SVG: drag preview, else the draft row, else the committed diagram. */
     const shownDiagram = $derived.by<SequenceDiagram>(() => {
         const d = drag;
-        if (d && d.active) {
+        if (d && d.active && d.mode !== "marquee") {
             if (d.mode === "link") {
                 if (d.targetIndex === null || d.insertIndex === null) {
                     return diagram;
@@ -253,8 +288,17 @@
         return Object.is(rounded, -0) ? 0 : rounded;
     }
 
+    /** 0.15.0 §28.5 (AC-540): true while a sequence multi-selection (≥ 2) is active. */
+    const multiOn = $derived(multiSelection !== null && multiSelection.length >= 2);
+
+    /** 0.15.0 §28.5 (AC-540): every multi-selected item gets the single-selection highlight. */
+    function isMultiMember(type: SeqMultiItem["type"], id: string): boolean {
+        return multiOn && (multiSelection ?? []).some((it) => it.type === type && it.id === id);
+    }
+
+    /** 0.10.0 §23.2.7 / 0.15.0 §28.5: single selection or a member of the active multi-selection. */
     function isSelected(type: SeqSelection["type"], id: string): boolean {
-        return selection !== null && selection.type === type && selection.id === id;
+        return (selection !== null && selection.type === type && selection.id === id) || isMultiMember(type as SeqMultiItem["type"], id);
     }
 
     function viewPoint(clientX: number, clientY: number): { x: number; y: number } {
@@ -263,6 +307,45 @@
             return { x: 0, y: 0 };
         }
         return clientToViewPoint(svg.getBoundingClientRect(), zoom, baseLayout.width, clientX, clientY, paper.padX, paper.padY);
+    }
+
+    /** 0.15.0 §28.6: current marquee rect in view coordinates (null while pending / inactive). */
+    const marqueeRect = $derived.by(() => {
+        if (!drag || drag.mode !== "marquee" || !drag.active) {
+            return null;
+        }
+        return normalizeRect(drag.vx0, drag.vy0, drag.x, drag.y);
+    });
+
+    /**
+     * 0.15.0 §28.13 (AC-553 / AC-554): row band of the selected message — drawn under the message
+     * layer, content width (baseLayout.width), 28 high centred on the row. Never shown while the
+     * message is being dragged (the insert row takes over) nor while a marquee multi-selection is
+     * active (another object / blank / Esc / multi → no row band).
+     */
+    const rowHl = $derived.by(() => {
+        const sel = selection;
+        if (!sel || sel.type !== "seqMessage" || multiOn) {
+            return null;
+        }
+        if (drag && drag.mode === "msg" && drag.active) {
+            return null;
+        }
+        const ry = baseLayout.rowY.get(sel.id);
+        if (ry === undefined) {
+            return null;
+        }
+        return { id: sel.id, y: ry - 14 };
+    });
+
+    /** 0.15.0 §28.6: starts a pending marquee (not a drag yet) — listeners live on window. */
+    function startMarquee(event: PointerEvent, additive: boolean): void {
+        const start = viewPoint(event.clientX, event.clientY);
+        drag = { mode: "marquee", startX: event.clientX, startY: event.clientY, active: false, additive, vx0: start.x, vy0: start.y, x: start.x, y: start.y };
+        addDragListeners();
+        if (additive) {
+            event.preventDefault();
+        }
     }
 
     // ---- Drag lifecycle ----
@@ -286,6 +369,22 @@
         }
         const dx = e.clientX - d.startX;
         const dy = e.clientY - d.startY;
+        if (d.mode === "marquee") {
+            // 0.15.0 §28.6 (AC-541 / AC-546): threshold in CLIENT px; the rect is drawn in view coords
+            // (viewPoint carries the §27 paper pad).
+            if (!d.active) {
+                if (Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+                    return;
+                }
+                d.active = true;
+                onMarqueeStart?.();
+            }
+            const mv = viewPoint(e.clientX, e.clientY);
+            d.x = mv.x;
+            d.y = mv.y;
+            drag = { ...d };
+            return;
+        }
         if (!d.active) {
             if (Math.hypot(dx, dy) < DRAG_THRESHOLD) {
                 return; // < 5px still counts as a click
@@ -317,6 +416,30 @@
     function onWindowPointerUp(e: PointerEvent): void {
         const d = drag;
         if (!d) {
+            return;
+        }
+        if (d.mode === "marquee") {
+            // 0.15.0 §28.6 (AC-540–AC-544): pending < 5px release = blank click (clears selection
+            // unless Shift was held); active release writes applyMarquee(base, hits, additive).
+            removeDragListeners();
+            drag = null;
+            if (!d.active) {
+                if (!d.additive) {
+                    onSelect(null);
+                }
+                return;
+            }
+            const b = viewPoint(e.clientX, e.clientY);
+            const rect = normalizeRect(d.vx0, d.vy0, b.x, b.y);
+            const base = d.additive ? (multiSelection ?? []) : null;
+            const hits = seqMarqueeItems(diagram, baseLayout, rect);
+            const res = applyMarquee<SeqMultiItem>(base, hits, d.additive);
+            onMultiChange?.(res);
+            if (res.selection === null) {
+                onToast?.(t("toastMarqueeEmpty"));
+            } else {
+                onToast?.(tf("toastMarqueeSelected", { n: Math.max(1, res.multi?.length ?? 1) }));
+            }
             return;
         }
         drag = null;
@@ -619,7 +742,9 @@
             return;
         }
         if (interactive) {
-            onSelect(null);
+            // 0.15.0 §28.6 (AC-541): blank press on the wrap behaves like the SVG blank: pending
+            // marquee, cleared on a < 5px release (Shift + blank drag adds to the selection).
+            startMarquee(event, event.shiftKey);
         }
     }
 
@@ -665,10 +790,12 @@
         }
         // §28.3 / AC-528: the lifeline end cap wins over the 12px hit band / header / message,
         // so the cap only takes the last 10 view px and the rest of the lifeline still links.
+        // §28.13 B / AC-551: the message (12px hit band / label plate / arrow) now wins over the
+        // lifeline hit band / header: eEl → mEl → pEl / lEl → note.
         const eEl = target.closest("[data-seq-lifeline-end]");
+        const mEl = target.closest("[data-seq-message],[data-seq-label]");
         const pEl = target.closest("[data-seq-participant]");
         const lEl = target.closest("[data-seq-lifeline-hit]");
-        const mEl = target.closest("[data-seq-message],[data-seq-label]");
         const nEl = target.closest("[data-seq-note]");
         const pid = pEl ? (pEl.getAttribute("data-seq-participant") ?? "") : lEl ? (lEl.getAttribute("data-seq-lifeline-hit") ?? "") : "";
 
@@ -684,14 +811,6 @@
                 return;
             }
         }
-        if (pid !== "") {
-            event.preventDefault();
-            onSelect({ type: "seqParticipant", id: pid });
-            const mode: DragMode = pEl ? "part" : "link";
-            drag = { mode, id: pid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0, startExt: 0, previewExt: 0 };
-            addDragListeners();
-            return;
-        }
         if (mEl) {
             event.preventDefault();
             const mid = mEl.getAttribute("data-seq-message") ?? mEl.getAttribute("data-seq-label") ?? "";
@@ -700,12 +819,23 @@
             addDragListeners();
             return;
         }
+        if (pid !== "") {
+            event.preventDefault();
+            onSelect({ type: "seqParticipant", id: pid });
+            const mode: DragMode = pEl ? "part" : "link";
+            drag = { mode, id: pid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0, startExt: 0, previewExt: 0 };
+            addDragListeners();
+            return;
+        }
         if (nEl) {
             onSelect({ type: "seqNote", id: nEl.getAttribute("data-seq-note") ?? "" });
             event.preventDefault();
             return;
         }
-        onSelect(null);
+        // 0.15.0 §28.6 (AC-541 / AC-542 / AC-543): a blank press only goes pending — the selection
+        // is cleared on a < 5px release (or replaced by the marquee hits on an active drag), never
+        // on pointerdown. Shift + blank drag = additive marquee; Shift + blank click = unchanged.
+        startMarquee(event, event.shiftKey);
     }
 
     /** Arrow head at the end of a message polyline: sync = filled triangle (10×4.6), async / reply = open 9px chevron. */
@@ -773,8 +903,9 @@
         if (!d || !d.active || d.mode !== "msg" || d.targetIndex === null) {
             return null;
         }
-        const m = diagram.messages[Math.max(0, Math.min(diagram.messages.length - 1, d.targetIndex))];
-        const ry = m ? baseLayout.rowY.get(m.id) : undefined;
+        // §28.13 D / AC-555: the target row = the dragged message's row in the PREVIEW layout
+        // (shownLayout follows shownDiagram, which already has the message at targetIndex).
+        const ry = shownLayout.rowY.get(d.id);
         if (typeof ry !== "number") {
             return null;
         }
@@ -791,7 +922,7 @@
         if (!sel || sel.type !== "seqParticipant") {
             return null;
         }
-        if (draft !== null || chainFrom !== null) {
+        if (draft !== null || chainFrom !== null || multiOn) {
             return null;
         }
         const ownLifelenDrag = drag !== null && drag.mode === "lifelen";
@@ -858,7 +989,7 @@
     });
 </script>
 
-<div class="uml-seq-wrap" bind:this={wrapEl} class:is-dragging={drag !== null && drag.active} class:is-chaining={chainFrom !== null} role="presentation" onpointerdown={onWrapPointerDown}>
+<div class="uml-seq-wrap" bind:this={wrapEl} class:is-dragging={drag !== null && drag.active && drag.mode !== "marquee"} class:is-marquee={drag !== null && drag.active && drag.mode === "marquee"} class:is-chaining={chainFrom !== null} role="presentation" onpointerdown={onWrapPointerDown}>
     <svg
         bind:this={svgEl}
         class="uml-diagram uml-seq-diagram"
@@ -942,6 +1073,22 @@
             />
         {/each}
 
+        <!-- 2b) 0.15.0 §28.13 / AC-553: selected message row band (under the message layer, content width) -->
+        {#if rowHl}
+            <rect
+                class="seq-row-hl"
+                data-seq-row-hl={rowHl.id}
+                x="0"
+                y={f1(rowHl.y)}
+                width={f1(baseLayout.width)}
+                height="28"
+                rx="4"
+                fill="#2563eb"
+                fill-opacity="0.08"
+                pointer-events="none"
+            />
+        {/if}
+
         <!-- 3) Messages (line + arrow head) -->
         {#each shownDiagram.messages as message (message.id)}
             {@const geo = shownLayout.messageGeo[message.id]}
@@ -954,6 +1101,7 @@
                 <g
                     class="uml-seq-message"
                     class:is-selected={on}
+                    class:is-multi={isMultiMember("seqMessage", message.id)}
                     class:is-draft={isDraft}
                     data-seq-message={isDraft ? undefined : message.id}
                     data-seq-draft-message={isDraft ? "1" : undefined}
@@ -1011,6 +1159,7 @@
                 <g
                     class="uml-seq-label"
                     class:is-selected={on}
+                    class:is-multi={isMultiMember("seqMessage", message.id)}
                     data-seq-label={isDraft ? undefined : message.id}
                     pointer-events={isDraft ? "none" : "all"}
                 >
@@ -1033,7 +1182,7 @@
             {@const box = shownLayout.headerBoxes[participant.id]}
             {#if box}
                 {@const on = isSelected("seqParticipant", participant.id)}
-                <g class="uml-seq-participant" class:is-selected={on} data-seq-participant={participant.id}>
+                <g class="uml-seq-participant" class:is-selected={on} class:is-multi={isMultiMember("seqParticipant", participant.id)} data-seq-participant={participant.id}>
                     <rect
                         class="uml-seq-participant-box"
                         x={f1(box.x)}
@@ -1064,7 +1213,7 @@
             {@const geo = shownLayout.noteGeo[note.id]}
             {#if geo}
                 {@const on = isSelected("seqNote", note.id)}
-                <g class="uml-seq-note" class:is-selected={on} data-seq-note={note.id}>
+                <g class="uml-seq-note" class:is-selected={on} class:is-multi={isMultiMember("seqNote", note.id)} data-seq-note={note.id}>
                     <rect
                         class="uml-seq-note-box"
                         x={f1(geo.x)}
@@ -1141,6 +1290,19 @@
             />
         {/if}
         {#if ghostMsg}
+            <!-- 0.15.0 §28.13 D / AC-555: target row band + bold insertion line (3px, 6 3, round) + two end dots -->
+            <rect
+                class="uml-seq-ghost"
+                data-testid="seq-insert-row"
+                x="0"
+                y={f1(ghostMsg.y)}
+                width={f1(ghostMsg.width)}
+                height="28"
+                rx="4"
+                fill="#2563eb"
+                fill-opacity="0.08"
+                pointer-events="none"
+            />
             <line
                 class="uml-seq-ghost"
                 data-testid="seq-insert-line"
@@ -1149,8 +1311,23 @@
                 x2={f1(ghostMsg.width)}
                 y2={f1(ghostMsg.y)}
                 stroke="#2563eb"
-                stroke-width="2"
-                stroke-dasharray="4 3"
+                stroke-width="3"
+                stroke-dasharray="6 3"
+                stroke-linecap="round"
+                pointer-events="none"
+            />
+            <circle class="uml-seq-ghost" cx="4" cy={f1(ghostMsg.y)} r="4" fill="#2563eb" pointer-events="none" />
+            <circle class="uml-seq-ghost" cx={f1(ghostMsg.width - 4)} cy={f1(ghostMsg.y)} r="4" fill="#2563eb" pointer-events="none" />
+        {/if}
+
+        <!-- 8) 0.15.0 §28.6 / AC-544: marquee selection rect in SVG view coordinates (pointer-events none) -->
+        {#if marqueeRect}
+            <rect
+                class="uml-marquee"
+                x={f1(marqueeRect.x)}
+                y={f1(marqueeRect.y)}
+                width={f1(marqueeRect.w)}
+                height={f1(marqueeRect.h)}
                 pointer-events="none"
             />
         {/if}

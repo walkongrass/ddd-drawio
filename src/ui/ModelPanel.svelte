@@ -91,6 +91,7 @@
         toggleMultiSelection,
         ucMultiItemOf,
         type ClassMultiItem,
+        type SeqMultiItem,
         type UcMultiItem
     } from "@/model/uml/multiSelection";
     import {
@@ -250,9 +251,24 @@
      */
     let multiSelection = $state<ClassMultiItem[] | null>(null);
     let ucMultiSelection = $state<UcMultiItem[] | null>(null);
+    /** 0.15.0 §28.5 (AC-540): sequence multi-selection set (marquee only; ≥ 2, last = primary). */
+    let seqMultiSelection = $state<SeqMultiItem[] | null>(null);
     const activeClassMulti = $derived(syncMultiSelection(multiSelection, selection));
     const activeUcMulti = $derived(syncMultiSelection(ucMultiSelection, ucSelection));
-    const multiActiveCount = $derived(activeDiagram === "usecase" ? (activeUcMulti?.length ?? 0) : activeDiagram === "class" ? (activeClassMulti?.length ?? 0) : 0);
+    const activeSeqMulti = $derived(syncMultiSelection(seqMultiSelection, seqSelection));
+    const multiActiveCount = $derived(
+        activeDiagram === "usecase"
+            ? (activeUcMulti?.length ?? 0)
+            : activeDiagram === "class"
+              ? (activeClassMulti?.length ?? 0)
+              : activeDiagram === "sequence"
+                ? (activeSeqMulti?.length ?? 0)
+                : 0
+    );
+    /** 0.15.0 §28.5 (AC-540): multi hint text by diagram — sequence uses its own copy. */
+    const multiHintText = $derived(
+        activeDiagram === "sequence" ? tf("multiSelectedHintSeq", { n: multiActiveCount }) : tf("multiSelectedHint", { n: multiActiveCount })
+    );
     /** True while the use case canvas has an active drag (pointer moved ≥ 5px) — Esc / Delete guards. */
     let ucDragging = $state(false);
     let ucCanvasRef: any = $state();
@@ -411,10 +427,12 @@
         /** v1.17 §25.8 / AC-430: sequence selection + active diagram id. */
         seqSelection: SeqSelection | null;
         activeSeqId: string | null;
+        /** 0.15.0 §28.5 (AC-545): sequence multi-selection view snapshot. */
+        seqMultiSelection: SeqMultiItem[] | null;
     }
 
     const undoViewHooks = {
-        get: (): UndoViewSnapshot => ({ selection, multiSelection, ucSelection, ucMultiSelection, seqSelection, activeSeqId }),
+        get: (): UndoViewSnapshot => ({ selection, multiSelection, ucSelection, ucMultiSelection, seqSelection, activeSeqId, seqMultiSelection }),
         set: (view: unknown): void => restoreUndoView(view)
     };
 
@@ -501,6 +519,27 @@
         }
         activeSeqId = seqId;
         seqSelection = nextSeqSel;
+        // 0.15.0 §28.5 (AC-545): sequence multi set restored by existence (dropped items filtered out;
+        // an empty list becomes null; < 2 entries are ignored by syncMultiSelection).
+        const rawSeqMulti = (view.seqMultiSelection ?? null) as SeqMultiItem[] | null;
+        seqMultiSelection = rawSeqMulti ? rawSeqMulti.filter((item) => seqMultiItemStillExists(item)) : null;
+        if (seqMultiSelection !== null && seqMultiSelection.length === 0) {
+            seqMultiSelection = null;
+        }
+    }
+
+    /** 0.15.0 §28.5: a sequence multi item survives while its object exists in some diagram. */
+    function seqMultiItemStillExists(item: SeqMultiItem): boolean {
+        const diagrams = model.sequence ?? [];
+        return diagrams.some((diagram) => {
+            if (item.type === "seqParticipant") {
+                return findSeqParticipant(diagram, item.id) !== undefined;
+            }
+            if (item.type === "seqMessage") {
+                return findSeqMessage(diagram, item.id) !== undefined;
+            }
+            return findSeqNote(diagram, item.id) !== undefined;
+        });
     }
 
     function classifierStillExists(item: ClassMultiItem): boolean {
@@ -1055,6 +1094,10 @@
         canvasDragging = false;
         ucDragging = false;
         seqDragging = false;
+        // 0.15.0 §28.6 (AC-545): switching the view clears every multi-selection set (and its marquee).
+        multiSelection = null;
+        ucMultiSelection = null;
+        seqMultiSelection = null;
         activeDiagram = view;
         zoom = 1;
         if (scrollEl) {
@@ -1087,6 +1130,7 @@
             }
         }
         seqSelection = next;
+        seqMultiSelection = null;
         seqFocusTarget = null;
     }
 
@@ -1109,6 +1153,7 @@
         }
         seqCanvasRef?.cancelForSelection?.();
         seqSelection = { type: next.type, id: next.id };
+        seqMultiSelection = null;
         seqFocusTarget = null;
     }
 
@@ -3169,6 +3214,7 @@
             return;
         }
         seqSelection = { type: "seqMessage", id: box.id };
+        seqMultiSelection = null;
         seqFocusTarget = null;
         showToast(tf("seqCreatedMessage", { label: input.label }));
     }
@@ -3264,6 +3310,7 @@
         seqCanvasRef?.endChainForSelection?.();
         activeSeqId = box.id;
         seqSelection = { type: "seqDiagram", id: box.id };
+        seqMultiSelection = null;
         showToast(t("seqToastCreatedDiagram"));
         focusSeqFormField("diagram");
     }
@@ -3291,6 +3338,7 @@
         seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqParticipant", id: box.id };
+        seqMultiSelection = null;
         showToast(t("seqToastCreatedParticipant"));
         focusSeqFormField("participant");
     }
@@ -3323,6 +3371,7 @@
         seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqMessage", id: box.id };
+        seqMultiSelection = null;
         showToast(t("seqToastCreatedMessage"));
         focusSeqFormField("message");
     }
@@ -3355,6 +3404,7 @@
         seqCanvasRef?.endChainForSelection?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqNote", id: box.id };
+        seqMultiSelection = null;
         showToast(t("seqToastCreatedNote"));
         focusSeqFormField("note");
     }
@@ -3367,6 +3417,7 @@
         seqCanvasRef?.cancelDrag?.();
         activeSeqId = diagramId;
         seqSelection = { type: "seqDiagram", id: diagramId };
+        seqMultiSelection = null;
         seqFocusTarget = null;
     }
 
@@ -3817,6 +3868,12 @@
                 return;
             }
             if (activeDiagram === "sequence") {
+                // 0.15.0 §28.5–§28.6 (AC-540): with a marquee multi-selection (≥ 2, primary included)
+                // Delete removes nothing — the selection is for highlighting / Esc only.
+                if (activeSeqMulti && activeSeqMulti.length >= 2) {
+                    event.preventDefault();
+                    return;
+                }
                 // v1.17 §25.2 / AC-454 (0.12.0): same entry points as the right-panel delete buttons.
                 if (requestDeleteSeqSelected()) {
                     event.preventDefault();
@@ -4197,6 +4254,7 @@
         ucSelection = null;
         multiSelection = null;
         ucMultiSelection = null;
+        seqMultiSelection = null;
         // v1.17 §25.8 / AC-430 (0.12.0): a project change clears the sequence selection + active diagram.
         seqSelection = null;
         activeSeqId = null;
@@ -4437,6 +4495,7 @@
             multiSelection = null;
             ucMultiSelection = null;
             seqSelection = null;
+            seqMultiSelection = null;
             seqFocusTarget = null;
             const loadedSeq = store.getState().file.model.sequence;
             activeSeqId = loadedSeq && loadedSeq.length > 0 ? loadedSeq[0].id : null;
@@ -4461,6 +4520,7 @@
         multiSelection = null;
         ucMultiSelection = null;
         seqSelection = null;
+        seqMultiSelection = null;
         seqFocusTarget = null;
         if (activeSeqId !== null && !findSeqDiagram(store.getState().file.model, activeSeqId)) {
             activeSeqId = fallbackActiveSeqId();
@@ -4512,6 +4572,7 @@
         ucMultiSelection = null;
         // v1.17 §25.8 / AC-455 (0.12.0): 清空模型 clears the sequence diagrams + view state too.
         seqSelection = null;
+        seqMultiSelection = null;
         activeSeqId = null;
         seqFocusTarget = null;
         closeQuickMenu();
@@ -4849,10 +4910,20 @@
         if (activeDiagram === "usecase") {
             ucMultiSelection = null;
             ucSelection = null;
+        } else if (activeDiagram === "sequence") {
+            seqMultiSelection = null;
+            seqSelection = null;
         } else {
             multiSelection = null;
             selection = null;
         }
+    }
+
+    /** 0.15.0 §28.6 (AC-540): sequence marquee release → primary selection + multi set together. */
+    function onSeqMarqueeChange(next: { selection: SeqMultiItem | null; multi: SeqMultiItem[] | null }): void {
+        seqSelection = next.selection ? { type: next.selection.type, id: next.selection.id } : null;
+        seqMultiSelection = next.multi;
+        seqFocusTarget = null;
     }
 
     /** 0.10.0 §23.2.3–§23.2.5: class group drag release — one store.update + toastGroupMoved / toastGroupMoveFailed. */
@@ -5201,6 +5272,7 @@
             const ssel = target.selection;
             if (ssel.type === "seqDiagram" || ssel.type === "seqParticipant" || ssel.type === "seqMessage" || ssel.type === "seqNote") {
                 seqSelection = { type: ssel.type, id: ssel.id };
+                seqMultiSelection = null;
                 seqFocusTarget = null;
             }
             return;
@@ -5514,7 +5586,7 @@
                     <div class="uml-note-pick-hint" role="status" data-testid="note-pick-hint">{t("notePickHint")}</div>
                 {/if}
                 {#if multiActiveCount >= 2}
-                    <div class="uml-note-pick-hint" role="status" data-testid="multi-hint">{tf("multiSelectedHint", { n: multiActiveCount })}</div>
+                    <div class="uml-note-pick-hint" role="status" data-testid="multi-hint">{multiHintText}</div>
                 {/if}
                 <div class="uml-cap-right">
                     <span class="uml-cap-hint" title={canvasHintTitle}>{canvasHintText}</span>
@@ -5823,6 +5895,9 @@
                                         releasePanelInputFocus();
                                     }
                                 }}
+                                multiSelection={activeSeqMulti}
+                                onMultiChange={onSeqMarqueeChange}
+                                onMarqueeStart={resetAllPointerTimers}
                                 onToast={(message) => showToast(message)}
                             />
                             {/if}

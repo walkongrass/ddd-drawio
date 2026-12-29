@@ -3171,3 +3171,10 @@
         row-gap: 6px;
     }
 }
+
+/* 0.15.0 §28.6 / AC-544: sequence marquee (pending / active) — crosshair cursor while dragging blank. */
+.uml-seq-wrap.is-marquee,
+.uml-seq-wrap.is-marquee * {
+    cursor: crosshair !important;
+    user-select: none;
+}
