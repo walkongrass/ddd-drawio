@@ -293,6 +293,27 @@
     let panelEl: HTMLDivElement | undefined = $state();
     let canvasDragging = $state(false);
     let scrollRestoreRaf: number | null = null;
+    /**
+     * 0.14.0 §27.7 (AC-505 / AC-513 / AC-521): measured canvas area = scrollEl.clientWidth / clientHeight
+     * (content box, scrollbars excluded). Measured on mount, on window resize and by a ResizeObserver on
+     * scrollEl (canvas fullscreen, pane hide, system fullscreen, window / host-tab resize). Passed to
+     * UseCaseCanvas / SequencePreview as areaW / areaH so each canvas sizes its white paper with
+     * computePaper(). Pure view state; jsdom / unmeasured stays { w: 0, h: 0 } → bare layout.
+     */
+    let canvasArea = $state({ w: 0, h: 0 });
+    let canvasAreaObserver: ResizeObserver | null = null;
+
+    function measureCanvasArea(): void {
+        if (!scrollEl) {
+            return;
+        }
+        const w = scrollEl.clientWidth || 0;
+        const h = scrollEl.clientHeight || 0;
+        if (w === canvasArea.w && h === canvasArea.h) {
+            return;
+        }
+        canvasArea = { w, h };
+    }
 
     // ---- v0.2.0 §10.1 / §10.2: double-click on blank canvas → create menu (class / interface / package) ----
     interface CreateMenuState {
@@ -5239,6 +5260,18 @@
         scrollEl?.addEventListener("wheel", onCanvasWheel, { passive: false });
         // Capture-phase blank double-click detection (v0.2.0 §10.1): only on the canvas container.
         scrollEl?.addEventListener("pointerdown", onCanvasPointerDownCapture, true);
+        // 0.14.0 §27.7 (AC-505 / AC-513): measure the canvas area now, on window resize and whenever
+        // scrollEl changes size (canvas fullscreen, pane hide, system fullscreen, host tab resize).
+        measureCanvasArea();
+        window.addEventListener("resize", measureCanvasArea);
+        if (typeof ResizeObserver !== "undefined" && scrollEl) {
+            try {
+                canvasAreaObserver = new ResizeObserver(() => measureCanvasArea());
+                canvasAreaObserver.observe(scrollEl);
+            } catch {
+                canvasAreaObserver = null;
+            }
+        }
         document.addEventListener("mousedown", onDocumentMouseDown);
         // v1.6 §12.7: keep the ⛶ 系统全屏 button state in sync with the browser's fullscreen state.
         document.addEventListener("fullscreenchange", syncSystemFs);
@@ -5253,6 +5286,9 @@
             unsubscribe();
             scrollEl?.removeEventListener("wheel", onCanvasWheel);
             scrollEl?.removeEventListener("pointerdown", onCanvasPointerDownCapture, true);
+            window.removeEventListener("resize", measureCanvasArea);
+            canvasAreaObserver?.disconnect();
+            canvasAreaObserver = null;
             document.removeEventListener("mousedown", onDocumentMouseDown);
             document.removeEventListener("fullscreenchange", syncSystemFs);
             document.removeEventListener("webkitfullscreenchange", syncSystemFs);
@@ -5528,7 +5564,7 @@
                     </div>
                 </div>
             </div>
-            <div class="uml-canvas-scroll" class:is-note-pick={notePick} bind:this={scrollEl}>
+            <div class="uml-canvas-scroll" class:is-note-pick={notePick} class:is-paper-fill={activeDiagram !== "class" && !activeEmpty} bind:this={scrollEl}>
                 <div class="uml-canvas-stage">
                     {#if activeEmpty}
                         {#if activeDiagram === "class"}
@@ -5689,6 +5725,8 @@
                                 useCase={model.useCase ?? { actors: [], boundaries: [], useCases: [], relations: [] }}
                                 selection={ucSelection}
                                 {zoom}
+                                areaW={canvasArea.w}
+                                areaH={canvasArea.h}
                                 interactive={!confirmState && !helpOpen && !exportState}
                                 onSelect={setUcSelection}
                                 onMoveCommit={onUcMoveCommit}
@@ -5715,6 +5753,8 @@
                                 model={model}
                                 selection={seqSelection}
                                 {zoom}
+                                areaW={canvasArea.w}
+                                areaH={canvasArea.h}
                                 interactive={!confirmState && !helpOpen && !exportState && !seqDragging}
                                 onSelect={setSeqSelection}
                                 onCreateMessage={onSeqCreateMessage}

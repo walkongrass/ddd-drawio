@@ -37,7 +37,7 @@
     } from "@/model/uml/types";
     import { actorTreeName, boundaryTreeName, useCaseTreeName } from "@/ui/display";
     import { localizeReason } from "@/ui/reasonI18n";
-    import { clientToViewPoint } from "@/ui/zoom";
+    import { clientToViewPoint, computePaper } from "@/ui/zoom";
 
     export type UcSelection = { type: "actor" | "usecase" | "boundary" | "relation"; id: string };
     export type UcRenameType = "actor" | "usecase" | "boundary";
@@ -92,11 +92,16 @@
         onBoundaryCommit,
         multiSelection = null,
         onMultiChange,
-        onGroupMoveCommit
+        onGroupMoveCommit,
+        areaW = 0,
+        areaH = 0
     }: {
         useCase: UseCaseDiagram;
         selection: UcSelection | null;
         zoom: number;
+        /** 0.14.0 §27.2: measured canvas area (scrollEl.clientWidth / clientHeight); 0 = unmeasured → bare layout. */
+        areaW?: number;
+        areaH?: number;
         interactive: boolean;
         onSelect: (next: UcSelection | null) => void;
         onMoveCommit: (commit: UcMoveCommit) => void;
@@ -263,6 +268,12 @@
         return computeUseCaseLayout(useCase, { live: dragPos, liveOverrides: liveUcOv ? { useCases: liveUcOv } : null });
     });
     const shift = $derived(layout.shift);
+    /**
+     * 0.14.0 §27.2 (AC-504–507 / AC-510): the white paper drawn behind the use-case diagram. Computed
+     * from the layout actually being rendered (live group-drag preview included), the measured canvas
+     * area and the zoom. Unmeasured (area 0) → bare layout, identical to 0.13.0.
+     */
+    const paper = $derived(computePaper(layout.width, layout.height, areaW, areaH, zoom));
 
     function f1(value: number): number {
         const rounded = Math.round(value * 10) / 10;
@@ -381,7 +392,7 @@
         if (!rect) {
             return { x: 0, y: 0 };
         }
-        return clientToViewPoint(rect, zoom, layout.width, clientX, clientY);
+        return clientToViewPoint(rect, zoom, layout.width, clientX, clientY, paper.padX, paper.padY);
     }
 
     function boundaryAtPointInBoxes(boxes: Record<string, { x: number; y: number; w: number; h: number }>, v: { x: number; y: number }): string | null {
@@ -1490,8 +1501,10 @@
             world = { x: box.x + 8, y: box.y + 5, w: width, h: 24 };
         }
         return {
-            left: f1(world.x * z),
-            top: f1(world.y * z),
+            // 0.14.0 §27.5 (AC-516): the overlay is positioned relative to the wrap (= paper top-left), so the
+            // centered paper pad shifts world (0,0) to (padX × z, padY × z).
+            left: f1((world.x + paper.padX) * z),
+            top: f1((world.y + paper.padY) * z),
             width: f1(world.w * z),
             height: f1(world.h * z),
             fontSize: f1(12 * z),
@@ -1610,10 +1623,10 @@
     xmlns="http://www.w3.org/2000/svg"
     role="img"
     aria-label={t("ucPreviewAria")}
-    viewBox={`0 0 ${layout.width} ${layout.height}`}
-    width={Math.round(layout.width * zoom)}
-    height={Math.round(layout.height * zoom)}
-    style={`width:${Math.round(layout.width * zoom)}px;height:${Math.round(layout.height * zoom)}px`}
+    viewBox={`${-paper.padX} ${-paper.padY} ${paper.viewW} ${paper.viewH}`}
+    width={paper.screenW}
+    height={paper.screenH}
+    style={`width:${paper.screenW}px;height:${paper.screenH}px`}
     onpointerdowncapture={onCapturePointerDown}
     onpointerdown={onSvgPointerDown}
     ondragstart={(event) => event.preventDefault()}

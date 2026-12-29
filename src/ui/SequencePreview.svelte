@@ -39,7 +39,7 @@
     import { SEQ_MESSAGE_KINDS, SEQ_MESSAGE_LABEL_MAX, seqParticipantDisplayName } from "@/model/uml/sequence";
     import type { Model, SeqMessageKind, SequenceDiagram } from "@/model/uml/types";
     import type { SeqSelection } from "./display";
-    import { clientToViewPoint } from "./zoom";
+    import { clientToViewPoint, computePaper } from "./zoom";
 
     export interface SeqCreateMessageInput {
         kind: SeqMessageKind;
@@ -60,12 +60,17 @@
         onReorderParticipant,
         onReorderMessage,
         onDraggingChange,
-        onToast
+        onToast,
+        areaW = 0,
+        areaH = 0
     }: {
         diagram: SequenceDiagram;
         model: Model;
         selection: SeqSelection | null;
         zoom: number;
+        /** 0.14.0 §27.2: measured canvas area (scrollEl.clientWidth / clientHeight); 0 = unmeasured → bare layout. */
+        areaW?: number;
+        areaH?: number;
         interactive: boolean;
         onSelect: (next: SeqSelection | null) => void;
         onCreateMessage: (input: SeqCreateMessageInput) => void;
@@ -193,6 +198,12 @@
     });
 
     const shownLayout: SequenceLayout = $derived(shownDiagram === diagram ? baseLayout : computeSequenceLayout(shownDiagram, model));
+    /**
+     * 0.14.0 §27.2 (AC-504–507 / AC-510): the white paper drawn behind the sequence diagram, computed
+     * from the layout actually being rendered (drag / draft preview included), the measured canvas
+     * area and the zoom. Unmeasured (area 0) → bare layout, identical to 0.13.0.
+     */
+    const paper = $derived(computePaper(shownLayout.width, shownLayout.height, areaW, areaH, zoom));
 
     const anyTransient = $derived((drag !== null && drag.active) || draft !== null || chainFrom !== null);
     let lastReportedDragging = false;
@@ -218,7 +229,7 @@
         if (!svg) {
             return { x: 0, y: 0 };
         }
-        return clientToViewPoint(svg.getBoundingClientRect(), zoom, baseLayout.width, clientX, clientY);
+        return clientToViewPoint(svg.getBoundingClientRect(), zoom, baseLayout.width, clientX, clientY, paper.padX, paper.padY);
     }
 
     // ---- Drag lifecycle ----
@@ -764,10 +775,10 @@
         xmlns="http://www.w3.org/2000/svg"
         role="img"
         aria-label={t("seqCanvasAria")}
-        viewBox={`0 0 ${shownLayout.width} ${shownLayout.height}`}
-        width={Math.round(shownLayout.width * zoom)}
-        height={Math.round(shownLayout.height * zoom)}
-        style={`width:${Math.round(shownLayout.width * zoom)}px;height:${Math.round(shownLayout.height * zoom)}px`}
+        viewBox={`${-paper.padX} ${-paper.padY} ${paper.viewW} ${paper.viewH}`}
+        width={paper.screenW}
+        height={paper.screenH}
+        style={`width:${paper.screenW}px;height:${paper.screenH}px`}
         onpointerdown={onSvgPointerDown}
         ondragstart={(event) => event.preventDefault()}
         oncontextmenu={(event) => event.preventDefault()}
