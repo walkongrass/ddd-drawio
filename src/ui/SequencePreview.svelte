@@ -36,7 +36,7 @@
         SEQ_GEOM,
         type SequenceLayout
     } from "@/model/drawio/sequenceLayout";
-    import { SEQ_MESSAGE_KINDS, SEQ_MESSAGE_LABEL_MAX, seqParticipantDisplayName } from "@/model/uml/sequence";
+    import { SEQ_LIFELINE_EXT_MAX, SEQ_MESSAGE_KINDS, SEQ_MESSAGE_LABEL_MAX, seqParticipantDisplayName } from "@/model/uml/sequence";
     import type { Model, SeqMessageKind, SequenceDiagram } from "@/model/uml/types";
     import type { SeqSelection } from "./display";
     import { clientToViewPoint, computePaper } from "./zoom";
@@ -59,6 +59,7 @@
         onCreateMessage,
         onReorderParticipant,
         onReorderMessage,
+        onResizeLifeline,
         onDraggingChange,
         onToast,
         areaW = 0,
@@ -76,6 +77,8 @@
         onCreateMessage: (input: SeqCreateMessageInput) => void;
         onReorderParticipant: (id: string, targetIndex: number) => void;
         onReorderMessage: (id: string, targetIndex: number) => void;
+        /** 0.15.0 §28.3 (AC-529): lifeline end-cap drag released → new extension in px (0 = content bottom). */
+        onResizeLifeline: (participantId: string, ext: number) => void;
         onDraggingChange: (dragging: boolean) => void;
         onToast?: (message: string) => void;
     } = $props();
@@ -83,11 +86,11 @@
     const DRAFT_MSG_ID = "__seq-draft__";
     const DRAG_THRESHOLD = 5;
 
-    type DragMode = "link" | "part" | "msg";
+    type DragMode = "link" | "part" | "msg" | "lifelen";
 
     interface DragState {
         mode: DragMode;
-        /** link: source participant; part / msg: dragged object id. */
+        /** link: source participant; part / msg / lifelen: dragged object id. */
         id: string;
         startX: number;
         startY: number;
@@ -96,6 +99,19 @@
         targetIndex: number | null;
         insertIndex: number | null;
         dropY: number;
+        /** lifelen (§28.3 / AC-529): extension at pointerdown and the transient preview value. */
+        startExt: number;
+        previewExt: number;
+    }
+
+    /** zoom guard shared by the lifeline-extension maths (non-positive zoom behaves as 1). */
+    function zoomFactor(): number {
+        return zoom > 0 ? zoom : 1;
+    }
+
+    /** Extension after a vertical screen delta: screen px ÷ zoom, rounded, clamped to [0, 4000] (AC-529). */
+    function lifelineExtAt(startExt: number, clientY: number, startY: number): number {
+        return Math.max(0, Math.min(SEQ_LIFELINE_EXT_MAX, Math.round(startExt + (clientY - startY) / zoomFactor())));
     }
 
     interface DraftState {
@@ -154,6 +170,23 @@
                     label: "……"
                 });
                 return { ...diagram, messages: msgs };
+            }
+            if (d.mode === "lifelen") {
+                // §28.3 / AC-530: transient extension on the dragged participant only — shownLayout
+                // (lifelineEnd / height / paper) follows live; the committed diagram is untouched.
+                const list = diagram.participants.map((p) => {
+                    if (p.id !== d.id) {
+                        return p;
+                    }
+                    const next = { ...p };
+                    if (d.previewExt > 0) {
+                        next.lifelineExt = d.previewExt;
+                    } else {
+                        delete next.lifelineExt;
+                    }
+                    return next;
+                });
+                return { ...diagram, participants: list };
             }
             if (d.mode === "part") {
                 if (d.targetIndex === null) {
@@ -259,6 +292,13 @@
             }
             d.active = true;
         }
+        if (d.mode === "lifelen") {
+            // §28.3: only the screen delta ÷ zoom — never the view-point y difference — so a paper
+            // height change (padY) during the preview can never feed back into the extension.
+            d.previewExt = lifelineExtAt(d.startExt, e.clientY, d.startY);
+            drag = { ...d };
+            return;
+        }
         const v = viewPoint(e.clientX, e.clientY);
         if (d.mode === "link") {
             const ti = seqParticipantIndexAtPoint(baseLayout, v);
@@ -283,6 +323,11 @@
         removeDragListeners();
         if (!d.active) {
             return; // click: selection only
+        }
+        if (d.mode === "lifelen") {
+            // §28.3 / AC-529: one commit on release (ModelPanel: one store.update = one undo step).
+            onResizeLifeline(d.id, lifelineExtAt(d.startExt, e.clientY, d.startY));
+            return;
         }
         const v = viewPoint(e.clientX, e.clientY);
         if (d.mode === "link") {
@@ -618,17 +663,32 @@
         if (!interactive) {
             return;
         }
+        // §28.3 / AC-528: the lifeline end cap wins over the 12px hit band / header / message,
+        // so the cap only takes the last 10 view px and the rest of the lifeline still links.
+        const eEl = target.closest("[data-seq-lifeline-end]");
         const pEl = target.closest("[data-seq-participant]");
         const lEl = target.closest("[data-seq-lifeline-hit]");
         const mEl = target.closest("[data-seq-message],[data-seq-label]");
         const nEl = target.closest("[data-seq-note]");
         const pid = pEl ? (pEl.getAttribute("data-seq-participant") ?? "") : lEl ? (lEl.getAttribute("data-seq-lifeline-hit") ?? "") : "";
 
+        if (eEl) {
+            const capId = eEl.getAttribute("data-seq-lifeline-end") ?? "";
+            const cp = diagram.participants.find((p) => p.id === capId);
+            if (cp) {
+                event.preventDefault();
+                onSelect({ type: "seqParticipant", id: capId });
+                const startExt = cp.lifelineExt ?? 0;
+                drag = { mode: "lifelen", id: capId, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0, startExt, previewExt: startExt };
+                addDragListeners();
+                return;
+            }
+        }
         if (pid !== "") {
             event.preventDefault();
             onSelect({ type: "seqParticipant", id: pid });
             const mode: DragMode = pEl ? "part" : "link";
-            drag = { mode, id: pid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0 };
+            drag = { mode, id: pid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0, startExt: 0, previewExt: 0 };
             addDragListeners();
             return;
         }
@@ -636,7 +696,7 @@
             event.preventDefault();
             const mid = mEl.getAttribute("data-seq-message") ?? mEl.getAttribute("data-seq-label") ?? "";
             onSelect({ type: "seqMessage", id: mid });
-            drag = { mode: "msg", id: mid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0 };
+            drag = { mode: "msg", id: mid, startX: event.clientX, startY: event.clientY, active: false, targetIndex: null, insertIndex: null, dropY: 0, startExt: 0, previewExt: 0 };
             addDragListeners();
             return;
         }
@@ -690,7 +750,7 @@
                 x: x1 + 8,
                 y: hb ? hb.y - 4 : 0,
                 w: Math.max(4, Math.abs(x2 - x1) - 16),
-                h: Math.max(20, baseLayout.lifelineBottom - (hb ? hb.y : 0) + 4)
+                h: Math.max(20, (shownLayout.lifelineEnd[to.id] ?? shownLayout.lifelineBottom) - (hb ? hb.y : 0) + 4)
             }
         };
     });
@@ -704,7 +764,9 @@
             return null;
         }
         const cx = baseLayout.lifelineX[Math.max(0, Math.min(n - 1, d.targetIndex))];
-        return { cx, y1: baseLayout.headerY - 4, y2: baseLayout.lifelineBottom };
+        const at = diagram.participants[Math.max(0, Math.min(n - 1, d.targetIndex))];
+        const end = at ? (shownLayout.lifelineEnd[at.id] ?? shownLayout.lifelineBottom) : shownLayout.lifelineBottom;
+        return { cx, y1: baseLayout.headerY - 4, y2: end };
     });
     const ghostMsg = $derived.by(() => {
         const d = drag;
@@ -717,6 +779,34 @@
             return null;
         }
         return { y: ry - 14, width: baseLayout.width };
+    });
+
+    /**
+     * 0.15.0 §28.3 / AC-527: the lifeline end cap — drawn only for the selected participant
+     * while interactive, not drafting and not chained. It stays visible during its own lifelen
+     * drag (the panel's interactive flag is false while dragging) so the knob follows the pointer.
+     */
+    const lifelineCap = $derived.by(() => {
+        const sel = selection;
+        if (!sel || sel.type !== "seqParticipant") {
+            return null;
+        }
+        if (draft !== null || chainFrom !== null) {
+            return null;
+        }
+        const ownLifelenDrag = drag !== null && drag.mode === "lifelen";
+        if (!interactive && !ownLifelenDrag) {
+            return null;
+        }
+        if (!shownDiagram.participants.some((p) => p.id === sel.id)) {
+            return null;
+        }
+        const box = shownLayout.headerBoxes[sel.id];
+        if (!box) {
+            return null;
+        }
+        const cy = shownLayout.lifelineEnd[sel.id] ?? shownLayout.lifelineBottom;
+        return { id: sel.id, cx: box.cx, cy };
     });
 
     function participantName(id: string): string {
@@ -808,7 +898,7 @@
                     x1={f1(box.cx)}
                     y1={f1(shownLayout.headerBottom)}
                     x2={f1(box.cx)}
-                    y2={f1(shownLayout.lifelineBottom)}
+                    y2={f1(shownLayout.lifelineEnd[participant.id] ?? shownLayout.lifelineBottom)}
                     stroke="#6c8ebf"
                     stroke-width="1.2"
                     stroke-dasharray="6 4"
@@ -827,7 +917,7 @@
                     x1={f1(box.cx)}
                     y1={f1(shownLayout.headerBottom)}
                     x2={f1(box.cx)}
-                    y2={f1(shownLayout.lifelineBottom)}
+                    y2={f1(shownLayout.lifelineEnd[participant.id] ?? shownLayout.lifelineBottom)}
                     stroke="transparent"
                     stroke-width="12"
                     fill="none"
@@ -997,6 +1087,29 @@
                 </g>
             {/if}
         {/each}
+
+        <!-- 6b) §28.3 / AC-527: lifeline end cap of the selected participant (top-most, above notes) -->
+        {#if lifelineCap}
+            {@const z = zoomFactor()}
+            <g
+                class="uml-seq-lifeline-end"
+                class:is-active={drag !== null && drag.active && drag.mode === "lifelen"}
+                data-seq-lifeline-end={lifelineCap.id}
+                style="cursor:ns-resize"
+            >
+                <circle class="uml-seq-lifeline-end-hit" cx={f1(lifelineCap.cx)} cy={f1(lifelineCap.cy)} r={f1(10 / z)} fill="transparent" pointer-events="all" />
+                <circle
+                    class="uml-seq-lifeline-end-dot"
+                    cx={f1(lifelineCap.cx)}
+                    cy={f1(lifelineCap.cy)}
+                    r={f1(4.5 / z)}
+                    fill="#ffffff"
+                    stroke="#2563eb"
+                    stroke-width={f1(1.6 / z)}
+                    pointer-events="none"
+                />
+            </g>
+        {/if}
 
         <!-- 7) Drag ghosts / insertion indicators -->
         {#if ghostLink}

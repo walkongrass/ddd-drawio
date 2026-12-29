@@ -15,7 +15,8 @@
         findSeqDiagram,
         findSeqMessage,
         findSeqNote,
-        findSeqParticipant
+        findSeqParticipant,
+        setSeqParticipantLifeline
     } from "@/model/uml/sequenceOperations";
     import { SEQ_MESSAGE_KINDS, seqParticipantDisplayName, seqRefResolves } from "@/model/uml/sequence";
     import { useCaseDisplayName } from "@/model/uml/useCase";
@@ -228,6 +229,38 @@
             },
             null,
             { coalesce: `seq:pname:${participantId}` }
+        );
+    }
+
+    /**
+     * 0.15.0 §28.3 / AC-532: right-panel lifeline extension input. Every input is clamped and
+     * written at once (empty / 0 / negative → key deleted); no toast here (toasts belong to the
+     * canvas drag, AC-529). Non-numeric text is ignored.
+     */
+    function onParticipantLifelineExtInput(event: Event): void {
+        const input = event.currentTarget as HTMLInputElement;
+        const p = participant;
+        const d = diagram;
+        if (!p || !d) {
+            return;
+        }
+        const raw = input.value.trim();
+        let ext = 0;
+        if (raw !== "") {
+            const num = Number(raw);
+            if (!Number.isFinite(num)) {
+                return;
+            }
+            ext = num;
+        }
+        const diagramId = d.id;
+        const participantId = p.id;
+        commitEdit(
+            (m) => {
+                setSeqParticipantLifeline(m, diagramId, participantId, ext);
+            },
+            null,
+            { coalesce: `seq:lifelineExt:${participantId}` }
         );
     }
 
@@ -517,6 +550,21 @@
                     </optgroup>
                 {/if}
             </select>
+        </label>
+        <label class="uml-fld">
+            <span class="uml-flabel">{t("seqLifelineExtLabel")}</span>
+            <input
+                class="uml-finput"
+                data-bind="seq.lifelineExt"
+                data-testid="seq-lifeline-ext"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                value={item.lifelineExt && item.lifelineExt > 0 ? item.lifelineExt : ""}
+                placeholder={t("seqLifelineExtPlaceholder")}
+                oninput={onParticipantLifelineExtInput}
+            />
+            <span class="uml-fhint" data-testid="seq-lifeline-ext-hint">{t("seqLifelineExtHint")}</span>
         </label>
         <div class="uml-fstat" data-testid="seq-participant-stats">
             {tf("seqParticipantStats", { n: diagram.messages.filter((m) => m.fromId === item.id || m.toId === item.id).length })}

@@ -3041,6 +3041,16 @@
     cursor: crosshair;
 }
 
+/* 0.15.0 §28.3 / AC-527: lifeline end cap of the selected participant — ns-resize, hover/active tint. */
+.uml-seq-diagram .uml-seq-lifeline-end {
+    cursor: ns-resize;
+}
+
+.uml-seq-diagram .uml-seq-lifeline-end:hover .uml-seq-lifeline-end-dot,
+.uml-seq-diagram .uml-seq-lifeline-end.is-active .uml-seq-lifeline-end-dot {
+    fill: #dbeafe;
+}
+
 .uml-seq-wrap.is-dragging,
 .uml-seq-wrap.is-dragging * {
     cursor: grabbing !important;

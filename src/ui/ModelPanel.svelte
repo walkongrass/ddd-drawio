@@ -72,7 +72,8 @@
         findSeqParticipant,
         moveSeqMessageTo,
         moveSeqParticipantTo,
-        seqParticipantImpact
+        seqParticipantImpact,
+        setSeqParticipantLifeline
     } from "@/model/uml/sequenceOperations";
     import { isProjectEmpty, mergeSampleModel, type SampleMergeSummary } from "@/model/uml/sampleMerge";
     import type { SequenceDiagram } from "@/model/uml/types";
@@ -3205,6 +3206,38 @@
         }
     }
 
+    /**
+     * 0.15.0 §28.3 (AC-529): lifeline end-cap drag released on the canvas → one store.update
+     * (one undo step) + toast. No write / no toast when the value is unchanged.
+     */
+    function onSeqResizeLifeline(participantId: string, ext: number): void {
+        const diagramId = currentSeqId();
+        if (diagramId === null) {
+            return;
+        }
+        const participant = findSeqParticipant(activeSeqDiagram, participantId);
+        if (!participant) {
+            return;
+        }
+        const current = participant.lifelineExt ?? 0;
+        if (ext === current) {
+            return;
+        }
+        const name = seqParticipantDisplayName(model, participant);
+        let changed = false;
+        store.update((m) => {
+            changed = setSeqParticipantLifeline(m, diagramId, participantId, ext);
+        });
+        if (!changed) {
+            return;
+        }
+        if (ext > 0) {
+            showToast(tf("toastSeqLifelineExtended", { name, n: ext }));
+        } else {
+            showToast(tf("toastSeqLifelineReset", { name }));
+        }
+    }
+
     /** AC-491: 「＋ 下一条 →」 — enter chained linking from this message's receiver. */
     function onSeqChainFrom(participantId: string): void {
         seqCanvasRef?.startChain?.(participantId);
@@ -5760,6 +5793,7 @@
                                 onCreateMessage={onSeqCreateMessage}
                                 onReorderParticipant={onSeqReorderParticipant}
                                 onReorderMessage={onSeqReorderMessage}
+                                onResizeLifeline={onSeqResizeLifeline}
                                 onDraggingChange={(value) => {
                                     seqDragging = value;
                                     if (value) {
