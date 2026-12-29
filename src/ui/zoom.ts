@@ -56,7 +56,10 @@ export function fitZoom(layoutWidth: number, layoutHeight: number, viewportWidth
 }
 
 /**
- * Maps client coordinates onto the diagram's model coordinates: (client − rect) / zoom.
+ * Maps client coordinates onto the diagram's model coordinates: (client − rect) / zoom − pad.
+ * `padX` / `padY` (default 0) are the paper's centered padding in view units: when the white
+ * paper is larger than the content, world (0,0) sits at (padX × zoom, padY × zoom) inside the
+ * paper's screen rectangle. With pad 0 the result is identical to the legacy mapping.
  * Returns the origin for a degenerate (not laid out) rectangle instead of NaN.
  */
 export function clientToViewPoint(
@@ -64,11 +67,73 @@ export function clientToViewPoint(
     zoom: number,
     layoutWidth: number,
     clientX: number,
-    clientY: number
+    clientY: number,
+    padX = 0,
+    padY = 0
 ): { x: number; y: number } {
     if (rect.width <= 0 || layoutWidth <= 0) {
         return { x: 0, y: 0 };
     }
     const scale = zoom > 0 ? zoom : rect.width / layoutWidth;
-    return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+    return { x: (clientX - rect.left) / scale - padX, y: (clientY - rect.top) / scale - padY };
+}
+
+/** Size of the white paper drawn behind a use-case / sequence diagram (pure view state). */
+export interface PaperSize {
+    /** Paper width in view units (= screenW / zoom). */
+    viewW: number;
+    /** Paper height in view units (= screenH / zoom). */
+    viewH: number;
+    /** Paper width in screen pixels (≥ floor(areaW)). */
+    screenW: number;
+    /** Paper height in screen pixels (≥ floor(areaH)). */
+    screenH: number;
+    /** Horizontal centering padding in view units: world (0,0) sits at padX × zoom from the paper's left edge. */
+    padX: number;
+    /** Vertical centering padding in view units. */
+    padY: number;
+    /** True when the paper fills (at least) the available area: area > 0 && layout > 0. */
+    filled: boolean;
+}
+
+/**
+ * Paper size for a use-case / sequence canvas (spec v1.19 §27.2, AC-504). Pure view state: no DOM,
+ * no model, never part of the layout or the export.
+ *
+ *   screenW = max(round(layoutW × zoom), floor(areaW));  screenH likewise
+ *   viewW = screenW / zoom;  viewH = screenH / zoom;
+ *   padX = (viewW − layoutW) / 2;  padY = (viewH − layoutH) / 2
+ *
+ * Degenerate inputs (missing/zero area or layout, jsdom / unmeasured) return the bare layout:
+ * viewW = layoutW, screenW = round(layoutW × zoom), pad 0, filled false — so every existing
+ * viewBox / width / height assertion is unchanged. A non-positive zoom falls back to 1 (the same
+ * guard the legacy clientToViewPoint scale uses).
+ */
+export function computePaper(layoutW: number, layoutH: number, areaW: number, areaH: number, zoom: number): PaperSize {
+    const z = zoom > 0 ? zoom : 1;
+    const raw: PaperSize = {
+        viewW: layoutW,
+        viewH: layoutH,
+        screenW: Math.round(layoutW * z),
+        screenH: Math.round(layoutH * z),
+        padX: 0,
+        padY: 0,
+        filled: false
+    };
+    if (!(layoutW > 0) || !(layoutH > 0) || !(areaW > 0) || !(areaH > 0)) {
+        return raw;
+    }
+    const screenW = Math.max(Math.round(layoutW * z), Math.floor(areaW));
+    const screenH = Math.max(Math.round(layoutH * z), Math.floor(areaH));
+    const viewW = screenW / z;
+    const viewH = screenH / z;
+    return {
+        viewW,
+        viewH,
+        screenW,
+        screenH,
+        padX: (viewW - layoutW) / 2,
+        padY: (viewH - layoutH) / 2,
+        filled: true
+    };
 }
