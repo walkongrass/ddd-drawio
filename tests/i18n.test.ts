@@ -33,7 +33,8 @@ describe("i18n dictionaries (zh_CN / en_US)", () => {
         // 0.15.0 D2: +5 new keys (v1.20 §28.9: sequence lifeline extension label / hint / placeholder + two toasts) = 741.
         // 0.15.0 D3: +2 new keys (v1.20 §28.9: toastMarqueeSelected / toastMarqueeEmpty) = 743.
         // 0.15.0 D4: +1 new key (v1.20 §28.9 / AC-540: multiSelectedHintSeq, sequence-view multi hint) = 744.
-        expect(Object.keys(zh).length).toBe(744);
+        // 0.15.0 D5: +4 new keys (v1.20 §28.9 + v1.21 §28.13 E: helpH5V14L / helpV14L_1 / helpV14L_2 / helpFoot13) = 748.
+        expect(Object.keys(zh).length).toBe(748);
     });
 
     it("have non-empty strings with matching placeholders", () => {

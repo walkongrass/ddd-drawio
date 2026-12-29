@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -20,13 +20,13 @@ const readmeZh = readFileSync("README.zh-CN.md", "utf8");
 const readmeEn = readFileSync("README.md", "utf8");
 const viteConfig = readFileSync("vite.config.ts", "utf8");
 
-describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.14.0)", () => {
-    it("plugin.json and package.json are version 0.14.0", () => {
-        expect(plugin.version).toBe("0.14.0");
-        expect(pkg.version).toBe("0.14.0");
+describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.15.0)", () => {
+    it("plugin.json and package.json are version 0.15.0", () => {
+        expect(plugin.version).toBe("0.15.0");
+        expect(pkg.version).toBe("0.15.0");
     });
 
-    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.14.0 (same shape as daily-todo-kanban 1.5.10)", () => {
+    it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.15.0 (same shape as daily-todo-kanban 1.5.10)", () => {
         expect(plugin.funding).toEqual({ links: [{ label: "微信赞赏", url: REWARD_URL }] });
         const url = plugin.funding!.links![0].url!;
         expect(() => new URL(url)).not.toThrow();
@@ -44,11 +44,13 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.14.0)", () =
         expect(viteConfig).toMatch(/\{\s*src:\s*"images\/wechat-reward\.png",\s*dest:\s*"\.\/"\s*\}/);
     });
 
-    it("both READMEs are version 0.14.0, pin every image (incl. the reward QR) to @0.14.0 and state the 0.9.0 – 0.14.0 notes", () => {
-        expect(readmeZh).toContain("版本 0.14.0");
-        expect(readmeEn).toContain("Version 0.14.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.14.0/images/wechat-reward.png)`);
+    it("both READMEs are version 0.15.0, pin every image (incl. the reward QR) to @0.15.0 and state the 0.9.0 – 0.15.0 notes", () => {
+        expect(readmeZh).toContain("版本 0.15.0");
+        expect(readmeEn).toContain("Version 0.15.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png)`);
+        expect(readmeZh).not.toContain("@0.14.0/images/");
+        expect(readmeEn).not.toContain("@0.14.0/images/");
         expect(readmeZh).not.toContain("@0.13.0/images/");
         expect(readmeEn).not.toContain("@0.13.0/images/");
         expect(readmeZh).not.toContain("@0.12.0/images/");
@@ -177,6 +179,46 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.14.0)", () =
         expect(readmeEn).toContain("the white paper is a display layer only and is never drawn into the export");
         expect(readmeZh).toContain("类图不改");
         expect(readmeEn).toContain("the class diagram is untouched");
+    });
+
+    it("both READMEs carry the 0.15.0 lifeline extension + marquee + message drag section + compatibility note (spec v1.20 §28.9, AC-549)", () => {
+        expect(readmeZh).toContain("0.15.0 时序图生命线拉长、三图鼠标框选与时序图消息线选中上下拖");
+        expect(readmeEn).toContain("0.15.0 sequence lifeline extension, marquee selection in all three diagrams and sequence message-line select / drag");
+        expect(readmeZh).toContain("**时序图生命线拉长**");
+        expect(readmeEn).toContain("**sequence lifeline extension**");
+        expect(readmeZh).toContain("**三图鼠标框选**");
+        expect(readmeEn).toContain("**Marquee selection in all three diagrams**");
+        expect(readmeZh).toContain("**时序图消息线选中与上下拖体验**");
+        expect(readmeEn).toContain("**Sequence message-line selection and drag experience**");
+        expect(readmeZh).toContain("**本版不做**");
+        expect(readmeEn).toContain("**Not in this version**");
+        // compatibility note: schemaVersion 4, one optional field, no-ext projects byte-identical,
+        // old versions drop the extension, 15 goldens unchanged
+        expect(readmeZh).toContain("**兼容提示（0.15.0）**");
+        expect(readmeEn).toContain("**Compatibility (0.15.0)**");
+        expect(readmeZh).toContain("schemaVersion 保持 4");
+        expect(readmeEn).toContain("schemaVersion stays 4");
+        expect(readmeZh).toContain("无 lifelineExt 的工程逐字节不变");
+        expect(readmeEn).toContain("a project without lifelineExt is byte-identical");
+        expect(readmeZh).toContain("丢失延长量");
+        expect(readmeEn).toContain("drops the extension");
+        expect(readmeZh).toContain("15 份既有 golden 逐字节不变");
+        expect(readmeEn).toContain("the 15 existing goldens are byte-identical");
+        // not-in-version list from the spec §28.1
+        expect(readmeZh).toContain("自由上下微调消息 y");
+        expect(readmeEn).toContain("free vertical message positioning y");
+        expect(readmeZh).toContain("向上缩短生命线");
+        expect(readmeEn).toContain("shortening a lifeline upwards");
+        expect(readmeZh).toContain("全局统一生命线底");
+        expect(readmeEn).toContain("one global lifeline bottom");
+        expect(readmeZh).toContain("框选关系连线");
+        expect(readmeEn).toContain("marquee-selecting relations");
+        expect(readmeZh).toContain("Ctrl / ⌘ 框选加减选");
+        expect(readmeEn).toContain("Ctrl / ⌘ marquee add / remove");
+        expect(readmeZh).toContain("时序图多选批量删除 / 整组拖动");
+        expect(readmeEn).toContain("batch delete / group drag of a sequence multi-selection");
+        expect(readmeZh).toContain("框选进撤销栈");
+        expect(readmeEn).toContain("marquee in the undo stack");
     });
 
     it("plugin.json description (en + zh) is a concise, stable intro — no per-version changelog (0.8.1)", () => {

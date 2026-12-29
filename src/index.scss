@@ -3159,12 +3159,6 @@
     pointer-events: none;
 }
 
-.uml-canvas-scroll.is-marquee-dragging,
-.uml-canvas-scroll.is-marquee-dragging * {
-    cursor: crosshair !important;
-    user-select: none;
-}
-
 @media (max-width: 760px) {
     .uml-top-mid {
         flex-wrap: wrap;
