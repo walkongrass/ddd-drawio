@@ -1,3 +1,0 @@
-B {"count":1,"moved":["pkg:pkg-product"],"stop":"clear","packages":{"pkg-product":{"x":629,"y":-132}},"classifiers":{}}
-B conflicts []
-B layout {"shift":{"x":0,"y":160},"pkgs":{"pkg-order":"28,28 332x338","pkg-product":"629,-132 217x152","pkg-pay":"629,28 372x336"},"nodes":{"n-order-item":"44,62 152x102","n-order":"44,194 300x156","n-product":"645,-98 185x102","n-channel":"645,62 340x94","n-card":"645,186 340x66","n-alipay":"645,282 340x66"}}

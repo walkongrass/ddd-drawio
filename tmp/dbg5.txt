@@ -1,2 +1,0 @@
-edges: ["e-order-items","e-item-product","e-order-pay","e-card-channel","e-alipay-channel"]
-halos: 5

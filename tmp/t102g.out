@@ -1,5 +1,0 @@
-G0 {"shift":{"x":0,"y":0},"pkgs":{"R":"28,28 204x100","P":"44,62 172x50","C":"258,28 172x50"},"nodes":{}}
-G conflicts [["pkg:R","pkg:C"]]
-G cand layout {"shift":{"x":0,"y":0},"pkgs":{"R":"28,28 604x100","P":"444,62 172x50","C":"258,28 172x50"},"nodes":{}}
-G res {"count":1,"moved":["pkg:C"],"stop":"clear","packages":{"C":{"x":258,"y":-36}}}
-G final {"shift":{"x":0,"y":64},"pkgs":{"R":"28,28 604x100","P":"444,62 172x50","C":"258,-36 172x50"},"nodes":{}}

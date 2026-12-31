@@ -1,2 +1,0 @@
-J conflicts [["pkg:A","pkg:B"],["pkg:a1","pkg:B"]]
-J {"count":1,"moved":["pkg:A"],"stop":"clear","packages":{"A":{"x":258,"y":92}}}

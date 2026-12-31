@@ -1,4 +1,0 @@
-pins {"packages":{"pkg-product":{"x":386,"y":28},"pkg-pay":{"x":629,"y":28}},"classifiers":{}}
-res {"count":0,"moved":[]}
-layout {"packages":{"pkg-product":{"x":386,"y":28},"pkg-pay":{"x":629,"y":28},"pkg-order":{"x":-316,"y":28}},"classifiers":{}}
-page {"shift":{"x":344,"y":0},"pkgs":{"pkg-order":"28,28","pkg-product":"730,28","pkg-pay":"973,28"}}
