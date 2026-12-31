@@ -1,6 +1,7 @@
 import { fireEvent, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computeSequenceLayout } from "@/model/drawio/sequenceLayout";
+import * as mod from "@/model/drawio/sequenceLayout";
 import { createSequenceSample } from "@/model/uml/sample";
 import type { Model, SequenceDiagram } from "@/model/uml/types";
 import { byTestId, mountPanel, queryByTestId, zhMessages } from "./helpers";
@@ -331,6 +332,31 @@ describe("AC-488 / AC-492 / AC-493 — click vs drag, header column reorder, mes
         expect(toastOf(container)).toBe("已移动消息「reserve(items)」");
         expect(store.undo()).toBe(true);
         expect(liveModel(store).sequence![0].messages.map((m) => m.id)).toEqual(["sm-1", "sm-2", "sm-3", "sm-4", "sm-5", "sm-6", "sm-7"]);
+    });
+    // #173 ②: while dragging a message with the pointer moving INSIDE the same target row,
+    // the preview layout must not be recomputed — the drag write is debounced by targetIndex.
+    // Observable proxy: shownLayout identity — spy on computeSequenceLayout call count during
+    // the same-index moves, then assert the reorder still commits on release (behaviour kept).
+    it("dragging a message within the same target index does not recompute the layout (AC-564)", async () => {
+        const { container, store } = await mountSeq();
+        mockRect(container);
+        const { layout } = layoutOf(container, store);
+        const target = container.querySelector('[data-seq-message="sm-2"]') as Element;
+        const y0 = layout.rowY.get("sm-2")!;
+        const spy = vi.spyOn(mod, "computeSequenceLayout");
+        await fireEvent.pointerDown(target, { button: 0, clientX: 300, clientY: y0 });
+        await fireEvent.pointerMove(window, { clientX: 300, clientY: y0 + 8 }); // activate drag
+        const afterActivate = spy.mock.calls.length;
+        // several moves INSIDE the same row → targetIndex unchanged → zero recomputes
+        await fireEvent.pointerMove(window, { clientX: 296, clientY: y0 + 10 });
+        await fireEvent.pointerMove(window, { clientX: 304, clientY: y0 + 12 });
+        await fireEvent.pointerMove(window, { clientX: 300, clientY: y0 + 11 });
+        expect(spy.mock.calls.length).toBe(afterActivate);
+        spy.mockRestore();
+        await fireEvent.pointerUp(window, { clientX: 300, clientY: y0 + 11 });
+        // same-index release = click-grade no-op (no reorder, no toast)
+        const ids = liveModel(store).sequence![0].messages.map((m) => m.id);
+        expect(ids).toEqual(["sm-1", "sm-2", "sm-3", "sm-4", "sm-5", "sm-6", "sm-7"]);
     });
 });
 

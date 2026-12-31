@@ -510,20 +510,42 @@ export function seqParticipantIndexAtX(
 
 /**
  * Drop target for a link drag (AC-487): X inside a column interval (see `seqParticipantIndexAtX`)
- * AND Y inside `[headerY, lifelineBottom + SEQ_DROP_BOTTOM_PAD]`. Out of bounds → null → the drag
+ * AND Y inside `[headerY, lifelineBottom + SEQ_DROP_BOTTOM_PAD]` (no extension data), or — when
+ * the layout carries `lifelineEnd` (D4 lifelineExt, #173 ①) — up to the greatest extended end
+ * + PAD, so the hit test matches the visually extended lifelines. Out of bounds → null → the drag
  * is cancelled (no draft, no undo step, toast `seqDropLinkHint`).
  */
 export function seqParticipantIndexAtPoint(
-    layout: Pick<SequenceLayout, "lifelineX" | "headerBoxes" | "headerY" | "lifelineBottom"> | null | undefined,
+    layout: Pick<SequenceLayout, "lifelineX" | "headerBoxes" | "headerY" | "lifelineBottom" | "lifelineEnd"> | null | undefined,
     point: { x: number; y: number } | null | undefined
 ): number | null {
     if (!layout || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
         return null;
     }
-    if (point.y < layout.headerY || point.y > layout.lifelineBottom + SEQ_DROP_BOTTOM_PAD) {
+    // #173 ①: the extension zone belongs to the extended column — the column-level bound is
+    // checked below against that column's own lifelineEnd; the cheap global bound only guards
+    // the no-extension case.
+    const ends = layout.lifelineEnd;
+    const maxEnd = ends ? Math.max(layout.lifelineBottom, ...Object.values(ends)) : layout.lifelineBottom;
+    if (point.y < layout.headerY || point.y > maxEnd + SEQ_DROP_BOTTOM_PAD) {
         return null;
     }
-    return seqParticipantIndexAtX(layout, point.x);
+    const index = seqParticipantIndexAtX(layout, point.x);
+    if (index === null || !ends) {
+        return index;
+    }
+    // Column-scoped bound: a non-extended column still ends at lifelineBottom (+PAD).
+    const pid = layout.headerBoxes && layout.lifelineX
+        ? Object.keys(layout.headerBoxes)[index]
+        : undefined;
+    if (!pid) {
+        return index;
+    }
+    const colEnd = ends[pid] ?? layout.lifelineBottom;
+    if (point.y > colEnd + SEQ_DROP_BOTTOM_PAD) {
+        return null;
+    }
+    return index;
 }
 
 /**

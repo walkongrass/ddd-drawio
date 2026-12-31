@@ -401,13 +401,29 @@
         const v = viewPoint(e.clientX, e.clientY);
         if (d.mode === "link") {
             const ti = seqParticipantIndexAtPoint(baseLayout, v);
+            const ii = ti === null ? null : seqInsertIndexAtY(baseLayout, v.y);
+            // #173 ② debounce: rewrite drag state only when something VISIBLY changed — an
+            // unchanged target/insert index must not retrigger shownDiagram → shownLayout → SVG.
+            if (ti === d.targetIndex && ii === d.insertIndex) {
+                return;
+            }
             d.targetIndex = ti;
-            d.insertIndex = ti === null ? null : seqInsertIndexAtY(baseLayout, v.y);
+            d.insertIndex = ii;
             d.dropY = v.y;
         } else if (d.mode === "part") {
-            d.targetIndex = seqParticipantIndexAtX(baseLayout, v.x, "nearest");
+            const ti = seqParticipantIndexAtX(baseLayout, v.x, "nearest");
+            if (ti === d.targetIndex) {
+                return;
+            }
+            d.targetIndex = ti;
         } else {
-            d.targetIndex = seqReorderIndexByY(baseLayout, v.y, d.id);
+            const ti = seqReorderIndexByY(baseLayout, v.y, d.id);
+            // §28.13 D / AC-555: dropY only feeds the insert marker; the row preview follows
+            // targetIndex. Skip the state write (and the full relayout) while it is unchanged.
+            if (ti === d.targetIndex) {
+                return;
+            }
+            d.targetIndex = ti;
             d.dropY = v.y;
         }
         drag = { ...d };

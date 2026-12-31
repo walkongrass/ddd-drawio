@@ -697,6 +697,36 @@ describe("hit-test helpers (0.13.0 §26.3–26.4)", () => {
         expect(seqParticipantIndexAtPoint(null, { x: 259, y: 200 })).toBeNull();
     });
 
+    // #173 ①: lifeline extended (D4 lifelineExt) — drop inside the extension zone must hit
+    // the column (y bound = max(lifelineEnd, lifelineBottom) + PAD), keeping the original
+    // [headerY, lifelineBottom + 16] behaviour intact when no extension is present.
+    it("seqParticipantIndexAtPoint: extension zone (lifelineExt) accepts drops up to lifelineEnd + 16 (AC-563)", () => {
+        const ext = diagram(
+            [["sp-a", "甲方"], ["sp-b", "乙方"]],
+            []
+        );
+        // 拉长乙方（sp-b）200：直接改 diagram（computeSequenceLayout 从 participants 读 ext）
+        ext.participants = ext.participants.map((p) => (p.id === "sp-b" ? { ...p, lifelineExt: 200 } : p));
+        const extLayout = computeSequenceLayout(ext, modelOf(ext));
+        const bottom = extLayout.lifelineBottom;
+        const aEnd = extLayout.lifelineEnd["sp-a"]; // 未拉长 → lifelineBottom
+        const bEnd = extLayout.lifelineEnd["sp-b"]; // bottom + 200
+        expect(bEnd).toBe(bottom + 200);
+        const bx = extLayout.headerBoxes["sp-b"].x + extLayout.headerBoxes["sp-b"].w / 2;
+        const ax = extLayout.headerBoxes["sp-a"].x + extLayout.headerBoxes["sp-a"].w / 2;
+        // 拉长列：延长区内落点命中（原实现返回 null 的区间）
+        expect(seqParticipantIndexAtPoint(extLayout, { x: bx, y: bottom + 100 })).toBe(1);
+        expect(seqParticipantIndexAtPoint(extLayout, { x: bx, y: bEnd })).toBe(1);
+        expect(seqParticipantIndexAtPoint(extLayout, { x: bx, y: bEnd + 16 })).toBe(1); // +16 pad
+        expect(seqParticipantIndexAtPoint(extLayout, { x: bx, y: bEnd + 16.1 })).toBeNull();
+        // 未拉长列：仍以 lifelineBottom + 16 为界
+        expect(seqParticipantIndexAtPoint(extLayout, { x: ax, y: aEnd + 16 })).toBe(0);
+        expect(seqParticipantIndexAtPoint(extLayout, { x: ax, y: bottom + 17 })).toBeNull();
+        // 无 lifelineEnd 的调用（向后兼容路径）行为不变
+        expect(seqParticipantIndexAtPoint({ ...extLayout, lifelineEnd: undefined as unknown as Record<string, number> }, { x: bx, y: bottom + 16 })).toBe(1);
+        expect(seqParticipantIndexAtPoint({ ...extLayout, lifelineEnd: undefined as unknown as Record<string, number> }, { x: bx, y: bottom + 17 })).toBeNull();
+    });
+
     it("seqInsertIndexAtY: first message whose rowY > dropY, else the end (AC-483)", () => {
         // sample rows: sm-1 92, sm-2 136, sm-3 180, sm-4 238, sm-5 282, sm-6 326, sm-7 384
         expect(seqInsertIndexAtY(layout, 0)).toBe(0); // above everything → before sm-1
@@ -832,16 +862,27 @@ describe("computeSequenceLayout — lifelineEnd / height with lifelineExt (spec 
         expect(computeSequenceLayout(sd4, modelOf(sd4)).height).toBe(124 + 400 + 28);
     });
 
-    it("seqParticipantIndexAtPoint still uses lifelineBottom + 16 (not the extended end)", () => {
+    // #173 ① reversed the 0.15.0 behaviour: the hit test now follows the VISUALLY extended
+    // lifeline (lifelineEnd + PAD), so drops inside the extension zone resolve to the column.
+    it("seqParticipantIndexAtPoint follows the extended end (lifelineEnd + 16), not bare lifelineBottom", () => {
         const extended: SequenceDiagram = {
             ...sd,
             participants: sd.participants.map((p) => (p.id === "sp-order" ? { ...p, lifelineExt: 200 } : p))
         };
         const layout = computeSequenceLayout(extended, modelOf(extended));
-        // inside the interval at lifelineBottom + 16 (424) still resolves to the column under x
+        const extEnd = layout.lifelineEnd["sp-order"]; // lifelineBottom + 200 = 608
+        expect(extEnd).toBe(layout.lifelineBottom + 200);
+        // inside the original interval still resolves
         expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: layout.lifelineBottom + 16 })).toBe(1);
-        // beyond lifelineBottom + 16 → null even though the lifeline itself extends to 608
-        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: layout.lifelineBottom + 17 })).toBeNull();
-        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: 600 })).toBeNull();
+        // extension zone now HITS (0.15.0 returned null here — the #173 bug)
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: layout.lifelineBottom + 17 })).toBe(1);
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: extEnd })).toBe(1);
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: extEnd + 16 })).toBe(1);
+        // beyond the extended end + PAD → null
+        expect(seqParticipantIndexAtPoint(layout, { x: layout.lifelineX[1], y: extEnd + 16.1 })).toBeNull();
+        // a NON-extended column keeps the lifelineBottom + 16 bound (column-scoped)
+        const otherX = layout.lifelineX[0];
+        expect(seqParticipantIndexAtPoint(layout, { x: otherX, y: layout.lifelineBottom + 16 })).toBe(0);
+        expect(seqParticipantIndexAtPoint(layout, { x: otherX, y: layout.lifelineBottom + 17 })).toBeNull();
     });
 });
