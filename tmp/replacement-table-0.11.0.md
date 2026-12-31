@@ -1,0 +1,478 @@
+# 0.11.0 逐键替换对照表（§24.4.1，随实现提交）
+
+- **addClassTitle** (zh)
+  - old: 在当前选中的包中新建类
+  - new: 在当前选中的限界上下文中新建类
+- **addInterfaceTitle** (zh)
+  - old: 在当前选中的包中新建接口
+  - new: 在当前选中的限界上下文中新建接口
+- **addPackage** (zh)
+  - old: ＋ 包
+  - new: ＋ 限界上下文
+- **addPackageTitle** (zh)
+  - old: 新建顶层包
+  - new: 新建顶层限界上下文
+- **addSubpackage** (zh)
+  - old: ＋ 子包
+  - new: ＋ 子限界上下文
+- **canvasHint** (zh)
+  - old: 拖节点自由移动（落包内归入该包）· 拖 ＋ 把手连线 · 拖包框移动 · 选中包 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 包 · 双击连线切换类型 · 双击类 / 接口名称或包标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做
+  - new: 拖节点自由移动（落上下文内归入该限界上下文）· 拖 ＋ 把手连线 · 拖上下文框移动 · 选中限界上下文 / 类 / 接口拖手柄改大小 · 双击空白新建类 / 接口 / 限界上下文 · 双击连线切换类型 · 双击类 / 接口名称或上下文标签改名（选中后 F2）· 双击属性 / 方法分区加一行 · 选中后 Delete / Backspace 删除 · ◧ 左栏 / ◨ 右栏 隐藏侧栏 · Shift+点击多选 · 拖动任一选中项整体移动 · Delete 批量删除 · ＋ 拖到空白处松手快速新建类 / 接口 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做
+- **clearModelLine** (zh)
+  - old: 将删除当前工程的全部内容（类图：包、类、接口、关系与备注；用例图：参与者、用例、系统边界与关系）及手动布局，且无法恢复。确定清空？
+  - new: 将删除当前工程的全部内容（类图：限界上下文、类、接口、关系与备注；用例图：参与者、用例、系统边界与关系）及手动布局，且无法恢复。确定清空？
+- **createInsidePkg** (zh)
+  - old: 在此包中新建
+  - new: 在此限界上下文中新建
+- **createMenuInPkg** (zh)
+  - old: 在「{pkg}」包内新建
+  - new: 在「{pkg}」限界上下文内新建
+- **createMenuPackage** (zh)
+  - old: 包
+  - new: 限界上下文
+- **createMenuTop** (zh)
+  - old: 未分包（顶层）新建
+  - new: 未归属（顶层）新建
+- **delCountPackage** (zh)
+  - old: 包 {n} 个
+  - new: 限界上下文 {n} 个
+- **delCountSubpackage** (zh)
+  - old: 子包 {n} 个
+  - new: 子限界上下文 {n} 个
+- **deletePackage** (zh)
+  - old: 删除包
+  - new: 删除限界上下文
+- **deletePackageImpact** (zh)
+  - old: 其下 {pkgs} 个子包、{classes} 个类、{interfaces} 个接口、{relations} 条关系将一并删除。
+  - new: 其下 {pkgs} 个子限界上下文、{classes} 个类、{interfaces} 个接口、{relations} 条关系将一并删除。
+- **deletePackageQuestion** (zh)
+  - old: 删除包「{name}」？
+  - new: 删除限界上下文「{name}」？
+- **deletePackageTitle** (zh)
+  - old: 删除包
+  - new: 删除限界上下文
+- **emptyDesc** (zh)
+  - old: 从左侧「＋ 包 / ＋ 类 / ＋ 接口」开始，或加载示例看看类图效果。
+  - new: 从左侧「＋ 限界上下文 / ＋ 类 / ＋ 接口」开始，或加载示例看看类图效果。
+- **exportHint** (zh)
+  - old: 每次导出都按当前模型全量重新生成（自动布局 1 页类图：包框 + 三分区类框 + 七种关系线型）；在 draw.io 中的手工调整不会回写；单向导出。
+  - new: 每次导出都按当前模型全量重新生成（自动布局 1 页类图：上下文框 + 三分区类框 + 七种关系线型）；在 draw.io 中的手工调整不会回写；单向导出。
+- **exportHintBoth** (zh)
+  - old: 每次导出都按当前工程全量重新生成（2 页：类图 + 用例图；自动布局：类图 = 包框 + 三分区类框 + 七种关系线型；用例图 = 系统边界 + 参与者 + 用例椭圆 + 四种关系线型）；在 draw.io 中的手工调整不会回写；单向导出。
+  - new: 每次导出都按当前工程全量重新生成（2 页：类图 + 用例图；自动布局：类图 = 上下文框 + 三分区类框 + 七种关系线型；用例图 = 系统边界 + 参与者 + 用例椭圆 + 四种关系线型）；在 draw.io 中的手工调整不会回写；单向导出。
+- **exportNounPackage** (zh)
+  - old: 个包|个包
+  - new: 个限界上下文|个限界上下文
+- **formHintModelInfo** (zh)
+  - old: 在左侧或预览里选中一个包 / 类 / 接口 / 关系，即可编辑它的属性。
+  - new: 在左侧或预览里选中一个限界上下文 / 类 / 接口 / 关系，即可编辑它的属性。
+- **helpFoot2** (zh)
+  - old: 本版的类图实现口径：接口 = «interface» 双行类头；关联默认无导航箭头（可加标签与两端多重度）；空分区保留一条窄带；类图不加图例；包只做分组、不参与连线。
+  - new: 本版的类图实现口径：接口 = «interface» 双行类头；关联默认无导航箭头（可加标签与两端多重度）；空分区保留一条窄带；类图不加图例；限界上下文只做分组、不参与连线。
+- **helpOut1** (zh)
+  - old: 不做 drawio → 回写 / 双向同步；不做对齐吸附 / 网格吸附、参考线、撤销重做栈（包与类 / 接口框可手动定位，其余元素按自动布局，手动项不避让；可「重置布局」一键清空）。
+  - new: 不做 drawio → 回写 / 双向同步；不做对齐吸附 / 网格吸附、参考线、撤销重做栈（限界上下文与类 / 接口框可手动定位，其余元素按自动布局，手动项不避让；可「重置布局」一键清空）。
+- **helpPanel1** (zh)
+  - old: 元素：包（可嵌套）、类（可勾「抽象」）、接口（«interface»）。
+  - new: 元素：限界上下文（可嵌套）、类（可勾「抽象」）、接口（«interface»）。
+- **helpPanel5** (zh)
+  - old: 导出：顶部「导出 .drawio」→ 系统「另存为」保存真实的单页类图文件（包框 + 三分区类框 + 关系线型）；可点「复制 XML」兜底。
+  - new: 导出：顶部「导出 .drawio」→ 系统「另存为」保存真实的单页类图文件（上下文框 + 三分区类框 + 关系线型）；可点「复制 XML」兜底。
+- **helpV03_1** (zh)
+  - old: 备注：给类 / 接口 / 包 / 连线加标签备注——画布上是紫色圆角便签标签，用紫色虚线连到挂靠对象。选中目标后在右栏表单底部「备注」区点「＋ 添加备注」（每个工程最多 100 条、每条最多 200 字，输入即保存；新建后备注表单的「挂靠：」行可点回目标）；单击标签或虚线热区选中备注，双击标签（或选中后按 F2）就地改字（Enter / 失焦保存、Esc 取消）；按住标签拖动保存手动位置（拖动中其它备注不跳位），「重置布局」恢复自动落位；备注表单「删除备注」或目标表单备注行 ✕ 直接删除；删除类 / 接口 / 包 / 连线时，挂在它（及被连带删除元素）上的备注一并删除，确认框会提示条数；导出 .drawio 同步包含备注标签与虚线。
+  - new: 备注：给类 / 接口 / 限界上下文 / 连线加标签备注——画布上是紫色圆角便签标签，用紫色虚线连到挂靠对象。选中目标后在右栏表单底部「备注」区点「＋ 添加备注」（每个工程最多 100 条、每条最多 200 字，输入即保存；新建后备注表单的「挂靠：」行可点回目标）；单击标签或虚线热区选中备注，双击标签（或选中后按 F2）就地改字（Enter / 失焦保存、Esc 取消）；按住标签拖动保存手动位置（拖动中其它备注不跳位），「重置布局」恢复自动落位；备注表单「删除备注」或目标表单备注行 ✕ 直接删除；删除类 / 接口 / 限界上下文 / 连线时，挂在它（及被连带删除元素）上的备注一并删除，确认框会提示条数；导出 .drawio 同步包含备注标签与虚线。
+- **helpV05_1** (zh)
+  - old: 快捷键删除：选中类 / 接口 / 包 / 关系 / 备注后按 Delete 或 Backspace 删除（Mac 键盘 delete 键 = Backspace）；类 / 接口 / 包 / 关系弹确认框，备注直接删除并回到挂靠对象；输入框 / 内联编辑 / 弹窗 / 菜单 / 拖动中不触发。
+  - new: 快捷键删除：选中类 / 接口 / 限界上下文 / 关系 / 备注后按 Delete 或 Backspace 删除（Mac 键盘 delete 键 = Backspace）；类 / 接口 / 限界上下文 / 关系弹确认框，备注直接删除并回到挂靠对象；输入框 / 内联编辑 / 弹窗 / 菜单 / 拖动中不触发。
+- **helpV06_2** (zh)
+  - old: 模型结构树收缩 / 展开：左栏「模型结构」树中有子项的包行与「未分包」分组行首显示折叠箭头（▾ 展开 / ▸ 收起，24×24 热区；点箭头只切换折叠，不改变选中）；无子项的包与类 / 接口行留等宽占位。整行双击同样切换（仅可折叠行；单击仍是选中）；聚焦行后 ← 收起 / → 展开，Enter / 空格 = 选中（分组行 = 切换折叠）；折叠只隐藏子孙行并保留子包自身的折叠状态。折叠状态为纯视图而不持久化（刷新 / 切换·新建·复制·删除工程 / 加载示例 / 清空模型回全部展开；隐藏左栏 / 全屏进出保留）。选中揭示：选中 / 新建 / 移入折叠包内的对象时自动展开祖先包并高亮该行；手动折叠含当前选中项的包时保持折叠（画布 / 右栏仍高亮，树中无高亮行）。
+  - new: 模型结构树收缩 / 展开：左栏「模型结构」树中有子项的限界上下文行与「未归属」分组行首显示折叠箭头（▾ 展开 / ▸ 收起，24×24 热区；点箭头只切换折叠，不改变选中）；无子项的限界上下文与类 / 接口行留等宽占位。整行双击同样切换（仅可折叠行；单击仍是选中）；聚焦行后 ← 收起 / → 展开，Enter / 空格 = 选中（分组行 = 切换折叠）；折叠只隐藏子孙行并保留子限界上下文自身的折叠状态。折叠状态为纯视图而不持久化（刷新 / 切换·新建·复制·删除工程 / 加载示例 / 清空模型回全部展开；隐藏左栏 / 全屏进出保留）。选中揭示：选中 / 新建 / 移入折叠上下文内的对象时自动展开祖先限界上下文并高亮该行；手动折叠含当前选中项的限界上下文时保持折叠（画布 / 右栏仍高亮，树中无高亮行）。
+- **helpV07_1** (zh)
+  - old: 视图切换与分类行：顶栏新增「类图 | 用例图」两个真实图类型 tab，同一时间只显示一个画布（tab 聚焦后 ← / → 或 Home / End 切换；切换是纯视图状态，不写入模型，刷新后回到类图）；左栏树顶部固定「类图」「用例图」两行分类行——点文字切到该图，点行首箭头只折叠 / 展开该分类（不改变激活图），整行双击或聚焦后 Enter / 空格同样切换折叠，折叠只隐藏该类子行并保留子包 / 边界自身的折叠状态；类图分类下的包 / 类 / 接口整体下沉一级（包行 level 2、类 / 接口行 level 3），未分包分组与折叠 / 揭示语义照旧。
+  - new: 视图切换与分类行：顶栏新增「类图 | 用例图」两个真实图类型 tab，同一时间只显示一个画布（tab 聚焦后 ← / → 或 Home / End 切换；切换是纯视图状态，不写入模型，刷新后回到类图）；左栏树顶部固定「类图」「用例图」两行分类行——点文字切到该图，点行首箭头只折叠 / 展开该分类（不改变激活图），整行双击或聚焦后 Enter / 空格同样切换折叠，折叠只隐藏该类子行并保留子限界上下文 / 边界自身的折叠状态；类图分类下的限界上下文 / 类 / 接口整体下沉一级（限界上下文行 level 2、类 / 接口行 level 3），未归属分组与折叠 / 揭示语义照旧。
+- **helpV07_7** (zh)
+  - old: 拖包不重排其它元素：拖动根包或嵌套包（移动 / 改大小）松手后，其它包、类 / 接口保持拖动前的位置不动、不重排（其余自动包 / 节点按快照固定为手动位置）；落点与其它图形重叠时仍按避让规则由被拖者让位（嵌套包拖动使父包长大压到别的图形时，由被拖的嵌套包让位）；之后新增或调整元素若与这些固定位置冲突，仍按避让规则由手动位置方让位；「重置布局」清除全部固定 / 手动位置、恢复自动布局。
+  - new: 拖限界上下文不重排其它元素：拖动根限界上下文或嵌套限界上下文（移动 / 改大小）松手后，其它限界上下文、类 / 接口保持拖动前的位置不动、不重排（其余自动限界上下文 / 节点按快照固定为手动位置）；落点与其它图形重叠时仍按避让规则由被拖者让位（嵌套限界上下文拖动使父限界上下文长大压到别的图形时，由被拖的嵌套限界上下文让位）；之后新增或调整元素若与这些固定位置冲突，仍按避让规则由手动位置方让位；「重置布局」清除全部固定 / 手动位置、恢复自动布局。
+- **helpV10_1** (zh)
+  - old: Shift 多选与整体拖动：按住 Shift 点击画布元素（类图：类、接口、包、备注，点标签或虚线皆可；连线不参与）加入或移出多选，画布顶栏显示「已选 N 项」提示；按住任一选中项拖动（无需 Shift）= 整组按同一位移移动（包连成员、边界连用例只走一次；非按住项按各自新位置中心点命中拖动开始时的包 / 边界框改归属）；组外图形保持原位不动；整组落点若与其它图形冲突会整组自动避让（最多 40 环），找不到空位则全部回到原位并提示；Esc 先取消拖动、再清空整组选区；多选 ≥ 2 时隐藏改大小手柄、＋ 把手与折点手柄，F2 不响应；单选与双击照旧。
+  - new: Shift 多选与整体拖动：按住 Shift 点击画布元素（类图：类、接口、限界上下文、备注，点标签或虚线皆可；连线不参与）加入或移出多选，画布顶栏显示「已选 N 项」提示；按住任一选中项拖动（无需 Shift）= 整组按同一位移移动（限界上下文连成员、边界连用例只走一次；非按住项按各自新位置中心点命中拖动开始时的限界上下文 / 边界框改归属）；组外图形保持原位不动；整组落点若与其它图形冲突会整组自动避让（最多 40 环），找不到空位则全部回到原位并提示；Esc 先取消拖动、再清空整组选区；多选 ≥ 2 时隐藏改大小手柄、＋ 把手与折点手柄，F2 不响应；单选与双击照旧。
+- **helpV10_2** (zh)
+  - old: 快速创建：类图按住类 / 接口右缘「＋」把手拖出线段，在画布空白处（包内空白 / 包外空白 / 连线或备注上方）松开左键 → 就地弹出「新建并关联到『源名称』」菜单（含 在「包」包内新建 / 未分包（顶层）新建），点「类」或「接口」即在落点就近防重叠落位、自动建立「关联」并选中新对象（可直接在右栏改名）；Esc / 点菜单外 / 右键取消；落在已有类 / 接口直接建关联、落回自身无反应；画布之外松手仍只提示；双击空白新建菜单与用例图 ＋ 把手不变。
+  - new: 快速创建：类图按住类 / 接口右缘「＋」把手拖出线段，在画布空白处（上下文内空白 / 限界上下文外空白 / 连线或备注上方）松开左键 → 就地弹出「新建并关联到『源名称』」菜单（含 在「限界上下文」限界上下文内新建 / 未归属（顶层）新建），点「类」或「接口」即在落点就近防重叠落位、自动建立「关联」并选中新对象（可直接在右栏改名）；Esc / 点菜单外 / 右键取消；落在已有类 / 接口直接建关联、落回自身无反应；画布之外松手仍只提示；双击空白新建菜单与用例图 ＋ 把手不变。
+- **helpV12_4** (zh)
+  - old: 包拖动 / 改大小：拖包框移动，选中包后拖 8 个方向手柄改大小（下限 = 内容自然尺寸）；根包没有左 / 上边界，可拖出页面（拖动中冻结帧、松手后整图平移归一化、页面外扩）；嵌套包仍限父包内（v16 起子包拖动 / 改大小不再受父包旧尺寸限制，父包边界随之实时扩充，见下）；松手后其它包 / 类 / 接口保持原位不动（见 v0.7.0 说明）；手动调整保存在模型里、刷新保留、导出同步；「重置布局」确认后一次清空。
+  - new: 限界上下文拖动 / 改大小：拖上下文框移动，选中限界上下文后拖 8 个方向手柄改大小（下限 = 内容自然尺寸）；根限界上下文没有左 / 上边界，可拖出页面（拖动中冻结帧、松手后整图平移归一化、页面外扩）；嵌套限界上下文仍限父上下文内（v16 起子限界上下文拖动 / 改大小不再受父限界上下文旧尺寸限制，父限界上下文边界随之实时扩充，见下）；松手后其它限界上下文 / 类 / 接口保持原位不动（见 v0.7.0 说明）；手动调整保存在模型里、刷新保留、导出同步；「重置布局」确认后一次清空。
+- **helpV12_5** (zh)
+  - old: 类 / 接口拖入拖出包（v1.2 口径；v6 起改为自由定位，见下）：拖节点本体（不是右缘 ＋ 把手）——落到包内 = 移入该包（嵌套包取最内层，落在包内类框上也命中该包）；落到包外空白 = 移到未分包；右缘 ＋ 把手始终专用于连线。
+  - new: 类 / 接口拖入拖出限界上下文（v1.2 口径；v6 起改为自由定位，见下）：拖节点本体（不是右缘 ＋ 把手）——落到上下文内 = 移入该限界上下文（嵌套限界上下文取最内层，落在上下文内类框上也命中该限界上下文）；落到限界上下文外空白 = 移到未归属；右缘 ＋ 把手始终专用于连线。
+- **helpV15_1** (zh)
+  - old: 类 / 接口框改大小：选中类 / 接口后拖 8 个手柄改大小（≥ 自然尺寸：下限 = 内容自然尺寸；e / s / se / ne / sw 增减宽高，w / n 手柄移动左 / 上缘、右 / 下缘不动）；包内节点左 / 上不越过父包内边距（16 / 34），向右 / 下拖大时父包右 / 下边界实时扩充到节点右缘 / 下缘 + 16（祖先包逐级 +16 跟随）；自动布局节点先按当前位置冻结 {x,y} 再写入 w/h；有效宽高 = max(自然尺寸, layout.classifiers[id].w/h)，之后移动节点保留 w/h；「重置布局」清空后恢复自然尺寸；＋ 连线把手移到右缘标题带中线（给右缘中点手柄让位）。
+  - new: 类 / 接口框改大小：选中类 / 接口后拖 8 个手柄改大小（≥ 自然尺寸：下限 = 内容自然尺寸；e / s / se / ne / sw 增减宽高，w / n 手柄移动左 / 上缘、右 / 下缘不动）；上下文内节点左 / 上不越过父上下文内边距（16 / 34），向右 / 下拖大时父限界上下文右 / 下边界实时扩充到节点右缘 / 下缘 + 16（祖先限界上下文逐级 +16 跟随）；自动布局节点先按当前位置冻结 {x,y} 再写入 w/h；有效宽高 = max(自然尺寸, layout.classifiers[id].w/h)，之后移动节点保留 w/h；「重置布局」清空后恢复自然尺寸；＋ 连线把手移到右缘标题带中线（给右缘中点手柄让位）。
+- **helpV15_2** (zh)
+  - old: 包边界自动扩充：拖动包内类 / 接口或子包时不再被父包右 / 下边界钳住（左 / 上仍保内边距 16 / 34），父包右 / 下边界按「内容 + 16」实时扩充、祖先包逐级跟随；目标包命中始终按拖动起点快照判定（不随包变大漂移）；子包改大小向右 / 下拖大同样撑大外层包，根包 4000 上限不变。
+  - new: 限界上下文边界自动扩充：拖动上下文内类 / 接口或子限界上下文时不再被父限界上下文右 / 下边界钳住（左 / 上仍保内边距 16 / 34），父限界上下文右 / 下边界按「内容 + 16」实时扩充、祖先限界上下文逐级跟随；目标限界上下文命中始终按拖动起点快照判定（不随限界上下文变大漂移）；子限界上下文改大小向右 / 下拖大同样撑大外层限界上下文，根限界上下文 4000 上限不变。
+- **helpV15_3** (zh)
+  - old: 双击空白新建：在画布空白处（含包内空白）双击 → 指针附近弹出「类 / 接口 / 包」菜单（包内标题「在「…」包内新建」（…为包名），包外「未分包（顶层）新建」；↑ ↓ 循环、Enter 或点击选中、Esc / 点击菜单外关闭）。新建的类 / 接口 / 包落在双击点附近，按 8px 栅格由近到远避开已有类 / 接口框与包框（间隙 ≥ 8px）；包内落位左 / 上保内边距（16 / 34）、右 / 下可撑大包；根级落位不越过页边距 28。创建后自动选中并在右栏聚焦名称输入框（全选）；空工程时双击空白同样可用（未分包 / 顶层）。双击已有类 / 接口框、关系线 / 标签 / 多重度、包标签、手柄、空状态卡不弹菜单；连续新建互不重叠。
+  - new: 双击空白新建：在画布空白处（含上下文内空白）双击 → 指针附近弹出「类 / 接口 / 限界上下文」菜单（上下文内标题「在「…」限界上下文内新建」（…为限界上下文名），限界上下文外「未归属（顶层）新建」；↑ ↓ 循环、Enter 或点击选中、Esc / 点击菜单外关闭）。新建的类 / 接口 / 限界上下文落在双击点附近，按 8px 栅格由近到远避开已有类 / 接口框与上下文框（间隙 ≥ 8px）；上下文内落位左 / 上保内边距（16 / 34）、右 / 下可撑大限界上下文；根级落位不越过页边距 28。创建后自动选中并在右栏聚焦名称输入框（全选）；空工程时双击空白同样可用（未归属 / 顶层）。双击已有类 / 接口框、关系线 / 标签 / 多重度、上下文标签、手柄、空状态卡不弹菜单；连续新建互不重叠。
+- **helpV15_5** (zh)
+  - old: 画布内联改名：双击类 / 接口名称区（类的标题带、接口的 «interface» + 名称头部带）或包标签，或选中后按 F2 → 名称位置出现输入框（聚焦全选，最多 40 字）；Enter 或失焦提交（去首尾空白），Esc 取消；空名称提交时红框 + 气泡「名称不能为空」，失焦空值取消并提示；改名后左树 / 右栏 / 预览 / 导出同步，不改 id、归属、关系与手动布局。
+  - new: 画布内联改名：双击类 / 接口名称区（类的标题带、接口的 «interface» + 名称头部带）或上下文标签，或选中后按 F2 → 名称位置出现输入框（聚焦全选，最多 40 字）；Enter 或失焦提交（去首尾空白），Esc 取消；空名称提交时红框 + 气泡「名称不能为空」，失焦空值取消并提示；改名后左树 / 右栏 / 预览 / 导出同步，不改 id、归属、关系与手动布局。
+- **helpV15_6** (zh)
+  - old: 画布上直接加属性 / 方法：双击类 / 接口框的属性分区或方法分区 → 分区末尾就地出现一行输入框（框与外包随之实时长高）；Enter 提交当前行并继续下一行（连续录入）、空行回车关闭、Esc 丢弃当前行（已提交的保留）、失焦带内容提交 / 空值关闭；提交后右栏列表与计数、预览、导出同步。
+  - new: 画布上直接加属性 / 方法：双击类 / 接口框的属性分区或方法分区 → 分区末尾就地出现一行输入框（框与外限界上下文随之实时长高）；Enter 提交当前行并继续下一行（连续录入）、空行回车关闭、Esc 丢弃当前行（已提交的保留）、失焦带内容提交 / 空值关闭；提交后右栏列表与计数、预览、导出同步。
+- **helpV6_1** (zh)
+  - old: 类 / 接口框自由拖动定位：拖类 / 接口本体时框本身实时跟随指针（不再只是虚线轮廓），松手停在放下的位置并保存（导出同步）。落在包内 = 归入该包并停在落点（相对该包有效框左上角、钳在包内）；落在包外空白 = 未分包并停在落点（根级坐标）；落在当前包内 = 归属不变、只移动位置（不再「无变化」）；落在包内类框上仍按最内层包命中。Esc / 拖拽中断取消并还原。
+  - new: 类 / 接口框自由拖动定位：拖类 / 接口本体时框本身实时跟随指针（不再只是虚线轮廓），松手停在放下的位置并保存（导出同步）。落在上下文内 = 归入该限界上下文并停在落点（相对该限界上下文有效框左上角、钳在上下文内）；落在限界上下文外空白 = 未归属并停在落点（根级坐标）；落在当前上下文内 = 归属不变、只移动位置（不再「无变化」）；落在上下文内类框上仍按最内层限界上下文命中。Esc / 拖拽中断取消并还原。
+- **helpV6_2** (zh)
+  - old: 手动节点与自动布局：手动定位的类 / 接口节点浮出自动流（同包其它自动节点紧凑重排、不留位、不避让）；拖节点松手后你看到的是：被拖节点稳稳停在落点，而同包其余自动节点 / 根级其他自动包会重新紧凑排布——这是自动布局行为，不是位置跳动（拖包不适用：拖包松手后其余包保持原位不动，见 v0.7.0 说明）；包移动 / 改大小时包内手动节点随动（相对坐标不变）；包的自然尺寸包含包内手动节点（包不会缩到裁切它）；根级未分包手动节点可拖出页面左 / 上，松手后整图平移归一化、页面外扩、导出恒非负；「重置布局」一次清空包 + 类 / 接口的全部手动位置（确认框文案更新），删除节点 / 包、右栏「所属包」改归属会清理对应覆盖。
+  - new: 手动节点与自动布局：手动定位的类 / 接口节点浮出自动流（同限界上下文其它自动节点紧凑重排、不留位、不避让）；拖节点松手后你看到的是：被拖节点稳稳停在落点，而同限界上下文其余自动节点 / 根级其他自动限界上下文会重新紧凑排布——这是自动布局行为，不是位置跳动（拖限界上下文不适用：拖限界上下文松手后其余限界上下文保持原位不动，见 v0.7.0 说明）；限界上下文移动 / 改大小时上下文内手动节点随动（相对坐标不变）；限界上下文的自然尺寸包含上下文内手动节点（限界上下文不会缩到裁切它）；根级未归属手动节点可拖出页面左 / 上，松手后整图平移归一化、页面外扩、导出恒非负；「重置布局」一次清空限界上下文 + 类 / 接口的全部手动位置（确认框文案更新），删除节点 / 限界上下文、右栏「所属限界上下文」改归属会清理对应覆盖。
+- **kindPackage** (zh)
+  - old: 包
+  - new: 限界上下文
+- **legendPackage** (zh)
+  - old: 包（可嵌套）
+  - new: 限界上下文（可嵌套）
+- **modelInfoStats** (zh)
+  - old: {pkgs} 个包 · {classes} 个类 · {interfaces} 个接口 · {relations} 条关系
+  - new: {pkgs} 个限界上下文 · {classes} 个类 · {interfaces} 个接口 · {relations} 条关系
+- **moveChipFreeOutside** (zh)
+  - old: 在包外自由移动（未分包）
+  - new: 在限界上下文外自由移动（未归属）
+- **moveChipInsidePkg** (zh)
+  - old: 在「{pkg}」包内移动
+  - new: 在「{pkg}」上下文内移动
+- **moveChipInto** (zh)
+  - old: 移入「{pkg}」包
+  - new: 移入「{pkg}」限界上下文
+- **moveChipOut** (zh)
+  - old: 移到包外（未分包）
+  - new: 移到未归属
+- **newPackageName** (zh)
+  - old: 新包
+  - new: 新限界上下文
+- **newSubpackageName** (zh)
+  - old: 新子包
+  - new: 新子限界上下文
+- **notePickHint** (zh)
+  - old: 点击要挂备注的类 / 接口 / 包 / 连线（Esc 取消）
+  - new: 点击要挂备注的类 / 接口 / 限界上下文 / 连线（Esc 取消）
+- **packageOf** (zh)
+  - old: 所属包
+  - new: 所属限界上下文
+- **parentPackage** (zh)
+  - old: 上级包
+  - new: 上级限界上下文
+- **pillPackage** (zh)
+  - old: 包
+  - new: 限界上下文
+- **pkgNameLabel** (zh)
+  - old: 包名称 *
+  - new: 限界上下文名称 *
+- **pkgStats** (zh)
+  - old: 包内含 {pkgs} 个子包 · {classes} 个类 · {interfaces} 个接口
+  - new: 上下文内含 {pkgs} 个子限界上下文 · {classes} 个类 · {interfaces} 个接口
+- **projDeleteConfirmLine** (zh)
+  - old: 删除工程「{name}」？该工程的包、类、接口、关系与手动布局将一并删除，无法恢复。
+  - new: 删除工程「{name}」？该工程的限界上下文、类、接口、关系与手动布局将一并删除，无法恢复。
+- **renamePkgAria** (zh)
+  - old: 重命名包
+  - new: 重命名限界上下文
+- **resetLayoutConfirmLine** (zh)
+  - old: 将清除所有手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？
+  - new: 将清除所有手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局。备注的手动位置一并清除。关系连线的手动走线一并清除。连线样式一并恢复自动。类、接口、关系与文字内容不受影响。确定重置？
+- **resetLayoutTitle** (zh)
+  - old: 重置布局：清除手动调整的包位置 / 大小与类 / 接口位置 / 大小，恢复自动布局
+  - new: 重置布局：清除手动调整的限界上下文位置 / 大小与类 / 接口位置 / 大小，恢复自动布局
+- **sectionUnassigned** (zh)
+  - old: 未分包
+  - new: 未归属
+- **toastDeletedPackage** (zh)
+  - old: 已删除包
+  - new: 已删除限界上下文
+- **toastNodeMovedIn** (zh)
+  - old: 已将「{name}」移入「{pkg}」包（停在落点，位置已保存）
+  - new: 已将「{name}」移入「{pkg}」限界上下文（停在落点，位置已保存）
+- **toastNodeMovedOut** (zh)
+  - old: 已将「{name}」移到包外（未分包，停在落点，位置已保存）
+  - new: 已将「{name}」移到未归属（停在落点，位置已保存）
+- **toastPackageMoved** (zh)
+  - old: 已移动「{pkg}」包（位置已保存、导出同步；「重置布局」可恢复自动布局）
+  - new: 已移动「{pkg}」限界上下文（位置已保存、导出同步；「重置布局」可恢复自动布局）
+- **toastPackageResized** (zh)
+  - old: 已调整「{pkg}」包大小（{w} × {h}，导出同步）
+  - new: 已调整「{pkg}」限界上下文大小（{w} × {h}，导出同步）
+- **topLevelPackage** (zh)
+  - old: （顶层包）
+  - new: （顶层限界上下文）
+- **treeCatClassEmpty** (zh)
+  - old: 暂无类图内容（点上方「＋ 包 / ＋ 类 / ＋ 接口」开始）
+  - new: 暂无类图内容（点上方「＋ 限界上下文 / ＋ 类 / ＋ 接口」开始）
+- **treeEmpty** (zh)
+  - old: 还没有任何元素。点上面「＋ 包 / ＋ 类 / ＋ 接口」开始，或加载示例模型。
+  - new: 还没有任何元素。点上面「＋ 限界上下文 / ＋ 类 / ＋ 接口」开始，或加载示例模型。
+- **treeNounPackage** (zh)
+  - old: 包|包
+  - new: 限界上下文|限界上下文
+- **treeSubPackage** (zh)
+  - old: 包
+  - new: 限界上下文
+- **treeToggleAria** (zh)
+  - old: 折叠「{name}」包
+  - new: 折叠「{name}」限界上下文
+- **treeToggleAriaExpand** (zh)
+  - old: 展开「{name}」包
+  - new: 展开「{name}」限界上下文
+- **treeToggleGroupAria** (zh)
+  - old: 折叠未分包分组
+  - new: 折叠未归属分组
+- **treeToggleGroupAriaExpand** (zh)
+  - old: 展开未分包分组
+  - new: 展开未归属分组
+- **unassignedOption** (zh)
+  - old: （未分包）
+  - new: （未归属）
+- **unnamedPackage** (zh)
+  - old: 未命名包
+  - new: 未命名限界上下文
+- **addClassTitle** (en)
+  - old: New class in the current package
+  - new: New class in the current bounded context
+- **addInterfaceTitle** (en)
+  - old: New interface in the current package
+  - new: New interface in the current bounded context
+- **addPackage** (en)
+  - old: ＋ Package
+  - new: ＋ Bounded Context
+- **addPackageTitle** (en)
+  - old: New top-level package
+  - new: New top-level bounded context
+- **addSubpackage** (en)
+  - old: ＋ Sub-package
+  - new: ＋ Nested context
+- **canvasHint** (en)
+  - old: Drag a node to move it freely (drop inside a package to assign it) · drag the ＋ handle to link · drag a package frame to move it · select a package / class / interface and drag its handles to resize · double-click blank to create a class / interface / package · double-click a relation to switch its type · double-click a class / interface name or package tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo
+  - new: Drag a node to move it freely (drop inside a bounded context to assign it) · drag the ＋ handle to link · drag a bounded context frame to move it · select a bounded context / class / interface and drag its handles to resize · double-click blank to create a class / interface / bounded context · double-click a relation to switch its type · double-click a class / interface name or bounded context tab to rename (F2 when selected) · double-click an attribute / method section to add a row · Delete / Backspace to delete the selected item · ◧ Left / ◨ Right to hide a pane · Shift+click to multi-select · drag any selected item to move them together · Delete to batch-delete selected items · drag ＋ to blank space to quickly create a class / interface · Ctrl+Z to undo · Ctrl+Shift+Z to redo
+- **clearModelLine** (en)
+  - old: Delete all content of the current project (class diagram: packages, classes, interfaces, relations and notes; use case diagram: actors, use cases, system boundaries and relations) and manual layout? This cannot be undone.
+  - new: Delete all content of the current project (class diagram: bounded contexts, classes, interfaces, relations and notes; use case diagram: actors, use cases, system boundaries and relations) and manual layout? This cannot be undone.
+- **createInsidePkg** (en)
+  - old: Create inside this package
+  - new: Create inside this bounded context
+- **createMenuInPkg** (en)
+  - old: Create inside package “{pkg}”
+  - new: Create inside bounded context “{pkg}”
+- **createMenuPackage** (en)
+  - old: Package
+  - new: Bounded Context
+- **delCountPackage** (en)
+  - old: {n} package(s)
+  - new: {n} bounded context(s)
+- **delCountSubpackage** (en)
+  - old: {n} subpackage(s)
+  - new: {n} subbounded context(s)
+- **deletePackage** (en)
+  - old: Delete package
+  - new: Delete bounded context
+- **deletePackageImpact** (en)
+  - old: {pkgs} sub-packages, {classes} classes, {interfaces} interfaces and {relations} relations will be deleted as well.
+  - new: {pkgs} nested contexts, {classes} classes, {interfaces} interfaces and {relations} relations will be deleted as well.
+- **deletePackageQuestion** (en)
+  - old: Delete package “{name}”?
+  - new: Delete bounded context “{name}”?
+- **deletePackageTitle** (en)
+  - old: Delete package
+  - new: Delete bounded context
+- **emptyDesc** (en)
+  - old: Start with ＋ Package / ＋ Class / ＋ Interface on the left, or load the sample to see a class diagram.
+  - new: Start with ＋ Bounded Context / ＋ Class / ＋ Interface on the left, or load the sample to see a class diagram.
+- **exportCounts** (en)
+  - old: {packages} {packagesNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun} · {attributes} {attributesNoun} · {methods} {methodsNoun} · {relations} {relationsNoun}
+  - new: {bounded contexts} {bounded contextsNoun} · {classes} {classesNoun} · {interfaces} {interfacesNoun} · {attributes} {attributesNoun} · {methods} {methodsNoun} · {relations} {relationsNoun}
+- **exportHint** (en)
+  - old: Every export regenerates the full single-page class diagram from the current model (package frames + three-section boxes + seven relation styles); manual edits in draw.io are never written back. One-way export.
+  - new: Every export regenerates the full single-page class diagram from the current model (bounded context frames + three-section boxes + seven relation styles); manual edits in draw.io are never written back. One-way export.
+- **exportHintBoth** (en)
+  - old: Every export regenerates the full project from the current model (2 pages: Class Diagram + Use Case Diagram; auto layout: class diagram = package frames + three-section boxes + seven relation styles; use case diagram = system boundaries + actors + use case ellipses + four relation styles); manual edits in draw.io are never written back. One-way export.
+  - new: Every export regenerates the full project from the current model (2 pages: Class Diagram + Use Case Diagram; auto layout: class diagram = bounded context frames + three-section boxes + seven relation styles; use case diagram = system boundaries + actors + use case ellipses + four relation styles); manual edits in draw.io are never written back. One-way export.
+- **exportNounPackage** (en)
+  - old: package|packages
+  - new: bounded context|bounded contexts
+- **formHintModelInfo** (en)
+  - old: Select a package / class / interface / relation on the left or in the preview to edit its properties.
+  - new: Select a bounded context / class / interface / relation on the left or in the preview to edit its properties.
+- **helpFoot2** (en)
+  - old: Class-diagram conventions used here: interface = «interface» two-line header; associations have no navigation arrow by default (label and multiplicities allowed); empty sections keep a narrow band; no legend; packages are grouping containers only and never connect.
+  - new: Class-diagram conventions used here: interface = «interface» two-line header; associations have no navigation arrow by default (label and multiplicities allowed); empty sections keep a narrow band; no legend; bounded contexts are grouping containers only and never connect.
+- **helpLead** (en)
+  - old: A lightweight UML class diagram modeler: packages, classes, interfaces, attributes, methods and the seven most common class-diagram relations; one-way export to .drawio for further editing in draw.io / diagrams.net.
+  - new: A lightweight UML class diagram modeler: bounded contexts, classes, interfaces, attributes, methods and the seven most common class-diagram relations; one-way export to .drawio for further editing in draw.io / diagrams.net.
+- **helpOut1** (en)
+  - old: No drawio → model write-back or two-way sync; no alignment / grid snapping, guides or undo/redo stack (packages and class / interface boxes can be positioned manually; everything else follows the automatic layout without yielding to manual items; “Reset layout” clears it in one click).
+  - new: No drawio → model write-back or two-way sync; no alignment / grid snapping, guides or undo/redo stack (bounded contexts and class / interface boxes can be positioned manually; everything else follows the automatic layout without yielding to manual items; “Reset layout” clears it in one click).
+- **helpPanel1** (en)
+  - old: Elements: packages (nested), classes (mark as abstract), interfaces («interface»).
+  - new: Elements: bounded contexts (nested), classes (mark as abstract), interfaces («interface»).
+- **helpPanel5** (en)
+  - old: Export: “Export .drawio” opens the system Save As dialog for a real single-page class diagram (package frames, three-section boxes, relation line styles); “Copy XML” is the fallback.
+  - new: Export: “Export .drawio” opens the system Save As dialog for a real single-page class diagram (bounded context frames, three-section boxes, relation line styles); “Copy XML” is the fallback.
+- **helpV03_1** (en)
+  - old: Notes: attach label notes to classes / interfaces / packages / relations — a purple rounded sticky label on the canvas, linked to its target by a purple dashed line. Select a target and click “+ Add note” in the Notes section at the bottom of its form on the right (at most 100 notes per project, 200 characters each; input saves as you type; a new note opens the note form, whose “Attached to:” row links back to the target); click a label or its dashed-line hit area to select the note, double-click a label (or press F2 with the note selected) to edit it in place (Enter / blur saves, Esc cancels); drag a label to save a manual position (other notes do not jump while dragging); “Reset layout” restores automatic placement; delete a note with “Delete note” in the note form or ✕ on its row in the target form; deleting a class / interface / package / relation also deletes the notes on it (and on elements removed with it), and the confirmation dialog states how many; the .drawio export includes the note labels and dashed connectors.
+  - new: Notes: attach label notes to classes / interfaces / bounded contexts / relations — a purple rounded sticky label on the canvas, linked to its target by a purple dashed line. Select a target and click “+ Add note” in the Notes section at the bottom of its form on the right (at most 100 notes per project, 200 characters each; input saves as you type; a new note opens the note form, whose “Attached to:” row links back to the target); click a label or its dashed-line hit area to select the note, double-click a label (or press F2 with the note selected) to edit it in place (Enter / blur saves, Esc cancels); drag a label to save a manual position (other notes do not jump while dragging); “Reset layout” restores automatic placement; delete a note with “Delete note” in the note form or ✕ on its row in the target form; deleting a class / interface / bounded context / relation also deletes the notes on it (and on elements removed with it), and the confirmation dialog states how many; the .drawio export includes the note labels and dashed connectors.
+- **helpV05_1** (en)
+  - old: Keyboard delete: select a class / interface / package / relation / note and press Delete or Backspace (the Mac keyboard delete key = Backspace); classes / interfaces / packages / relations ask for confirmation, notes are deleted directly and the selection returns to their target; never triggered in input fields, inline editors, dialogs, menus or during a drag.
+  - new: Keyboard delete: select a class / interface / bounded context / relation / note and press Delete or Backspace (the Mac keyboard delete key = Backspace); classes / interfaces / bounded contexts / relations ask for confirmation, notes are deleted directly and the selection returns to their target; never triggered in input fields, inline editors, dialogs, menus or during a drag.
+- **helpV06_2** (en)
+  - old: Model tree collapse / expand: in the left Model structure tree, every package row with children and the Unassigned group row show a fold arrow at the start (▾ expanded / ▸ collapsed, 24×24 hit area; clicking the arrow only toggles collapse and never changes the selection); leaf packages and class / interface rows keep an equal-width placeholder. Double-clicking the row toggles too (collapsible rows only; a single click still selects); with a row focused, ← collapses / → expands and Enter / Space selects (the group row toggles). Collapsing only hides descendant rows and keeps each sub-package's own collapse state. The collapse state is pure view state and never persisted (refresh / switch · new · copy · delete project / load sample / clear model expand everything; hiding the left pane or entering / leaving fullscreen keeps it). Selection reveal: selecting / creating / moving an object inside a collapsed package automatically expands its ancestor packages and highlights the row; manually collapsing a package that contains the current selection keeps it collapsed (canvas / right form still highlight the object, the tree shows no highlighted row).
+  - new: Model tree collapse / expand: in the left Model structure tree, every bounded context row with children and the Unassigned group row show a fold arrow at the start (▾ expanded / ▸ collapsed, 24×24 hit area; clicking the arrow only toggles collapse and never changes the selection); leaf bounded contexts and class / interface rows keep an equal-width placeholder. Double-clicking the row toggles too (collapsible rows only; a single click still selects); with a row focused, ← collapses / → expands and Enter / Space selects (the group row toggles). Collapsing only hides descendant rows and keeps each nested context's own collapse state. The collapse state is pure view state and never persisted (refresh / switch · new · copy · delete project / load sample / clear model expand everything; hiding the left pane or entering / leaving fullscreen keeps it). Selection reveal: selecting / creating / moving an object inside a collapsed bounded context automatically expands its ancestor bounded contexts and highlights the row; manually collapsing a bounded context that contains the current selection keeps it collapsed (canvas / right form still highlight the object, the tree shows no highlighted row).
+- **helpV07_1** (en)
+  - old: View tabs & category rows: the top bar gains two real diagram tabs, “Class Diagram” and “Use Case Diagram”, showing one canvas at a time (with a tab focused, ← / → or Home / End also switch; switching is pure view state, never written to the model, and a refresh returns to the class diagram); the top of the left model tree has two fixed category rows, “Class Diagram” and “Use Case Diagram” — clicking the text switches to that diagram, clicking the row's fold arrow only collapses / expands that category (never changes the active diagram), and double-clicking the row or pressing Enter / Space with it focused toggles collapse too; collapsing only hides that category's child rows and keeps each package / boundary's own collapsed state; class packages / classes / interfaces move down one level under the Class Diagram category (package rows at level 2, class / interface rows at level 3); the unassigned group and collapse / reveal behaviour stay as in 0.6.0.
+  - new: View tabs & category rows: the top bar gains two real diagram tabs, “Class Diagram” and “Use Case Diagram”, showing one canvas at a time (with a tab focused, ← / → or Home / End also switch; switching is pure view state, never written to the model, and a refresh returns to the class diagram); the top of the left model tree has two fixed category rows, “Class Diagram” and “Use Case Diagram” — clicking the text switches to that diagram, clicking the row's fold arrow only collapses / expands that category (never changes the active diagram), and double-clicking the row or pressing Enter / Space with it focused toggles collapse too; collapsing only hides that category's child rows and keeps each bounded context / boundary's own collapsed state; class bounded contexts / classes / interfaces move down one level under the Class Diagram category (bounded context rows at level 2, class / interface rows at level 3); the unassigned group and collapse / reveal behaviour stay as in 0.6.0.
+- **helpV07_7** (en)
+  - old: Package drags keep everything else in place: after dragging a root or nested package (move or resize) and releasing, every other package, class and interface stays exactly where it was — no reflow (the other automatic packages / nodes are pinned as manual positions at their drag-start snapshot). An overlap at the drop spot is still avoided by moving the dragged package (when dragging a nested package grows its parent into another shape, the dragged nested package yields). Later additions or edits that conflict with those pinned positions still follow the avoidance rules (the manual side yields); “Reset layout” clears every pinned / manual position and restores the automatic layout.
+  - new: Bounded Context drags keep everything else in place: after dragging a root or nested bounded context (move or resize) and releasing, every other bounded context, class and interface stays exactly where it was — no reflow (the other automatic bounded contexts / nodes are pinned as manual positions at their drag-start snapshot). An overlap at the drop spot is still avoided by moving the dragged bounded context (when dragging a nested bounded context grows its parent into another shape, the dragged nested bounded context yields). Later additions or edits that conflict with those pinned positions still follow the avoidance rules (the manual side yields); “Reset layout” clears every pinned / manual position and restores the automatic layout.
+- **helpV08_3** (en)
+  - old: Boundary dragging: press the boundary title band or blank space inside the frame and move ≥ 5px to start dragging (releasing below the threshold selects the boundary); while dragging every other shape stays at its drag-start position and all use cases inside the boundary move with it as a whole (relative positions unchanged, including manually placed members); on release the override useCase.layout.boundaries[id] = {x, y} is written (integer world coordinates, keeping the existing w / h) together with pins that freeze the other automatic boundaries / actors / unassigned use cases at their drag-start snapshot as ordinary manual positions (one save); when the drop spot is closer than 8px to another shape the dragged boundary yields whole-package to the nearest free spot while the other shapes stay put; the toast reads Moved boundary “…” with the boundary name (…; auto-avoided overlap: … moved to the nearest free spot); the boundary can be dragged past the left / top page edge (on release the whole diagram is normalised and the scroll compensated once); Esc / pointercancel cancels and restores the layout byte-for-byte without writing the model.
+  - new: Boundary dragging: press the boundary title band or blank space inside the frame and move ≥ 5px to start dragging (releasing below the threshold selects the boundary); while dragging every other shape stays at its drag-start position and all use cases inside the boundary move with it as a whole (relative positions unchanged, including manually placed members); on release the override useCase.layout.boundaries[id] = {x, y} is written (integer world coordinates, keeping the existing w / h) together with pins that freeze the other automatic boundaries / actors / unassigned use cases at their drag-start snapshot as ordinary manual positions (one save); when the drop spot is closer than 8px to another shape the dragged boundary yields whole-bounded context to the nearest free spot while the other shapes stay put; the toast reads Moved boundary “…” with the boundary name (…; auto-avoided overlap: … moved to the nearest free spot); the boundary can be dragged past the left / top page edge (on release the whole diagram is normalised and the scroll compensated once); Esc / pointercancel cancels and restores the layout byte-for-byte without writing the model.
+- **helpV10_1** (en)
+  - old: Shift multi-select & group move: Shift+click canvas elements (class diagram: class, interface, package, note — label or dashed link; relations do not take part) to add or remove them from the selection; the canvas caption bar shows “N selected”. Drag any selected item without Shift to move the whole group by the same delta (a package carries its members, a boundary carries its use cases, each only once; other dragged items re-assign their package / boundary by centre-hit on the drag-start frames). Shapes outside the group stay put. If the group's landing spot conflicts with another shape the whole group yields to the nearest free spot (up to 40 rings); when no spot is found everything returns to its previous position with a notice. Esc cancels the drag first, then clears the multi-selection. With ≥ 2 selected the resize handles, ＋ handle and waypoint handles are hidden and F2 is ignored; single select and double-click stay unchanged.
+  - new: Shift multi-select & group move: Shift+click canvas elements (class diagram: class, interface, bounded context, note — label or dashed link; relations do not take part) to add or remove them from the selection; the canvas caption bar shows “N selected”. Drag any selected item without Shift to move the whole group by the same delta (a bounded context carries its members, a boundary carries its use cases, each only once; other dragged items re-assign their bounded context / boundary by centre-hit on the drag-start frames). Shapes outside the group stay put. If the group's landing spot conflicts with another shape the whole group yields to the nearest free spot (up to 40 rings); when no spot is found everything returns to its previous position with a notice. Esc cancels the drag first, then clears the multi-selection. With ≥ 2 selected the resize handles, ＋ handle and waypoint handles are hidden and F2 is ignored; single select and double-click stay unchanged.
+- **helpV10_2** (en)
+  - old: Quick create: in the class diagram drag the ＋ handle on the right edge of a class / interface and release on blank canvas (blank inside a package, outside packages, above a relation or note) → a “Create and link to “source”” menu opens in place (inside package / top level); pick Class or Interface to place the new object at the nearest free spot, create an ASSOCIATION automatically and select the new object (rename it in the right panel). Esc / click outside / right-click cancels; dropping on an existing class / interface creates the association directly, dropping on the source does nothing; releasing outside the canvas keeps the hint toast; the double-click create menu and the use case ＋ handle are unchanged.
+  - new: Quick create: in the class diagram drag the ＋ handle on the right edge of a class / interface and release on blank canvas (blank inside a bounded context, outside bounded contexts, above a relation or note) → a “Create and link to “source”” menu opens in place (inside bounded context / top level); pick Class or Interface to place the new object at the nearest free spot, create an ASSOCIATION automatically and select the new object (rename it in the right panel). Esc / click outside / right-click cancels; dropping on an existing class / interface creates the association directly, dropping on the source does nothing; releasing outside the canvas keeps the hint toast; the double-click create menu and the use case ＋ handle are unchanged.
+- **helpV12_4** (en)
+  - old: Package move / resize: drag a package frame to move it; select a package and drag its 8 handles to resize (minimum = natural content size); root packages have no left / top bound and may leave the page (frozen frame while dragging, normalized shift and page growth on release); nested packages stay inside their parent (v16: dragging / resizing a child is no longer capped by the parent’s old frame — the parent expands, see below); after release every other package / class / interface keeps its position (see the v0.7.0 notes); manual geometry is saved in the model, survives reloads and is exported; “Reset layout” clears it after confirmation.
+  - new: Bounded Context move / resize: drag a bounded context frame to move it; select a bounded context and drag its 8 handles to resize (minimum = natural content size); root bounded contexts have no left / top bound and may leave the page (frozen frame while dragging, normalized shift and page growth on release); nested bounded contexts stay inside their parent (v16: dragging / resizing a child is no longer capped by the parent’s old frame — the parent expands, see below); after release every other bounded context / class / interface keeps its position (see the v0.7.0 notes); manual geometry is saved in the model, survives reloads and is exported; “Reset layout” clears it after confirmation.
+- **helpV12_5** (en)
+  - old: Class / interface into or out of a package (v1.2 wording; replaced by free positioning in v6 — see below): drag the node body (not the right-edge ＋ handle) — dropping inside a package moves it there (innermost nested package wins; a class box inside the package counts too); dropping on blank outside moves it to Unassigned; the right-edge ＋ handle is always for linking.
+  - new: Class / interface into or out of a bounded context (v1.2 wording; replaced by free positioning in v6 — see below): drag the node body (not the right-edge ＋ handle) — dropping inside a bounded context moves it there (innermost nested bounded context wins; a class box inside the bounded context counts too); dropping on blank outside moves it to Unassigned; the right-edge ＋ handle is always for linking.
+- **helpV15_1** (en)
+  - old: Class / interface frame resize: select a class / interface and drag its 8 handles to resize (minimum = natural content size; e / s / se / ne / sw grow or shrink width / height, w / n move the left / top edge while the right / bottom edge stays fixed). Inside a package the left / top edge never crosses the inner padding (16 / 34); dragging right / down expands the parent's right / bottom edge in real time to the node edge + 16 (ancestor packages follow +16 per level). Auto-layout nodes first freeze their current position {x,y} and then store w / h; effective size = max(natural, layout.classifiers[id].w/h); moving a node later keeps w / h; “Reset layout” restores the natural size. The ＋ link handle moved to the right edge at the title-band center line, leaving the right-edge midpoint handle free.
+  - new: Class / interface frame resize: select a class / interface and drag its 8 handles to resize (minimum = natural content size; e / s / se / ne / sw grow or shrink width / height, w / n move the left / top edge while the right / bottom edge stays fixed). Inside a bounded context the left / top edge never crosses the inner padding (16 / 34); dragging right / down expands the parent's right / bottom edge in real time to the node edge + 16 (ancestor bounded contexts follow +16 per level). Auto-layout nodes first freeze their current position {x,y} and then store w / h; effective size = max(natural, layout.classifiers[id].w/h); moving a node later keeps w / h; “Reset layout” restores the natural size. The ＋ link handle moved to the right edge at the title-band center line, leaving the right-edge midpoint handle free.
+- **helpV15_2** (en)
+  - old: Automatic package boundary growth: dragging a class / interface or a sub-package inside a package is no longer clamped at the parent's right / bottom edge (left / top keep the 16 / 34 padding); the parent's right / bottom edge expands in real time to content + 16 and ancestors follow. The target package is always hit-tested against the drag-start snapshot (it does not drift as the package grows). Resizing a sub-package right / down expands the outer packages too; root packages keep the 4000 cap.
+  - new: Automatic bounded context boundary growth: dragging a class / interface or a nested context inside a bounded context is no longer clamped at the parent's right / bottom edge (left / top keep the 16 / 34 padding); the parent's right / bottom edge expands in real time to content + 16 and ancestors follow. The target bounded context is always hit-tested against the drag-start snapshot (it does not drift as the bounded context grows). Resizing a nested context right / down expands the outer bounded contexts too; root bounded contexts keep the 4000 cap.
+- **helpV15_3** (en)
+  - old: Double-click to create: double-click blank canvas space (including blank space inside a package) → a Class / Interface / Package menu opens near the pointer (inside a package the title reads “Create inside package” plus the package name, outside “Create unassigned (top level)”; ↑ ↓ cycle, Enter or click picks, Esc or clicking outside closes). The new class / interface / package lands near the double-click point, walking an 8px grid outwards to keep a ≥ 8px gap from every existing class / interface box and package box; inside a package the left / top inner padding (16 / 34) is kept and the package may grow right / down; root-level spots stay ≥ 28 from the page margin. The new element is selected and the name input on the right is focused (selected); the same works on an empty project (unassigned / top level). Double-clicking an existing class / interface frame, relation / label / multiplicity, package tab, handle or the empty-state card opens no menu; consecutive creations never overlap.
+  - new: Double-click to create: double-click blank canvas space (including blank space inside a bounded context) → a Class / Interface / Bounded Context menu opens near the pointer (inside a bounded context the title reads “Create inside bounded context” plus the bounded context name, outside “Create unassigned (top level)”; ↑ ↓ cycle, Enter or click picks, Esc or clicking outside closes). The new class / interface / bounded context lands near the double-click point, walking an 8px grid outwards to keep a ≥ 8px gap from every existing class / interface box and bounded context box; inside a bounded context the left / top inner padding (16 / 34) is kept and the bounded context may grow right / down; root-level spots stay ≥ 28 from the page margin. The new element is selected and the name input on the right is focused (selected); the same works on an empty project (unassigned / top level). Double-clicking an existing class / interface frame, relation / label / multiplicity, bounded context tab, handle or the empty-state card opens no menu; consecutive creations never overlap.
+- **helpV15_5** (en)
+  - old: Inline rename on the canvas: double-click a class / interface name zone (the title band of a class, the «interface» + name header of an interface) or a package tab, or press F2 with the element selected → an input appears over the name (focused, all selected, max 40 chars); Enter or blur commits the trimmed value, Esc cancels; submitting an empty name shows a red border + bubble “Name cannot be empty”, blurring an empty value cancels with a toast; the tree, form, preview and export stay in sync and id, ownership, relations and manual layout are untouched.
+  - new: Inline rename on the canvas: double-click a class / interface name zone (the title band of a class, the «interface» + name header of an interface) or a bounded context tab, or press F2 with the element selected → an input appears over the name (focused, all selected, max 40 chars); Enter or blur commits the trimmed value, Esc cancels; submitting an empty name shows a red border + bubble “Name cannot be empty”, blurring an empty value cancels with a toast; the tree, form, preview and export stay in sync and id, ownership, relations and manual layout are untouched.
+- **helpV15_6** (en)
+  - old: Add attributes / methods directly on the canvas: double-click the attribute or method section of a class / interface frame → an inline input appears at the end of that section (the frame and its packages grow live); Enter commits the row and opens the next one (continuous entry), an empty Enter closes, Esc discards the current row (previously committed rows stay), blur with text commits and blur with an empty value closes; the form list / count, preview and export stay in sync.
+  - new: Add attributes / methods directly on the canvas: double-click the attribute or method section of a class / interface frame → an inline input appears at the end of that section (the frame and its bounded contexts grow live); Enter commits the row and opens the next one (continuous entry), an empty Enter closes, Esc discards the current row (previously committed rows stay), blur with text commits and blur with an empty value closes; the form list / count, preview and export stay in sync.
+- **helpV6_1** (en)
+  - old: Free positioning of class / interface boxes: dragging a node body moves the box itself in real time (no more dashed outline) and it stays where it is dropped when released, saved and exported. Dropping inside a package assigns the node to that package and keeps the drop point (relative to the package's effective frame, clamped inside it); dropping on blank outside every package makes it unassigned at the drop point (root-level coordinates); dropping inside its current package keeps ownership and only moves it (no more “no change”); dropping on a class box inside a package still hits the innermost package. Esc / an interrupted drag cancels and restores.
+  - new: Free positioning of class / interface boxes: dragging a node body moves the box itself in real time (no more dashed outline) and it stays where it is dropped when released, saved and exported. Dropping inside a bounded context assigns the node to that bounded context and keeps the drop point (relative to the bounded context's effective frame, clamped inside it); dropping on blank outside every bounded context makes it unassigned at the drop point (root-level coordinates); dropping inside its current bounded context keeps ownership and only moves it (no more “no change”); dropping on a class box inside a bounded context still hits the innermost bounded context. Esc / an interrupted drag cancels and restores.
+- **helpV6_2** (en)
+  - old: Manual nodes and the automatic layout: manually positioned class / interface nodes leave the automatic flow (other automatic nodes in the same package re-pack compactly, no slot is reserved, no avoidance). What you see after dragging a node and releasing: the dragged node stays exactly where it was dropped, while the other automatic nodes in the package and other automatic root packages re-pack compactly — this is the automatic layout, not a position jump (not for package drags: after a package drag the other packages stay in place, see the v0.7.0 notes). Manual nodes follow when their package is moved / resized (relative coordinates unchanged); a package’s natural size includes its manual nodes (it cannot be shrunk to clip them); root-level unassigned manual nodes can be dragged past the left / top page edge (release normalizes the whole diagram, grows the page and keeps the export non-negative); “Reset layout” clears every manual package and class / interface position at once (confirmation copy updated); deleting a node / package or changing “Package” in the form cleans up the matching override.
+  - new: Manual nodes and the automatic layout: manually positioned class / interface nodes leave the automatic flow (other automatic nodes in the same bounded context re-pack compactly, no slot is reserved, no avoidance). What you see after dragging a node and releasing: the dragged node stays exactly where it was dropped, while the other automatic nodes in the bounded context and other automatic root bounded contexts re-pack compactly — this is the automatic layout, not a position jump (not for bounded context drags: after a bounded context drag the other bounded contexts stay in place, see the v0.7.0 notes). Manual nodes follow when their bounded context is moved / resized (relative coordinates unchanged); a bounded context’s natural size includes its manual nodes (it cannot be shrunk to clip them); root-level unassigned manual nodes can be dragged past the left / top page edge (release normalizes the whole diagram, grows the page and keeps the export non-negative); “Reset layout” clears every manual bounded context and class / interface position at once (confirmation copy updated); deleting a node / bounded context or changing “Bounded Context” in the form cleans up the matching override.
+- **kindPackage** (en)
+  - old: Package
+  - new: Bounded Context
+- **legendPackage** (en)
+  - old: Package (nested)
+  - new: Bounded Context (nested)
+- **modelInfoStats** (en)
+  - old: {pkgs} packages · {classes} classes · {interfaces} interfaces · {relations} relations
+  - new: {pkgs} bounded contexts · {classes} classes · {interfaces} interfaces · {relations} relations
+- **moveChipFreeOutside** (en)
+  - old: Move freely outside packages (unassigned)
+  - new: Move freely outside bounded contexts (unassigned)
+- **moveChipOut** (en)
+  - old: Move outside packages (unassigned)
+  - new: Move outside bounded contexts (unassigned)
+- **newPackageName** (en)
+  - old: New package
+  - new: New bounded context
+- **newSubpackageName** (en)
+  - old: New sub-package
+  - new: New nested context
+- **notePickHint** (en)
+  - old: Click a class / interface / package / relation to attach the note (Esc to cancel)
+  - new: Click a class / interface / bounded context / relation to attach the note (Esc to cancel)
+- **packageOf** (en)
+  - old: Package
+  - new: Bounded Context
+- **parentPackage** (en)
+  - old: Parent package
+  - new: Parent bounded context
+- **pillPackage** (en)
+  - old: Package
+  - new: Bounded Context
+- **pkgNameLabel** (en)
+  - old: Package name *
+  - new: Bounded Context name *
+- **pkgStats** (en)
+  - old: Contains {pkgs} sub-packages · {classes} classes · {interfaces} interfaces
+  - new: Contains {pkgs} nested contexts · {classes} classes · {interfaces} interfaces
+- **pkgWord** (en)
+  - old: package
+  - new: bounded context
+- **projDeleteConfirmLine** (en)
+  - old: Delete project “{name}”? Its packages, classes, interfaces, relations and manual layout will be deleted and cannot be recovered.
+  - new: Delete project “{name}”? Its bounded contexts, classes, interfaces, relations and manual layout will be deleted and cannot be recovered.
+- **renamePkgAria** (en)
+  - old: Rename package
+  - new: Rename bounded context
+- **resetLayoutConfirmLine** (en)
+  - old: All manually adjusted package positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?
+  - new: All manually adjusted bounded context positions / sizes and class / interface positions / sizes will be cleared and the automatic layout restored. Manual note positions will also be cleared. Manual relation routes will also be cleared. Line styles are also reset to automatic. Classes, interfaces, relations and text are not affected. Reset?
+- **resetLayoutTitle** (en)
+  - old: Reset layout: clear manual package positions / sizes and class / interface positions / sizes and restore the auto layout
+  - new: Reset layout: clear manual bounded context positions / sizes and class / interface positions / sizes and restore the auto layout
+- **toastDeletedPackage** (en)
+  - old: Package deleted
+  - new: Bounded Context deleted
+- **toastNodeMovedOut** (en)
+  - old: Moved “{name}” outside packages (unassigned, dropped here, position saved)
+  - new: Moved “{name}” outside bounded contexts (unassigned, dropped here, position saved)
+- **toastPackageMoved** (en)
+  - old: Moved package “{pkg}” (position saved and exported; “Reset layout” restores the auto layout)
+  - new: Moved bounded context “{pkg}” (position saved and exported; “Reset layout” restores the auto layout)
+- **toastPackageResized** (en)
+  - old: Resized package “{pkg}” ({w} × {h}, export in sync)
+  - new: Resized bounded context “{pkg}” ({w} × {h}, export in sync)
+- **treeCatClassEmpty** (en)
+  - old: No class diagram content yet (start with “+ Package / + Class / + Interface” above)
+  - new: No class diagram content yet (start with “+ Bounded Context / + Class / + Interface” above)
+- **treeEmpty** (en)
+  - old: No elements yet. Use ＋ Package / ＋ Class / ＋ Interface above, or load the sample model.
+  - new: No elements yet. Use ＋ Bounded Context / ＋ Class / ＋ Interface above, or load the sample model.
+- **treeNounPackage** (en)
+  - old: package|packages
+  - new: bounded context|bounded contexts
+- **treeSubPackage** (en)
+  - old: Package
+  - new: Bounded Context
+- **treeToggleAria** (en)
+  - old: Collapse package “{name}”
+  - new: Collapse bounded context “{name}”
+- **treeToggleAriaExpand** (en)
+  - old: Expand package “{name}”
+  - new: Expand bounded context “{name}”
+- **unnamedPackage** (en)
+  - old: Untitled package
+  - new: Untitled bounded context
+- **helpV09_2** (zh) [D3 补：类图入口，非用例图]
+  - old: 添加备注菜单：双击类图关系连线 →「切换关系类型」菜单底部「＋ 添加备注」；在包框内空白双击 →「在「包名」包内新建」菜单底部「＋ 添加备注」挂给该包；顶层空白双击 →「未分包（顶层）新建」菜单底部「＋ 添加备注」→ 再点选要挂的类 / 接口 / 包 / 连线（Esc 取消）。每个工程最多 100 条，满额置灰。
+  - new: 添加备注菜单：双击类图关系连线 →「切换关系类型」菜单底部「＋ 添加备注」；在上下文框内空白双击 →「在「限界上下文名」限界上下文内新建」菜单底部「＋ 添加备注」挂给该限界上下文；顶层空白双击 →「未归属（顶层）新建」菜单底部「＋ 添加备注」→ 再点选要挂的类 / 接口 / 限界上下文 / 连线（Esc 取消）。每个工程最多 100 条，满额置灰。
+- **helpV09_2** (en) [D3 补：类图入口，非用例图]
+  - old: Add-note menus: double-click a class-diagram relation → "＋ 添加备注" at the bottom of the kind picker; double-click blank space inside a package → "＋ 添加备注" in the create menu (attaches to that package); double-click blank space at the top level → "＋ 添加备注" in the create menu, then click the target class / interface / package / relation (Esc cancels). At most 100 notes per project; greyed out when full.
+  - new: Add-note menus: double-click a class-diagram relation → "＋ 添加备注" at the bottom of the kind picker; double-click blank space inside a bounded context → "＋ 添加备注" in the create menu (attaches to that bounded context); double-click blank space at the top level → "＋ 添加备注" in the create menu, then click the target class / interface / bounded context / relation (Esc cancels). At most 100 notes per project; greyed out when full.
+
+## 补充（走查 🔴 AC-397 修复轮，裁定「改」）
+- **helpH5V11** (zh)
+  - old: v0.11.0 撤销 / 重做、包改大小内部不动与「限界上下文」
+  - new: v0.11.0 撤销 / 重做、调整限界上下文大小内部不动与「限界上下文」称呼
+- **helpV11_2** (zh)
+  - old: 调整包大小只改包框：选中包拖 8 个方向手柄（含左 / 上），预览与松手后包内类 / 接口 / 嵌套子包整棵子树 / 备注（含自动备注）屏幕位置一律不动；自动成员自此固定为手动位置（改宽 / 改名 / 新增不再自动重排它们，直到「重置布局」）。缩小下限 = 包内对象 + 备注的外接矩形 + 内边距（左右下 16 / 顶 34），不裁切不溢出；空包沿用现行最小尺寸。包外图形让位、嵌套包撑大父包照旧。用例图「系统边界」保持原有口径（左 / 上方向成员随框平移），两图行为不同以帮助为准。
+  - new: 调整限界上下文大小只改框体：选中限界上下文拖 8 个方向手柄（含左 / 上），预览与松手后框内类 / 接口 / 嵌套子上下文整棵子树 / 备注（含自动备注）屏幕位置一律不动；自动成员自此固定为手动位置（改宽 / 改名 / 新增不再自动重排它们，直到「重置布局」）。缩小下限 = 框内对象 + 备注的外接矩形 + 内边距（左右下 16 / 顶 34），不裁切不溢出；空框沿用现行最小尺寸。框外图形让位、嵌套子框撑大父框照旧。用例图「系统边界」保持原有口径（左 / 上方向成员随框平移），两图行为不同以帮助为准。
+- **helpH5V11** (en)
+  - old: v0.11.0 undo / redo, resize keeps inner shapes, “bounded context”
+  - new: v0.11.0 undo / redo, context resize keeps inner shapes, “bounded context”
+- **helpV11_2** (en)
+  - old: Resizing a bounded context changes only its frame: with a context selected, drag the 8 direction handles (incl. left / top) — during preview and after release, the inner classes / interfaces / nested subtrees / notes (incl. automatic ones) keep their screen positions; automatic members become fixed manual positions from then on (wider frames / renames / new elements no longer re-flow them, until 「Reset layout」). The shrink lower bound = bounding box of inner objects + notes + padding (16 left/right/bottom, 34 top) — no clipping or overflow; empty contexts keep the current minimum size. Outside yielding and nested parents growing stay as before. The use-case 「system boundary」 keeps its existing behaviour (left / top members follow the frame) — the two diagrams differ, this help is authoritative.
+  - new: Resizing a bounded context changes only its frame: with a context selected, drag the 8 direction handles (incl. left / top) — during preview and after release, the inner classes / interfaces / nested subtrees / notes (incl. automatic ones) keep their screen positions; automatic members become fixed manual positions from then on (wider frames / renames / new elements no longer re-flow them, until 「Reset layout」). The shrink lower bound = bounding box of inner objects + notes + padding (16 left/right/bottom, 34 top) — no clipping or overflow; empty frames keep the current minimum size. Outside yielding and nested parents growing stay as before. The use-case 「system boundary」 keeps its existing behaviour (left / top members follow the frame) — the two diagrams differ, this help is authoritative.
+- **helpFoot9** (zh)
+  - old: 0.11.0 新增口径：规格 v1.16 正式版 §24（Ctrl+Z 撤销 / 重做 · 调整包大小内部对象不动 · 「限界上下文」称呼 · 连线样式可配置快捷键），行为参照 Demo v19。
+  - new: 0.11.0 新增口径：规格 v1.16 正式版 §24（Ctrl+Z 撤销 / 重做 · 调整限界上下文大小内部对象不动 · 「限界上下文」称呼 · 连线样式可配置快捷键），行为参照 Demo v19。

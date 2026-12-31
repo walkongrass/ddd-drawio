@@ -1,0 +1,4 @@
+pins {"packages":{"parent":{"x":28,"y":28}},"classifiers":{"p":{"x":32,"y":158}}}
+res {"count":0,"moved":[],"packages":{},"classifiers":{}}
+layout {"packages":{"parent":{"x":28,"y":28},"child":{"x":16,"y":34,"w":184,"h":108}},"classifiers":{"p":{"x":32,"y":158}}}
+final {"shift":{"x":0,"y":0},"pkgs":{"parent":"28,28 216x232","child":"44,62 184x108"},"nodes":{"p":"60,186","c":"60,96"}}

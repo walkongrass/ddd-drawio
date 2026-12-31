@@ -1,0 +1,3 @@
+res {"count":0,"moved":[]}
+layout {"packages":{"pkg-order":{"x":28,"y":28},"pkg-pay":{"x":629,"y":28},"pkg-product":{"x":416,"y":372}},"classifiers":{}}
+final {"shift":{"x":0,"y":0},"pkgs":{"pkg-order":"28,28 332x338","pkg-product":"416,372 217x152","pkg-pay":"629,28 372x336"},"nodes":{"n-order-item":"44,62","n-order":"44,194","n-product":"432,406","n-channel":"645,62","n-card":"645,186","n-alipay":"645,282"}}

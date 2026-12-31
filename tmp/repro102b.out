@@ -1,0 +1,5 @@
+2 BEFORE pkgs {"pkg-order":"28,28 332x338","pkg-product":"386,28 217x152","pkg-pay":"629,28 372x336"}
+2 BEFORE nodes {"n-order-item":"44,62 152x102","n-order":"44,194 300x156","n-product":"402,62 185x102","n-channel":"645,62 340x94","n-card":"645,186 340x66","n-alipay":"645,282 340x66"}
+2 legalize {"count":1,"moved":["node:n-order-item"],"classifiers":{"n-order-item":{"x":572,"y":166}},"stop":"clear"}
+2 AFTER pkgs {"pkg-order":"28,28 740x284","pkg-product":"794,28 217x152","pkg-pay":"334,338 372x336"}
+2 AFTER nodes {"n-order":"248,62 300x156","n-order-item":"600,194 152x102","n-product":"810,62 185x102","n-channel":"350,372 340x94","n-card":"350,496 340x66","n-alipay":"350,592 340x66"}

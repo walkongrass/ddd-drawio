@@ -1,0 +1,5 @@
+base {"shift":{"x":0,"y":0},"pkgs":{"parent":"28,28 216x232","child":"44,62 184x108"},"nodes":{"c":"60,96","p":"60,186"}}
+pins {"packages":{"parent":{"x":28,"y":28}},"classifiers":{"p":{"x":32,"y":158}}}
+res {"count":0,"moved":[]}
+layout {"packages":{"parent":{"x":28,"y":28},"child":{"x":516,"y":534}},"classifiers":{"p":{"x":32,"y":158}}}
+final {"shift":{"x":0,"y":0},"pkgs":{"parent":"28,28 716x658","child":"544,562 184x108"},"nodes":{"p":"60,186","c":"560,596"}}

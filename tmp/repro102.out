@@ -1,0 +1,4 @@
+1 BEFORE pkgs {"pkg-order":"28,28 332x338","pkg-product":"386,28 217x152","pkg-pay":"629,28 372x336"}
+1 legalize {"count":0,"moved":[],"packages":{},"stop":"clear"}
+1 AFTER pkgs {"pkg-product":"28,28 217x152","pkg-pay":"271,28 372x336","pkg-order":"28,420 332x338"}
+1 AFTER nodes {"n-product":"44,62 185x102","n-channel":"287,62 340x94","n-card":"287,186 340x66","n-alipay":"287,282 340x66","n-order-item":"44,454 152x102","n-order":"44,586 300x156"}

@@ -11,7 +11,7 @@ interface PluginManifest {
     keywords: string[];
 }
 
-const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png";
+const REWARD_URL = "https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.16.0/images/wechat-reward.png";
 const REWARD_SHA256 = "a87b5276f8eb352577b24da479a1ba6cc113d491a6062df87a7e8bf5de2f0989";
 
 const plugin = JSON.parse(readFileSync("plugin.json", "utf8")) as PluginManifest;
@@ -22,8 +22,8 @@ const viteConfig = readFileSync("vite.config.ts", "utf8");
 
 describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.15.0)", () => {
     it("plugin.json and package.json are version 0.15.0", () => {
-        expect(plugin.version).toBe("0.15.0");
-        expect(pkg.version).toBe("0.15.0");
+        expect(plugin.version).toBe("0.16.0");
+        expect(pkg.version).toBe("0.16.0");
     });
 
     it("plugin.json carries the 微信赞赏 funding link pinned to tag 0.15.0 (same shape as daily-todo-kanban 1.5.10)", () => {
@@ -45,10 +45,10 @@ describe("manifest, funding and packaging (v1.12 §21.10, AC-311; 0.15.0)", () =
     });
 
     it("both READMEs are version 0.15.0, pin every image (incl. the reward QR) to @0.15.0 and state the 0.9.0 – 0.15.0 notes", () => {
-        expect(readmeZh).toContain("版本 0.15.0");
-        expect(readmeEn).toContain("Version 0.15.0");
-        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png)`);
-        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.15.0/images/wechat-reward.png)`);
+        expect(readmeZh).toContain("版本 0.16.0");
+        expect(readmeEn).toContain("Version 0.16.0");
+        expect(readmeZh).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.16.0/images/wechat-reward.png)`);
+        expect(readmeEn).toContain(`](https://gcore.jsdelivr.net/gh/walkongrass/ddd-drawio@0.16.0/images/wechat-reward.png)`);
         expect(readmeZh).not.toContain("@0.14.0/images/");
         expect(readmeEn).not.toContain("@0.14.0/images/");
         expect(readmeZh).not.toContain("@0.13.0/images/");
